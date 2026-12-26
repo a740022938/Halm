@@ -57,6 +57,8 @@ PAGE = r"""<!DOCTYPE html>
     border-radius: 999px; padding: 4px 10px; font-size: 12px; font-family: inherit; white-space: nowrap; }
   .chip.ghost { color: var(--sub); background: none; border-color: var(--line); }
   .chip.em { border-color: var(--me); color: var(--me); }
+  .chip.task-ok { border-color: var(--ok); color: var(--ok); }
+  .chip.task-warn { border-color: var(--warn); color: var(--warn); }
   button.chip:active { opacity: .7; }
 
   /* ── 消息流 ─────────────────────────────────────── */
@@ -173,6 +175,32 @@ PAGE = r"""<!DOCTYPE html>
   .plan .plan-step.doing { color: var(--me); }
   .plan .plan-note { font-size: 12px; color: var(--sub); margin-top: 6px; }
 
+  /* 自治任务：阶段条 / 验收卡 / 护栏条 / 终态卡 */
+  .phase { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--sub);
+    padding: 1px 2px; flex-wrap: wrap; }
+  .phase .ph-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--me); flex: 0 0 auto; }
+  .phase.warn .ph-dot { background: var(--warn); }
+  .phase.ok .ph-dot { background: var(--ok); }
+  .phase b { color: var(--ink); font-weight: 600; }
+  .oc { display: flex; flex-direction: column; gap: 6px; }
+  .oc .oc-head { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .oc .stamp { font-size: 11px; border-radius: 999px; padding: 1px 8px; border: 1px solid var(--line); color: var(--sub); }
+  .oc .stamp.ok { color: var(--ok); border-color: var(--ok); }
+  .oc .stamp.bad { color: var(--warn); border-color: var(--warn); }
+  .oc .item { display: flex; gap: 8px; font-size: 12px; line-height: 1.5; padding-top: 6px; border-top: 1px dashed var(--line); }
+  .oc .item .ix { color: var(--sub); flex: 0 0 auto; }
+  .oc .item .mk { flex: 0 0 auto; }
+  .oc .item.ok .mk { color: var(--ok); }
+  .oc .item.bad .mk { color: var(--warn); }
+  .oc .brief { color: var(--sub); word-break: break-word; overflow-wrap: anywhere; margin-top: 1px; }
+  .oc .more { font-size: 12px; color: var(--sub); }
+  .card.guard { border-color: var(--warn); }
+  .card.guard .g-head { font-size: 13px; color: var(--warn); font-weight: 600; }
+  .card.guard .g-body { font-size: 12px; line-height: 1.5; word-break: break-word; margin-top: 4px; }
+  .card.done .done-sum { font-size: 13px; line-height: 1.55; }
+  .card.done .arts { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; }
+  .card.done .arts a, .card.done .arts span { font-size: 12px; color: var(--me); text-decoration: none; word-break: break-all; }
+
   /* ── 底部输入 ───────────────────────────────────── */
   footer { flex: 0 0 auto; background: var(--card); border-top: 1px solid var(--line);
     padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); }
@@ -250,6 +278,7 @@ PAGE = r"""<!DOCTYPE html>
     <div class="chips">
       <button class="chip" id="chipModel" title="切换模型">模型</button>
       <button class="chip ghost" id="chipThink" title="切换思考">思考 自动</button>
+      <span class="chip ghost" id="chipTask" style="display:none">任务</span>
       <span class="chip ghost" id="chipCtx" style="display:none">上下文</span>
       <span class="chip ghost" id="chipPerf" style="display:none">速度</span>
     </div>
@@ -374,7 +403,8 @@ const gearBtn = $("gear"), settingsBox = $("settings"), mask = $("mask");
 const closeBtn = $("closeSettings"), sessionsBtn = $("sessionsBtn"), sessionsBox = $("sessions");
 const closeSessionsBtn = $("closeSessions"), sessList = $("sessList");
 const modelSheet = $("modelSheet"), modelPick = $("modelPick"), modelMeta = $("modelMeta"), closeModel = $("closeModel");
-const chipModel = $("chipModel"), chipThink = $("chipThink"), chipCtx = $("chipCtx"), chipPerf = $("chipPerf");
+const chipModel = $("chipModel"), chipThink = $("chipThink"), chipTask = $("chipTask");
+const chipCtx = $("chipCtx"), chipPerf = $("chipPerf");
 const sessTitle = $("sessTitle"), titleBtn = $("titleBtn"), jump = $("jump"), toastEl = $("toast");
 const selTheme = $("selTheme"), selFs = $("selFs");
 const selProvider = $("selProvider"), inModel = $("inModel"), modelList = $("modelList");
@@ -921,6 +951,91 @@ function renderPlan(ev) {
   if (ev.note) html += `<div class="plan-note">↳ ${esc(ev.note)}</div>`;
   box.innerHTML = html;
 }
+// ── 自治任务：阶段 / 验收 / 护栏 / 终态 ──────────────
+const TASK_STATE = {
+  idle: ["待启动", ""], planning: ["规划中", ""], awaiting: ["等你确认验收标准", ""],
+  running: ["执行中", ""], checking: ["验收中", ""], rework: ["回炉修复", "warn"],
+  done: ["已完成", "ok"], blocked: ["被护栏拦停", "warn"],
+  stopped: ["已停止", "warn"], failed: ["失败", "warn"]
+};
+const ACC_KIND = { exit_code: "退出码", tests: "测试", file: "文件", build_exe: "构建" };
+const GUARD_KIND = { timeout: "超时", budget: "预算", steps: "步数上限",
+  rework: "回炉次数", stuck: "死循环", empty: "空转", stall: "原地打转" };
+function taskLabel(state) {
+  const hit = TASK_STATE[state];
+  return hit ? hit : [state || "进行中", ""];
+}
+function paintTaskChip(state) {
+  const [text, cls] = taskLabel(state);
+  chipTask.style.display = "";
+  chipTask.textContent = "任务 · " + text;
+  chipTask.className = "chip ghost" + (cls === "warn" ? " task-warn" : (cls === "ok" ? " task-ok" : " em"));
+}
+function renderPhase(ev) {
+  paintTaskChip(ev.state);
+  const [text, cls] = taskLabel(ev.state);
+  const bits = [];
+  if (ev.round) bits.push("第 " + ev.round + " 轮");
+  if (ev.rework) bits.push("返工 " + ev.rework);
+  const line = document.createElement("div");
+  line.className = "phase" + (cls ? " " + cls : "");
+  line.innerHTML = `<span class="ph-dot"></span><b>${esc(text)}</b>` +
+    (bits.length ? `<span>${esc(bits.join(" · "))}</span>` : "") +
+    (ev.note ? `<span>· ${esc(ev.note)}</span>` : "");
+  feed.appendChild(line);
+  scrollEnd();
+}
+function renderAcceptance(ev) {
+  const list = ev.evidence || [];
+  const bad = ev.bad || [];
+  const ok = !!ev.ok;
+  const box = addDiv("card oc");
+  let html = `<div class="oc-head"><b>验收</b>` +
+    `<span class="stamp ${ok ? "ok" : "bad"}">${ok ? "通过" : "未通过"}</span>` +
+    `<span class="more">${list.length} 条判据</span></div>`;
+  list.slice(0, 6).forEach(e => {
+    const i = Number(e.index || 0) + 1;
+    const kind = ACC_KIND[e.kind] || e.kind || "判据";
+    const brief = String(e.bad || e.evidence || e.note || "").trim().split("\n")[0].slice(0, 120);
+    html += `<div class="item ${e.ok ? "ok" : "bad"}"><span class="ix">#${i}</span>` +
+      `<span class="mk">${e.ok ? "✓" : "✗"}</span><div><b>${esc(kind)}</b>` +
+      (brief ? `<div class="brief">${esc(brief)}</div>` : "") + `</div></div>`;
+  });
+  if (list.length > 6) html += `<div class="more">其余 ${list.length - 6} 条略</div>`;
+  if (bad.length) html += `<div class="more">坏项：${esc(bad.slice(0, 4).join("；"))}</div>`;
+  box.innerHTML = html;
+  scrollEnd();
+}
+function renderGuard(ev) {
+  const kind = GUARD_KIND[ev.kind] || ev.kind || "护栏";
+  const box = addDiv("card guard");
+  box.innerHTML = `<div class="g-head">护栏 · ${esc(kind)}</div>` +
+    `<div class="g-body">${esc(ev.note || "命中护栏，已拦停")}</div>` +
+    (ev.remaining != null ? `<div class="more">额度剩余 ${esc(ev.remaining)}</div>` : "");
+  scrollEnd();
+}
+function renderTaskDone(ev) {
+  paintTaskChip(ev.state);
+  const [text, cls] = taskLabel(ev.state);
+  const arts = ev.artifacts || [];
+  const box = addDiv("card done oc");
+  let html = `<div class="oc-head"><b>任务结束</b>` +
+    `<span class="stamp ${cls === "ok" ? "ok" : (cls === "warn" ? "bad" : "")}">${esc(text)}</span></div>`;
+  if (ev.summary) html += `<div class="done-sum">${md(ev.summary)}</div>`;
+  if (arts.length) {
+    html += `<div class="more">产物 ${arts.length} 项</div><div class="arts">` + arts.map(a => {
+      const nm = a.name || "产物";
+      const src = a.file ? fileUrl(a.file) : "";
+      const kb = a.size ? ` · ${Math.max(1, Math.round(Number(a.size) / 1024))} KB` : "";
+      return src
+        ? `<a href="${src}" download="${esc(nm)}">📎 ${esc(nm)}${esc(kb)}</a>`
+        : `<span>📎 ${esc(nm)}（已失效）</span>`;
+    }).join("") + `</div>`;
+  }
+  box.innerHTML = html;
+  scrollEnd();
+}
+
 async function postJSON(path, body) {
   const q = TOKEN ? "?token=" + encodeURIComponent(TOKEN) : "";
   const r = await fetch(path + q, {
@@ -1085,6 +1200,10 @@ function handle(ev) {
     }
     case "plan":
     case "task_plan": renderPlan(ev); break;
+    case "task_phase": renderPhase(ev); break;
+    case "acceptance": renderAcceptance(ev); break;
+    case "guard": renderGuard(ev); break;
+    case "task_done": renderTaskDone(ev); break;
     case "question": renderQuestion(ev); break;
     case "approval": renderApproval(ev); break;
     case "grant": renderGrant(ev); break;

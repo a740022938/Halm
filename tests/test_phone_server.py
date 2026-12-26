@@ -121,6 +121,8 @@ def main():
     r = _get(base, "/", token)
     html = r.read().decode("utf-8")
     check("首页 200 且含标题", r.status == 200 and "Agent 手机端" in html, str(r.status))
+    for mark in ("task_phase", "acceptance", "guard", "task_done", "chipTask", "renderTaskDone"):
+        check(f"首页含自治任务渲染钩子 {mark}", mark in html, mark)
 
     # 状态接口
     r = _get(base, "/api/state", token)
@@ -314,6 +316,27 @@ def main():
     rw = ps._rewrite(task_plan_ev)
     check("task_plan 事件原样透传、步骤保留",
           bool(rw) and rw["steps"] == task_plan_ev["steps"], str(rw))
+
+    # 自治任务四类事件：阶段/验收/护栏原样透传；终态产物换成 file token，不下发绝对路径
+    for ev, name in (({"type": "task_phase", "tid": "a1", "state": "running",
+                       "round": 2, "rework": 1, "note": "第 2 轮开跑"}, "task_phase"),
+                     ({"type": "acceptance", "ok": False, "bad": ["缺 out.png"],
+                       "evidence": [{"index": 0, "kind": "file", "ok": False,
+                                     "bad": "缺 out.png"}]}, "acceptance"),
+                     ({"type": "guard", "kind": "timeout", "remaining": 0,
+                       "note": "已跑 600s 超上限"}, "guard")):
+        rw = ps._rewrite(ev)
+        check(f"{name} 事件原样透传", rw == ev, str(rw))
+    done_ev = {"type": "task_done", "tid": "a1", "state": "done", "summary": "跑完了",
+               "artifacts": [{"path": str(art), "name": "out.png",
+                              "kind": "image", "size": len(png)}]}
+    rw = ps._rewrite(done_ev)
+    check("task_done 产物换成 file token",
+          bool(rw) and rw["artifacts"] and isinstance(rw["artifacts"][0].get("file"), str)
+          and rw["artifacts"][0]["file"] and rw["artifacts"][0].get("name") == "out.png",
+          str(rw))
+    check("task_done 不下发绝对路径",
+          bool(rw) and str(art) not in json.dumps(rw, ensure_ascii=False), str(rw))
 
     # 历史回填：历史消息里的附件图 id / 产物路径同样换成 file token，不下发绝对路径
     hist_msgs = [

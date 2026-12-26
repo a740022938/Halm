@@ -125,7 +125,7 @@ class PhoneServer:
                 "size": final.stat().st_size, "ext": final.suffix.lower()}
 
     def _rewrite(self, ev: dict) -> dict | None:
-        """artifact / image 事件不下发绝对路径，换成文件 token；打不开的丢掉。"""
+        """artifact / image / task_done 事件不下发绝对路径，换成文件 token；打不开的丢掉。"""
         if ev.get("type") == events.ARTIFACT:
             tok = self._register_file(ev.get("path"))
             if not tok:
@@ -140,6 +140,21 @@ class PhoneServer:
                 return None
             out = dict(ev)
             out["images"] = toks
+            return out
+        if ev.get("type") == events.TASK_DONE:
+            # 自治任务终态带的产物是真实路径：换成 file token，绝对路径一律不出网关。
+            arts = []
+            for a in ev.get("artifacts") or []:
+                if not isinstance(a, dict):
+                    continue
+                tok = self._register_file(a.get("path"))
+                if not tok:
+                    continue
+                arts.append({"name": a.get("name") or Path(str(a.get("path"))).name,
+                             "kind": a.get("kind") or "file",
+                             "size": a.get("size"), "file": tok})
+            out = dict(ev)
+            out["artifacts"] = arts
             return out
         return ev
 
