@@ -476,7 +476,23 @@ def set_recipe_materials(args):
     )
 
 
-KIND_TEXT = {"consume": "投料", "packaging": "出罐", "ship": "出库"}
+KIND_TEXT = {
+    "consume": "投料",
+    "packaging": "出罐",
+    "ship": "出库",
+    "mash": "糖化",
+    "boil": "煮沸",
+    "cool": "冷却",
+    "pitch": "接种",
+}
+
+#: 四道工序单：都是「开机台」，一整套动作，不是几个数字。
+PROCESS_STEPS = {
+    "mash": ("糖化开火", "糖化锅上电、开蒸汽、开加热、开搅拌、开进液"),
+    "boil": ("转锅煮沸", "煮沸锅上电、开蒸汽、开加热、开进液"),
+    "cool": ("冷却回旋", "板换开泵、进液、出液、走冷媒"),
+    "pitch": ("接种酵母", "按给定酵母与温度接种，顺手接管发酵罐控温"),
+}
 
 
 def _describe_payload(row):
@@ -492,6 +508,18 @@ def _describe_payload(row):
         )
     if kind == "ship":
         return f"出库 {payload.get('units', '—')} 件，渠道「{payload.get('channel', '—')}」"
+    if kind == "mash":
+        return "糖化锅：上电 + 蒸汽 + 加热 + 搅拌 + 进液（一整套）"
+    if kind == "boil":
+        return "煮沸锅：上电 + 蒸汽 + 加热 + 进液（一整套）"
+    if kind == "cool":
+        return "板换：开泵 + 进液 + 出液 + 走冷媒（一整套）"
+    if kind == "pitch":
+        return (
+            f"接种「{payload.get('yeast_name', '—')}」，原浓 "
+            f"{num(payload.get('original_plato'))} °P，接管控温 "
+            f"{num(payload.get('target_temperature_c'), 0)} ℃"
+        )
     return json.dumps(payload, ensure_ascii=False)[:80]
 
 
@@ -522,8 +550,8 @@ def action_history(limit=10, status=None, batch_id=None):
         query += f"&batch_id={int(batch_id)}"
     rows = api(query)
     if not rows:
-        return "还没有任何闸口申请单记录。"
-    lines = [f"最近 {len(rows)} 张闸口申请单："]
+        return "还没有任何闸口或工序申请单记录。"
+    lines = [f"最近 {len(rows)} 张申请单（闸口/工序）："]
     for row in rows:
         who = "AI" if row.get("requested_kind") == "ai" else "人"
         line = (
@@ -581,6 +609,44 @@ def request_action(args):
         f"{_describe_payload(row)}。现在状态是「{row.get('status_label')}」，"
         "等老板在工程台「待确认」页点头才会真的扣库存/发货；他要是驳回，就什么都不动。"
         "想知道批没批，回头查 action_history。"
+    )
+
+
+def request_process_step(args):
+    """提一张工序申请单（糖化/煮沸/冷却/接种）；真的开机台要等人点头。"""
+    step = (args.get("step") or "").strip()
+    if step not in PROCESS_STEPS:
+        raise ApiError("step 只能是 mash（糖化）/ boil（煮沸）/ cool（冷却）/ pitch（接种）")
+    batch_id = args.get("batch_id") or latest_batch_id()
+    payload = {}
+    if step == "pitch":
+        yeast = (args.get("yeast_name") or "").strip()
+        if not yeast:
+            raise ApiError("接种要写 yeast_name（哪支酵母）；不知道就照配方材料里的酵母名填")
+        if args.get("original_plato") is None:
+            raise ApiError("接种要写 original_plato（原麦汁浓度，°P）")
+        payload["yeast_name"] = yeast
+        payload["original_plato"] = args["original_plato"]
+        for key in (
+            "target_temperature_c",
+            "temperature_min_c",
+            "temperature_max_c",
+            "expected_apparent_attenuation_percent",
+            "attenuation_duration_hours",
+        ):
+            if args.get(key) is not None:
+                payload[key] = args[key]
+
+    login()  # 用 assistant 账号提，申请单上才留得下「谁提的」
+    body = {"kind": step, "payload": payload}
+    if args.get("reason"):
+        body["reason"] = str(args["reason"])[:200]
+    row = api(f"/api/production/batches/{int(batch_id)}/action-requests", "POST", body)
+    label, what = PROCESS_STEPS[step]
+    return (
+        f"工序申请 #{row.get('id')} 已提交：批次 #{row.get('batch_id')}「{label}」——{what}。"
+        f"现在状态是「{row.get('status_label')}」，等老板在工程台「待确认」页点头才会真的开机台；"
+        "他要是驳回，一个阀门都不动。想知道批没批，回头查 action_history。"
     )
 
 
@@ -734,7 +800,7 @@ TOOLS = [
     },
     {
         "name": "pending_actions",
-        "description": "列出现在等着老板点头的闸口申请单（投料/出罐/出库）。你只能提申请，批准权在人手上。",
+        "description": "列出现在等着老板点头的申请单：三闸口（投料/出罐/出库）+ 四道工序（糖化/煮沸/冷却/接种）。你只能提申请，批准权在人手上。",
         "inputSchema": {
             "type": "object",
             "properties": {"limit": {"type": "integer", "description": "列几条，默认 20"}},
@@ -752,6 +818,28 @@ TOOLS = [
                     "description": "只看某种状态：pending / approved / rejected / failed；不填看全部",
                 },
                 "batch_id": {"type": "integer", "description": "只看某一锅的单子"},
+            },
+        },
+    },
+    {
+        "name": "request_process_step",
+        "description": (
+            "为某一锅提一张「工序申请单」：糖化 mash / 煮沸 boil / 冷却 cool / 接种 pitch。"
+            "工序是开机台，你按不动（会 403），只能提；老板在工程台「待确认」页点头才真的开，"
+            "驳回则一个阀门都不动。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "step": {
+                    "type": "string",
+                    "description": "mash=糖化开火；boil=转锅煮沸；cool=冷却回旋；pitch=接种酵母",
+                },
+                "batch_id": {"type": "integer", "description": "批次号，不填用最新一锅"},
+                "reason": {"type": "string", "description": "为什么现在要开这一步，一句话"},
+                "yeast_name": {"type": "string", "description": "接种：哪支酵母（照配方材料填）"},
+                "original_plato": {"type": "number", "description": "接种：原麦汁浓度 °P"},
+                "target_temperature_c": {"type": "number", "description": "接种：目标温度 ℃，默认 18"},
             },
         },
     },
@@ -817,6 +905,8 @@ def call_tool(name, args):
         return action_history(args.get("limit", 10), args.get("status"), args.get("batch_id"))
     if name == "request_action":
         return request_action(args)
+    if name == "request_process_step":
+        return request_process_step(args)
     raise KeyError(name)
 
 
