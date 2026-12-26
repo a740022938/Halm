@@ -513,6 +513,40 @@ def pending_actions(limit=20):
     return "\n".join(lines)
 
 
+def action_history(limit=10, status=None, batch_id=None):
+    """列最近几张申请单（任何状态），让 AI 看得见自己提的单被批了还是被驳了。"""
+    query = f"/api/production/action-requests?limit={int(limit)}"
+    if status:
+        query += f"&status={status}"
+    if batch_id:
+        query += f"&batch_id={int(batch_id)}"
+    rows = api(query)
+    if not rows:
+        return "还没有任何闸口申请单记录。"
+    lines = [f"最近 {len(rows)} 张闸口申请单："]
+    for row in rows:
+        who = "AI" if row.get("requested_kind") == "ai" else "人"
+        line = (
+            f"· #{row.get('id')} 批次 #{row.get('batch_id')}「{row.get('kind_label')}」"
+            f"{row.get('status_label')}——{who}（{row.get('requested_by') or '匿名'}）提的"
+        )
+        if row.get("decided_by"):
+            verb = {"approved": "点了头", "rejected": "驳回了", "failed": "批了但没跑通"}.get(
+                row.get("status"), "做了决定"
+            )
+            line += f"，{row['decided_by']} {verb}"
+        if row.get("result_summary"):
+            line += f"，结果：{row['result_summary']}"
+        elif row.get("decision_note"):
+            line += f"，批注：{row['decision_note']}"
+        lines.append(line)
+    pending = sum(1 for row in rows if row.get("status") == "pending")
+    lines.append(
+        f"其中 {pending} 张还在等人点头。" if pending else "这些都已经有结论了，没有压着的单子。"
+    )
+    return "\n".join(lines)
+
+
 def request_action(args):
     """提一张闸口申请单；真的改库要等人批准。"""
     kind = (args.get("kind") or "").strip()
@@ -546,6 +580,7 @@ def request_action(args):
         f"申请 #{row.get('id')} 已提交：批次 #{row.get('batch_id')}「{row.get('kind_label')}」，"
         f"{_describe_payload(row)}。现在状态是「{row.get('status_label')}」，"
         "等老板在工程台「待确认」页点头才会真的扣库存/发货；他要是驳回，就什么都不动。"
+        "想知道批没批，回头查 action_history。"
     )
 
 
@@ -706,6 +741,21 @@ TOOLS = [
         },
     },
     {
+        "name": "action_history",
+        "description": "最近几张申请单最后怎么了：批了还是驳了、谁点的头、执行结果是什么。老板说「我批了」或「那个单子呢」的时候先查这个。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "limit": {"type": "integer", "description": "列几条，默认 10"},
+                "status": {
+                    "type": "string",
+                    "description": "只看某种状态：pending / approved / rejected / failed；不填看全部",
+                },
+                "batch_id": {"type": "integer", "description": "只看某一锅的单子"},
+            },
+        },
+    },
+    {
         "name": "request_action",
         "description": "为某一锅提一张闸口申请单（投料 consume / 出罐 packaging / 出库 ship）。提了就等人批准，不会立刻改库；被驳回什么都不会变。",
         "inputSchema": {
@@ -763,6 +813,8 @@ def call_tool(name, args):
         return set_recipe_materials(args)
     if name == "pending_actions":
         return pending_actions(args.get("limit", 20))
+    if name == "action_history":
+        return action_history(args.get("limit", 10), args.get("status"), args.get("batch_id"))
     if name == "request_action":
         return request_action(args)
     raise KeyError(name)

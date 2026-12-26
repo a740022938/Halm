@@ -20,7 +20,7 @@
     "BEER_AI_USER": "assistant",
     "BEER_AI_PASSWORD": "<正式库里 assistant 账号的口令>"
   },
-  "desc": "虚拟酿酒车间 Beer：看锅、看该测什么、看能不能出厂，也能替三闸口提申请单（16 个工具；批准权在人）"
+  "desc": "虚拟酿酒车间 Beer：看锅、看该测什么、看能不能出厂，也能替三闸口提申请单（17 个工具；批准权在人）"
 }
 ```
 
@@ -38,7 +38,7 @@
 本机回环**必须绕过系统代理**（`ProxyHandler({})`），否则会被 Clash 之类劫持成 503。
 令牌只在进程内缓存，401 自动重登一次，不落盘。
 
-## 16 个工具
+## 17 个工具
 
 | 工具 | 说人话 |
 | --- | --- |
@@ -53,6 +53,7 @@
 | `finished_goods` | 成品仓：进了多少、出了多少、在库多少 |
 | `constants_summary` | 常数台账：哪些还是参考值、各管什么 |
 | `pending_actions` | 有哪几张申请单等人点头（AI 自己批不了） |
+| `action_history` | 自己提过的申请单后来怎么了：哪张批了、哪张被驳回、批了有没有跑通 |
 | `request_action` | 替三闸口提申请单：投料 / 出罐 / 出库 |
 | `create_recipe` | 建一支新酒的草稿（新酒族），可拿现有配方当模板借配料 |
 | `clone_recipe` | 把在用版本克隆成下一版草稿——改配方的正道，原版不动 |
@@ -122,3 +123,49 @@ brief / 留档统一说「N 步插头动作，效果没法机核」，规则 A�
 
 修完第二轮真机：提示变成「自检：这轮没落盘，2 步是插头动作（活干在外面），结果没法机核」，
 回答只有一段，不再重写。
+
+## 三闸口闭环实证（2026-12-26）
+
+### 权限层：AI 自己走不过去
+
+正式库（8000，production）上用 `assistant` 令牌逐个试，全部 403，detail 是
+「酿酒助手（AI）无权执行此操作（需要：管理者、操作工）」：
+
+- `POST /api/production/batches/23/consume`（投料）
+- `POST /api/production/batches/27/packaging`（出罐灌装）
+- `POST /api/production/batches/27/finished-goods/ship`（出库）
+- `POST /api/production/action-requests/1/approve`（自己批自己提的单）
+
+最后一条是关键：**挡在规则层，不是挡在「没给它工具」**。壳里就算硬调也过不去。
+
+### 流程层：沙盒里跑通「提单 → 老板批 → 真扣库存 → 留痕」
+
+沙盒后端（8010，演示库，`BREWERY_DATA_MODE=demo`）跑了一遍完整闭环，连跑三次：
+
+1. manager 建一批（配方「500L 德式小麦 1.0」）；
+2. assistant 提 `consume` 申请 → 201 pending，**此时库存没动**；
+3. assistant 自批 → 403；
+4. manager 批 → 200，`decided_by=manager`；库存按一锅用量真扣（皮尔森 1340→1260、
+   小麦 810→765、慕尼黑 290→285、Hallertau 5740→5610、WB-06 5400→5100）；
+5. 批次事件流三条：`申请确认｜assistant 申请…` / `领料｜按配方…完成领料` /
+   `人工确认｜manager 批准并执行…库存已扣（6 条领料记录）`；
+6. 再提一张 `ship` 申请 → manager 驳回 → **库存纹丝不动**，事件留驳回记录。
+
+接口口径两个坑，记下来省得再踩：批次事件要读 `GET /api/production/batches/{id}` 里的
+`events` 数组（`/batches/{id}/events` 是 POST，返回 405）；配方详情没有单查路由，
+只能从 `GET /api/production/recipes` 列表里挑。
+
+### 补上「我问的单后来怎么了」
+
+原来 17 个工具里，AI 只能看「谁在等批」和「提单」，看不到**自己提的单最后是批了还是驳了**——
+真机上它只能猜。新增只读工具 `action_history(limit=10, status=None, batch_id=None)`，
+走 `GET /api/production/action-requests`，输出长这样：
+
+> · #1 批次 #23「投料（领料扣库存）」已驳回——AI（assistant）提的，manager 驳回了，结果：已驳回，未执行
+
+措辞按状态给动词（approved→点了头、rejected→驳回了、failed→批了但没跑通）。
+`request_action` 的回复末尾也补了一句「想知道批没批，回头查 action_history」。
+
+重启壳后真机验过（136 工具 / deepseek-flash 云端档）：问「查一下最近几张闸口申请单现在什么结果」，
+它调了 `mcp__beer__action_history`，答「最近只有 1 张：#1 批次 #23 投料已被 manager 驳回，
+没有执行，库存也没动；现在没有压着等人批的单子」——跟正式库现状一致。
