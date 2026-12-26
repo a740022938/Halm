@@ -1337,9 +1337,11 @@ input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendBtn.click(); }
 });
 
-// ── 语音输入（浏览器自带识别，不支持就藏起来）──────
+// ── 语音输入（浏览器自带识别；http 局域网拿不到麦克风，就不摆这个按钮）──────
 const micBtn = $("mic");
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const SR = (window.isSecureContext !== false)
+  ? (window.SpeechRecognition || window.webkitSpeechRecognition)
+  : null;
 if (!SR) {
   micBtn.style.display = "none";
 } else {
