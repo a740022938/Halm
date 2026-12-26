@@ -184,8 +184,6 @@ PAGE = r"""<!DOCTYPE html>
   #stop { flex: 0 0 auto; background: none; color: var(--warn); border: 1px solid var(--warn); border-radius: 12px;
     padding: 9px 13px; font-size: var(--fs); white-space: nowrap; font-family: inherit; }
   #attach { flex: 0 0 auto; background: var(--chip); border: 1px solid var(--line); border-radius: 12px; width: 40px; height: 38px; font-size: 17px; color: var(--ink); }
-  #mic { flex: 0 0 auto; background: var(--chip); border: 1px solid var(--line); border-radius: 12px; width: 40px; height: 38px; font-size: 16px; color: var(--ink); }
-  #mic.on { background: var(--warn); border-color: var(--warn); color: #fff; animation: pulse 1.1s infinite; }
   .thumbs { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 0 8px; }
   .thumbs .thumb { position: relative; width: 62px; height: 62px; }
   .thumbs .thumb img { width: 62px; height: 62px; object-fit: cover; border-radius: 10px; display: block; }
@@ -358,7 +356,6 @@ PAGE = r"""<!DOCTYPE html>
     <div class="thumbs" id="thumbs"></div>
     <div class="foot-in">
       <button id="attach" title="添加图片">📎</button>
-      <button id="mic" title="语音输入">🎙</button>
       <textarea id="input" rows="1" placeholder="说点什么…"></textarea>
       <button id="stop" style="display:none">停止</button>
       <button id="send">发送</button>
@@ -1337,47 +1334,6 @@ input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendBtn.click(); }
 });
 
-// ── 语音输入（浏览器自带识别；http 局域网拿不到麦克风，就不摆这个按钮）──────
-const micBtn = $("mic");
-const SR = (window.isSecureContext !== false)
-  ? (window.SpeechRecognition || window.webkitSpeechRecognition)
-  : null;
-if (!SR) {
-  micBtn.style.display = "none";
-} else {
-  const rec = new SR();
-  rec.lang = "zh-CN";
-  rec.interimResults = true;
-  rec.continuous = false;
-  let listening = false;
-  let baseText = "";
-  micBtn.onclick = () => {
-    if (listening) { try { rec.stop(); } catch (_) {} return; }
-    baseText = input.value ? input.value.replace(/\s*$/, " ") : "";
-    try { rec.start(); } catch (_) { toast("语音识别启动失败"); }
-  };
-  rec.onstart = () => {
-    listening = true;
-    micBtn.classList.add("on");
-    statEl.textContent = "听着…说完点一下停止";
-  };
-  rec.onresult = (e) => {
-    let text = "";
-    for (let i = 0; i < e.results.length; i++) text += e.results[i][0].transcript;
-    input.value = baseText + text;
-    autoGrow();
-  };
-  rec.onerror = (e) => {
-    const map = { "not-allowed": "没给麦克风权限", "no-speech": "没听到声音", "audio-capture": "没找到麦克风" };
-    toast("语音输入失败：" + (map[e.error] || e.error || "未知原因"));
-  };
-  rec.onend = () => {
-    listening = false;
-    micBtn.classList.remove("on");
-    statEl.textContent = busy ? "处理中…" : "空闲";
-    autoGrow();
-  };
-}
 stopBtn.onclick = async () => {
   await postJSON("/api/stop", {});
   setBusy(false);
