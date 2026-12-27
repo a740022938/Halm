@@ -128,10 +128,15 @@ def stop(cfg: dict = None) -> bool:
     """把本机这个实例停掉（只认 cmdline 里带 searxng 的 python 进程）。"""
     try:
         if sys.platform == "win32":
+            # text=True 默认按 utf-8 **严格**解，而 wmic 的输出是控制台代码页（中文系统 = GBK）。
+            # 命令行里带一个中文（用户目录就叫「卷王」）读线程就抛 UnicodeDecodeError，
+            # run() 不抛异常、把 stdout 留成 None，随后 splitlines() 撞 AttributeError，
+            # 被下面的 except 吞掉 → searxng 停不掉且一声不响。跟 system.py / shell.py 对齐。
             out = subprocess.run(
                 ["wmic", "process", "where", "name='python.exe'", "get", "ProcessId,CommandLine"],
                 capture_output=True, text=True, timeout=15,
-            ).stdout
+                encoding="utf-8", errors="replace",
+            ).stdout or ""            # 读线程真死了会留 None，这里兜一下，别让下面炸
             killed = False
             for line in out.splitlines():
                 if "searxng" in line.lower() and "run.py" in line:
