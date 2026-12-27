@@ -45,6 +45,7 @@ ZH = {
     "run_python": "跑 Python",
     "package_exe": "编译 exe",
     "count_lines": "数行数",
+    "translate_file": "译文档",
     "web_search": "联网搜索",
     "fetch_page": "读网页",
     "http_request": "发请求",
