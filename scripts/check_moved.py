@@ -56,7 +56,7 @@ def _defs(src: str) -> dict:
         def _take(self, node) -> None:
             start = min([node.lineno]
                         + [d.lineno for d in getattr(node, "decorator_list", [])])
-            end = max(getattr(x, "lineno", node.lineno) for x in ast.walk(node))
+            end = node.end_lineno
             self.out["".join(self.stack) + node.name] = _norm(lines[start - 1:end])
 
         def visit_FunctionDef(self, node) -> None:
@@ -77,14 +77,29 @@ def _defs(src: str) -> dict:
     return c.out
 
 
-def _check_pair(old: dict, new: dict) -> list[str]:
-    """老文件里每个 def 都要在新文件群里找到同名同体的那一份。"""
+def _check_pair(old: dict, new: dict, cross_class: bool = False) -> list[str]:
+    """老文件里每个 def 都要在新文件群里找到同名同体的那一份。
+
+    `cross_class=True` 时允许「同一个方法换了宿主类」——mixin 拆分就是这形状：
+    `Agent._ask` 搬去 `DialogsMixin._ask`，全名变了但方法名与体都不能变。
+    """
     bad = []
+    by_short: dict = {}
+    for name, body in new.items():
+        by_short.setdefault(name.split(".")[-1], []).append((name, body))
     for name, body in old.items():
-        if name not in new:
-            bad.append(f"少了：{name}")
-        elif new[name] != body:
-            bad.append(f"改了：{name}")
+        if name in new:
+            if new[name] != body:
+                bad.append(f"改了：{name}")
+            continue
+        if cross_class:
+            cand = by_short.get(name.split(".")[-1], [])
+            if len(cand) == 1 and cand[0][1] == body:
+                continue
+            if len(cand) == 1:
+                bad.append(f"改了：{name} → {cand[0][0]}")
+                continue
+        bad.append(f"少了：{name}")
     return bad
 
 
@@ -96,6 +111,8 @@ def main() -> int:
                     help="新文件群（可重复）")
     ap.add_argument("--reexport", action="append", default=[],
                     help="模块:名字1,名字2 —— 拆完必须还能从这里导到")
+    ap.add_argument("--cross-class", action="store_true",
+                    help="允许方法换宿主类（mixin 拆分）")
     a = ap.parse_args()
 
     old_src = _read_ref(a.rev, a.old)
@@ -114,9 +131,25 @@ def main() -> int:
     print(f"参照 {a.rev}:{a.old} —— {len(old)} 个定义")
     print(f"新文件群 {len(a.new)} 个 —— {len(new)} 个定义")
 
-    bad = _check_pair(old, new)
+    bad = _check_pair(old, new, a.cross_class)
     if dup:
         bad += [f"重复定义：{d}" for d in dup]
+
+    # mixin 拆分的红线：新文件不许回头 import 老模块（成环）。
+    # 看 AST 而不是看正文——docstring 里写着「不得 import core.agent」是说明，不是代码。
+    for p in a.new:
+        if p == a.old:
+            continue
+        stem = Path(a.old).stem
+        for node in ast.walk(ast.parse((ROOT / p).read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom) and node.level >= 1 \
+                    and (node.module or "") == stem:
+                bad.append(f"{p}:{node.lineno} 从 .{stem} 导入——会成环")
+            elif isinstance(node, ast.ImportFrom) and node.module == f"core.{stem}":
+                bad.append(f"{p}:{node.lineno} 从 core.{stem} 导入——会成环")
+            elif isinstance(node, ast.Import) and any(
+                    al.name == f"core.{stem}" for al in node.names):
+                bad.append(f"{p}:{node.lineno} import core.{stem}——会成环")
 
     if len(old) != len(new):
         extra = [n for n in new if n not in old]

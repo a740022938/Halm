@@ -1,0 +1,98 @@
+"""拆分的形状护栏：`core/agent*.py` 那六件必须一直长这样。
+
+拆大文件最怕的不是某一刀跑不通（那种当场就发现），是**下一刀悄悄把边界挪了**：
+把 `self` 又塞回 `agent_prompt.py`、让 mixin 反过来 import `core/agent`、
+或者搬着搬着少了一个方法没人吭声。这个测试只钉形状，不测行为：
+
+1. 四个 mixin 都在 `Agent` 的 MRO 里，且 `Agent` 自己没有重复定义它们的方法；
+2. 33 个已搬走的方法一个不少，还挂在对应的 mixin 上（名字不能改，UI 靠它）；
+3. `agent_prompt.py` 里没有 `self`、没有副作用入口（只有纯函数）；
+4. 新文件不 import `core.agent`（成环），`agent_prompt` 单独导入不牵出 `Agent`。
+"""
+import ast
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+fails = []
+
+
+def ok(cond, msg):
+    print(("  ok   " if cond else "  FAIL ") + msg)
+    if not cond:
+        fails.append(msg)
+
+
+from core import agent as A  # noqa: E402
+from core.agent_dialog import DialogsMixin  # noqa: E402
+from core.agent_emit import EmitMixin  # noqa: E402
+from core.agent_finish import FinishMixin  # noqa: E402
+from core.agent_state import StateMixin  # noqa: E402
+
+MIXIN_METHODS = {
+    DialogsMixin: ["_ask", "resolve_approval", "_ask_user", "resolve_answer",
+                   "_need_confirm", "_confirm_grant", "resolve_grant"],
+    EmitMixin: ["_emit_artifact", "_emit_marked", "_unwrap_plan", "_ui_tool",
+                "_ui_brief_data", "_on_progress", "_on_metrics", "_on_usage",
+                "_image_turn", "_img_note"],
+    StateMixin: ["_pickup", "_save", "_save_open", "_face_fields", "use_session",
+                 "_ratio_key", "_reconcile_vision", "thinking_on", "add_user",
+                 "reset", "_memory_candidates"],
+    FinishMixin: ["_finish", "_abort", "_close_turn", "_wall_stop", "_limit_wrap"],
+}
+
+print("mixin 组成")
+mro = A.Agent.__mro__
+for m in MIXIN_METHODS:
+    ok(m in mro, f"{m.__name__} 在 Agent 的 MRO 里")
+
+print("33 个方法各就各位")
+for m, names in MIXIN_METHODS.items():
+    missing = [n for n in names if not hasattr(m, n)]
+    ok(not missing, f"{m.__name__} 的 {len(names)} 个方法齐" + (f"，缺 {missing}" if missing else ""))
+
+# 方法只能住在 mixin 里，不能两边各留一份（留一份就会出现「改了没生效」）
+own = {n for n in A.Agent.__dict__ if not n.startswith("__")}
+dup = sorted(own & {n for names in MIXIN_METHODS.values() for n in names})
+ok(not dup, f"Agent 自己没重复定义已搬走的方法（多出 {dup}）" if dup else "Agent 自己没重复定义已搬走的方法")
+
+total = sum(len(v) for v in MIXIN_METHODS.values())
+ok(total == 33, f"搬走的正好 33 个（数到 {total}）")
+
+print("agent_prompt 是纯函数区")
+src = (ROOT / "core" / "agent_prompt.py").read_text(encoding="utf-8")
+tree = ast.parse(src)
+selfs = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "self"]
+ok(not selfs, "没有任何 self 引用" + (f"（行 {selfs}）" if selfs else ""))
+kinds = {type(n).__name__ for n in tree.body}
+ok("ClassDef" not in kinds, "里面没有类（只有函数与常量）")
+ok("global " not in src and "nonlocal " not in src, "没有 global / nonlocal（不共享可变状态）")
+
+print("不成环")
+for f in ("agent_prompt", "agent_dialog", "agent_emit", "agent_state", "agent_finish"):
+    p = ROOT / "core" / f"{f}.py"
+    hits = []
+    for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
+        if isinstance(n, ast.ImportFrom) and n.level and (n.module or "") == "agent":
+            hits.append(n.lineno)
+        elif isinstance(n, ast.ImportFrom) and n.module == "core.agent":
+            hits.append(n.lineno)
+    ok(not hits, f"{f}.py 不 import core.agent" + (f"（行 {hits}）" if hits else ""))
+
+code = ("import sys;sys.path.insert(0,r'%s');import core.agent_prompt;"
+        "print('AGENT' if 'core.agent' in sys.modules else 'CLEAN')" % ROOT)
+r = subprocess.run([sys.executable, "-X", "utf8", "-c", code],
+                   cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+ok("CLEAN" in (r.stdout or ""),
+   "单导入 agent_prompt 不会牵出 core.agent" + ("" if "CLEAN" in (r.stdout or "") else f"：{r.stdout}{r.stderr[-300:]}"))
+
+print()
+if fails:
+    print(f"拆分形状测试：{len(fails)} 项失败")
+    for f in fails:
+        print("  -", f)
+    sys.exit(1)
+print("拆分形状测试：全过")
