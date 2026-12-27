@@ -121,7 +121,7 @@ def qss() -> str:
     check = (_ASSETS / "check.svg").as_posix()
     return f"""
 QWidget {{ background:{c['bg']}; color:{c['fg']};
-          font-family:"Microsoft YaHei UI"; font-size:13px; }}
+          font-family:"Microsoft YaHei UI"; font-size:14px; }}
 QMainWindow, QDialog {{ background:{c['bg']}; }}
 /* 页签：自己画一条下划线。
    系统默认那套在深色下是灰底灰字——设置页顶上「模型/工具/插头/存储」几乎看不见，
