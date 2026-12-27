@@ -123,6 +123,7 @@ def main():
         pass
     finally:
         job.stop_pot()
+        job.cleanup_cookie_copies()
 
 
 if __name__ == "__main__":

@@ -105,6 +105,41 @@ def save_cfg(cfg):
 # 工具定位
 # --------------------------------------------------------------------------- #
 
+_COOKIE_COPIES = []
+
+
+def cookie_copy(src=None):
+    """给 yt-dlp 一份 cookies 副本，原件只读。
+
+    yt-dlp 的 --cookies 不是只读的：它把 jar 读进来，收尾时整个写回原路径。
+    直接喂用户导出的文件，每下一条就被精简一次——HttpOnly 行被改写、异域
+    cookie 被丢掉，实测 SAPISID / LOGIN_INFO 会整个消失，然后就开始报
+    「Sign in to confirm you're not a bot」。所以统一走临时副本。
+    """
+    src = src or (load_cfg() or {}).get("cookies_file") or ""
+    if not src or not os.path.isfile(src):
+        return ""
+    try:
+        import shutil
+        import tempfile
+        fd, dst = tempfile.mkstemp(prefix="freedl_ck_", suffix=".txt")
+        os.close(fd)
+        shutil.copyfile(src, dst)
+        _COOKIE_COPIES.append(dst)
+        return dst
+    except Exception:
+        return src
+
+
+def cleanup_cookie_copies():
+    for p in _COOKIE_COPIES:
+        try:
+            os.remove(p)
+        except Exception:
+            pass
+    _COOKIE_COPIES.clear()
+
+
 def find_ytdlp():
     """找一个能跑的 yt-dlp。返回拼好的命令行前缀（不含参数）。
 
@@ -877,7 +912,35 @@ def direct_filename(url):
         return None
 
 
+def _looks_like_file(url):
+    """解析不出类型时的兜底：URL 末段是个裸文件名（无点、短）就当文件。
+
+    这类就是 SHA256SUMS / LICENSE 这种无扩展名直链。网页末段通常带点或者
+    是 watch/video 这类词，真把它们当文件下也只是存了个 HTML，不比下成
+    .unknown_video 更糟。
+    """
+    n = safe_basename(url) or ""
+    return bool(n) and "." not in n and len(n) <= 40
+
+
 KIND_NAMES = {"video": "视频", "audio": "音频", "file": "文件"}
+
+
+def safe_basename(url):
+    """无扩展名的直链也给个像样的落点。
+
+    direct_filename 要求「带已知扩展名」才认，它的用途是判断「这是不是直链文件」；
+    但 SHA256SUMS、LICENSE 这类裸文件名也是真文件，落点不该是空字符串。
+    """
+    try:
+        p = urllib.parse.urlparse(url)
+        name = urllib.parse.unquote(os.path.basename(p.path or ""))
+        name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .")
+        if not name or len(name) > 120:
+            return None
+        return name
+    except Exception:
+        return None
 
 
 def detect_kind(job):
@@ -888,10 +951,15 @@ def detect_kind(job):
         import api
         info = api.analyze(job.url, False)
     except Exception:
-        return "video"
+        return "file" if _looks_like_file(job.url) else "video"
     if not info or info.get("error"):
-        return "video"
+        # 镜像站、对象存储的直链经常会 403 或不让 yt-dlp 解析，但那不代表它不是文件
+        return "file" if _looks_like_file(job.url) else "video"
     fmts = info.get("formats") or []
+    # yt-dlp 对「根本不是媒体」的直链只给一条 ext=unknown_video 的假格式，
+    # 交给它下就存成 xxx.unknown_video。这种一律按文件走原生多连接。
+    if fmts and all((f.get("ext") or "").lower().startswith("unknown") for f in fmts):
+        return "file"
     has_video = any((f.get("vcodec") or "none") != "none" for f in fmts)
     has_audio = any((f.get("acodec") or "none") != "none" for f in fmts)
     if has_video:
@@ -987,7 +1055,8 @@ def build_args(job_obj):
     if browser:
         args += ["--cookies-from-browser", browser]
     if cfg.get("cookies_file"):
-        args += ["--cookies", cfg["cookies_file"]]
+        # 走副本：yt-dlp 收尾会把这个文件整个写回去，原件会被逐次精简
+        args += ["--cookies", cookie_copy(cfg["cookies_file"]) or cfg["cookies_file"]]
 
     rate = str(opts.get("limit_rate") or cfg.get("limit_rate") or "").strip()
     if rate:

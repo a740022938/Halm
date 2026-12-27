@@ -59,6 +59,28 @@ ok(os.path.isdir(job.pot_plugin_dir()),
 ok(job.deno_exe().endswith("deno.exe"), "Deno：" + (job.deno_exe() or "缺失"))
 ok(job.pot_alive() or True, "（POT 服务在不在跑不影响本文件）")
 
+print("— cookies 只读：yt-dlp 收尾会写回原件 —")
+_src = (job.load_cfg() or {}).get("cookies_file") or ""
+if _src and os.path.isfile(_src):
+    _before = (os.path.getsize(_src), os.path.getmtime(_src))
+    _cp = job.cookie_copy(_src)
+    ok(bool(_cp) and os.path.abspath(_cp) != os.path.abspath(_src), "拿到的是副本，不是原件")
+    ok(os.path.getsize(_cp) == _before[0], "副本内容和原件一样大")
+    job.cleanup_cookie_copies()
+    ok(not os.path.exists(_cp), "用完副本被清掉，不留垃圾")
+    eq((os.path.getsize(_src), os.path.getmtime(_src)), _before, "原件一个字节都没动")
+else:
+    ok(True, "（本机没配 cookies_file，跳过）")
+
+print("— 无扩展名直链不被当成视频 —")
+eq(job.safe_basename("https://m.example.com/ubuntu/SHA256SUMS"), "SHA256SUMS",
+   "裸文件名也取得到（direct_filename 认不出时兜底）")
+ok(job._looks_like_file("https://m.example.com/ubuntu/SHA256SUMS"),
+   "SHA256SUMS 判成文件，不交给 yt-dlp 存成 .unknown_video")
+ok(job.direct_filename("https://m.example.com/a/file.mp4") is not None,
+   "带扩展名的仍走原来的直链判定")
+ok(not job._looks_like_file("https://m.example.com/"), "目录首页不算文件")
+
 print("— find_ytdlp：自带优先 —")
 own = os.path.join(ROOT, "engines", "freedl", "tools", "yt-dlp.exe")
 if os.path.isfile(own):

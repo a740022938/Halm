@@ -224,6 +224,8 @@ def resolve_dest(job_obj, cfg=None):
     if not name:
         name = job.direct_filename(job_obj.url)
     if not name:
+        name = job.safe_basename(job_obj.url)   # 无扩展名的直链（SHA256SUMS 这类）
+    if not name:
         return ""
     return os.path.join(opts.get("dir") or cfg["download_dir"], name)
 
@@ -503,8 +505,16 @@ def run_job(job_obj):
     if not raw_mode:
         # 没指定类型时先认直链文件名：.gguf/.zip/.iso 这类直接按文件走原生多连接。
         # 否则会被丢给 yt-dlp 的 [generic]，下成 URL 哈希命名的 .unknown_video.part，
-        # 模型归档规则也整个失效。认不出文件名的仍按视频，不额外发探测请求。
-        raw_mode = "file" if (job.direct_filename(job_obj.url) or pan.is_share(job_obj.url)) else "video"
+        # 模型归档规则也整个失效。
+        if job.direct_filename(job_obj.url) or pan.is_share(job_obj.url):
+            raw_mode = "file"
+        elif job.safe_basename(job_obj.url):
+            # 认不出扩展名的还可能是无扩展名直链（SHA256SUMS、LICENSE 这类）。
+            # 这类得真解析一次才能分清「文件」还是「网页/视频」，走 auto 让
+            # detect_kind 判：yt-dlp 只给出 ext=unknown 的假格式就当文件。
+            raw_mode = "auto"
+        else:
+            raw_mode = "video"
         job_obj.opts["mode"] = raw_mode
     if raw_mode == "auto":
         job_obj.phase = "识别类型…"

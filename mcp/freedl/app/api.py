@@ -244,7 +244,8 @@ def analyze(url, playlist=False, source=""):
     # 这里原先只认 cookies_browser，导出的 cookies.txt 一条都不生效——
     # 解析阶段拿不到登录态，后面下载配得再对也没用。
     if cfg.get("cookies_file"):
-        cmd += ["--cookies", cfg["cookies_file"]]
+        # 副本：yt-dlp 结束时会把它整个写回去，直接喂原件会把登录态一点点吃掉
+        cmd += ["--cookies", job.cookie_copy(cfg["cookies_file"]) or cfg["cookies_file"]]
     if download.FFMPEG_DIR:
         cmd += ["--ffmpeg-location", download.FFMPEG_DIR]
     # YouTube 解析也要这套（PO Token / Deno / 避开 SABR），否则前端只能看到缩略图
