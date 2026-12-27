@@ -518,6 +518,41 @@ def clipboard_set(text: str) -> bool:
     return False
 
 
+def clipboard_image():
+    """剪贴板里的图，返回 (PIL.Image|None, 说明)。
+
+    两种情况都能接住：
+    - 截图工具（Win+Shift+S、QQ/微信截图）复制进来的位图 → 直接给 Image；
+    - 资源管理器里复制了图片文件 → 剪贴板是文件路径列表，这里读第一个能当图打开的。
+    都不是图时返回 (None, 原因)，让上层说人话，别抛异常。
+    """
+    try:
+        from PIL import Image, ImageGrab
+    except Exception as e:                        # noqa: BLE001
+        return None, f"没装 Pillow，读不了图片剪贴板（{type(e).__name__}）"
+    try:
+        data = ImageGrab.grabclipboard()
+    except Exception as e:                        # noqa: BLE001
+        return None, f"读剪贴板图片失败：{type(e).__name__}: {e}"
+    if data is None:
+        return None, "剪贴板里现在没有图（是文字的话用读剪贴板；也可以先 Win+Shift+S 截一张）"
+    if isinstance(data, list):
+        paths = [p for p in data if str(p).lower().endswith(
+            (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tif", ".tiff"))]
+        if not paths:
+            return None, f"剪贴板里是 {len(data)} 个文件，但没有图片文件"
+        try:
+            im = Image.open(paths[0])
+            im.load()
+        except Exception as e:                    # noqa: BLE001
+            return None, f"剪贴板里的图打不开：{type(e).__name__}: {e}"
+        return im.convert("RGB"), f"剪贴板里是 {len(data)} 个文件，取了 {paths[0]}"
+    try:
+        return data.convert("RGB"), ""
+    except Exception:                             # noqa: BLE001
+        return data, ""
+
+
 def is_admin_window(hwnd: int) -> bool:
     """猜这个窗口是不是提权的（提权窗口我们注入不进输入）。"""
     pid = wintypes.DWORD()

@@ -11,7 +11,10 @@
 from __future__ import annotations
 
 import io
+import os
+import tempfile
 import time
+from pathlib import Path
 
 from ... import attach, desktop, flows, uia
 from .. import registry
@@ -364,6 +367,49 @@ def write_clipboard(text: str) -> str:
         return "写不进去——剪贴板被别的程序占着，过一会儿再试。"
     flow_note("clip_write", text=text)
     return f"已放进剪贴板（{len(text or '')} 字）。到目标窗口按 ctrl+v 就能粘贴。"
+
+
+@tool(
+    "clip_ocr",
+    "把剪贴板里的图认成文字。刚截的图（Win+Shift+S、QQ/微信截图）直接就能读，"
+    "不用先存成文件——省掉「截图 → 另存 → 报路径」三步。"
+    "剪贴板里是图片文件（资源管理器里复制的图）也认第一张。"
+    "只要文字、不要坐标时用这条；要「字在图上哪个位置、想点它」用 click_text。",
+    {
+        "type": "object",
+        "properties": {},
+    },
+    group="desktop",
+    mode="read",
+)
+def clip_ocr() -> str:
+    im, note = desktop.clipboard_image()
+    if im is None:
+        return note or "剪贴板里读不到图。"
+    from ... import ocr as _ocr
+    err = _ocr.available()
+    if err:
+        return f"图上不了——{err}"
+    w, h = im.size
+    fd, name = tempfile.mkstemp(suffix=".png", prefix="clip-ocr-")
+    os.close(fd)
+    tmp = Path(name)
+    try:
+        im.save(tmp, "PNG")
+        try:
+            text = _ocr.ocr_image(tmp)
+        except Exception as e:                    # noqa: BLE001
+            return f"认字失败：{type(e).__name__}: {e}"
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+    flow_note("clip_ocr", text=text[:80])
+    head = f"[剪贴板图片 {w}×{h}" + (f"，{note}" if note else "") + "]"
+    if not text:
+        return head + "\n（图上没认出文字——可能是纯画面，或者字太小/太花）"
+    return f"{head} 认出 {len(text)} 字：\n{text}"
 
 
 @tool(

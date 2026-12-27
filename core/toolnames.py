@@ -56,6 +56,7 @@ ZH = {
     "key_input": "敲键盘",
     "read_clipboard": "读剪贴板",
     "write_clipboard": "写剪贴板",
+    "clip_ocr": "认截图字",
     # ---- 操作流程（core/tools/builtin/flows.py）----
     "flow_list": "看流程",
     "flow_save": "存流程",
