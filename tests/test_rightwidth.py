@@ -163,6 +163,46 @@ ok(w5.split.sizes()[1] >= MIN_CENTER_W, "对话区底线照样守住")
 w5.close()
 app.processEvents()
 
+print("\n[9] 有计划就自己出来：收着的右栏听见步骤就长回默认宽（只抢一次）")
+STEPS = [{"text": "读指南", "state": "done"},
+         {"text": "改代码", "state": "doing"},
+         {"text": "跑回归", "state": "todo"}]
+
+w6 = open_win(write={})                      # 干净配置 → 右栏默认收着
+ok(w6.split.sizes()[2] <= 2, f"起手是收着的，实际 {w6.split.sizes()}")
+ok(not w6.plan.has_steps(), "还没有计划")
+
+w6.plan.clear()                              # 空计划不该把右栏叫出来
+app.processEvents()
+ok(w6.split.sizes()[2] <= 2, f"空计划不动右栏，实际 {w6.split.sizes()}")
+ok(not w6._plan_shown, "空计划连「抢过了」都不记")
+
+w6.plan.set_steps(STEPS, "1/3")
+app.processEvents()
+ok(abs(w6.split.sizes()[2] - RIGHT_W) <= 2,
+   f"有计划 → 右栏自己长回 {RIGHT_W}，实际 {w6.split.sizes()}")
+ok(w6.split.sizes()[1] >= MIN_CENTER_W, "对话区底线照样守住")
+ok(saved_width() is None, f"这一下是被需要才出来，不写进配置，实际 {saved_width()}")
+
+# 这一轮他看过之后又把右栏收回去 = 明说不看，后面步骤再变也不许再抢
+w6.split.setSizes([190, 1054, 0])
+app.processEvents()
+w6.plan.set_steps([{**s, "state": "done"} for s in STEPS], "3/3")
+app.processEvents()
+ok(w6.split.sizes()[2] <= 2, f"他收回去之后，步骤更新不再抢，实际 {w6.split.sizes()}")
+ok(saved_width() is None, "抢与不抢都不写配置")
+
+# 新一轮（_send_text 里把记性归零）→ 有步骤就能再让一次
+w6._plan_shown = False
+w6.plan.clear()
+app.processEvents()
+w6.plan.set_steps(STEPS, "0/3")
+app.processEvents()
+ok(abs(w6.split.sizes()[2] - RIGHT_W) <= 2,
+   f"新一轮有步骤，右栏还能再让一次，实际 {w6.split.sizes()}")
+w6.close()
+app.processEvents()
+
 config.CONFIG_DIR, config.CONFIG_FILE, config.DATA_DIR = REAL
 print(f"\n{PASS}/{PASS + FAIL} 通过，{FAIL} 失败")
 shutil.rmtree(TMP, ignore_errors=True)

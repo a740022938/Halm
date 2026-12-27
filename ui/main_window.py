@@ -83,6 +83,8 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         # 右栏这一轮归谁：False=系统可以自己切到预览；True=用户自己点了进度/关了预览，
         # 这一轮不再抢他的视线。每问一句重置一次（见 _send_text）。
         self._preview_pinned = False
+        # 计划这块同理：右栏收着时，本轮第一次列出步骤会自己让出地方；让过一次就不再抢
+        self._plan_shown = False
 
         # 上次用的是哪个服务商/模型，一开机就把那档窗口套上（不然会退回全局值）
         _p = config.active(self.cfg)
@@ -471,6 +473,7 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         self.plan = PlanPanel()
         self.plan.changed.connect(self._fit_plan_view)
         self.plan.changed.connect(self._sync_plan_badge)
+        self.plan.changed.connect(self._follow_plan)   # 有计划就把收着的右栏叫出来
         self.plan_view = _FitScroll()
         self.plan_view.resized.connect(self._fit_plan_view)
         self.plan_view.setWidgetResizable(True)

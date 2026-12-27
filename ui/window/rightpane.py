@@ -11,6 +11,10 @@ from ui.window.controls import MAX_W, MIN_CENTER_W, RIGHT_W
 class RightPaneMixin:
     # ---------- 右栏：一场两用（进度 ⇄ 预览） ----------
 
+    # 这一轮的「计划已经抢过一次地方」记性；换轮/换会话时归零（见 runner / sessions）
+    _plan_shown = False
+
+
     def _sync_plan_badge(self) -> None:
         """底栏角标 + 进度页那行「上次看的」，一起按当前页刷。
 
@@ -79,6 +83,22 @@ class RightPaneMixin:
         self._sync_plan_badge()
         if auto:
             self._widen_right()
+
+    def _follow_plan(self) -> None:
+        """计划一出场，右栏自己让出一块地方。
+
+        右栏默认是收着的（把地方给对话），可一旦模型列出了步骤，这几步就是这轮
+        在干什么：收着不显示，等于计划白列。所以有计划就长回默认宽。
+
+        只让一次：这一轮他要是自己把右栏收回去，就是明说了不看，不再跟他抢。
+        不写配置：这是"被需要才出来"，不是他摆好的样子。
+        """
+        if self._plan_shown:
+            return
+        if not self.plan.has_steps():
+            return
+        self._plan_shown = True
+        self._widen_right()
 
     def _widen_right(self) -> None:
         """右栏被拖没了的时候，出制品要能自己长回来——否则预览开了也看不见。

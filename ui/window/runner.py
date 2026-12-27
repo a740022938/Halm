@@ -298,6 +298,7 @@ class RunnerMixin:
 
         # 新一轮开始：右栏的让位重新交给系统决定（上一轮他手动回进度的记性到此为止）
         self._preview_pinned = False
+        self._plan_shown = False         # 计划那块也一样：新一轮有步骤，右栏可以再让一次
         # 上一轮的错别带到这一轮的状态灯：报错收尾没发结束事件，错误标记会留着
         self._last_error = ""
         self.ctl.send(text, images)

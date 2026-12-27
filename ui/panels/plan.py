@@ -47,10 +47,20 @@ class PlanPanel(QWidget):
 
         self._rows = []          # 步骤与说明的标签，清空时一起删
         self._progress = ""      # 给面板徽标用的 "1/3"
+        self._steps = []         # 最近一次 set_steps 收到的原始步骤
+
+    def has_steps(self) -> bool:
+        """现在有没有步骤。
+
+        右栏收着的时候要靠这个判断「计划已经出来了，要不要自己让出地方」——
+        光看徽标不行：徽标是"1/3"，空计划也长得出来。
+        """
+        return bool(self._steps)
 
     def set_steps(self, steps: list, progress: str = "", note: str = "") -> None:
         """steps: [{"text": str, "state": "todo"|"doing"|"done"|"skip"}]"""
         steps = steps or []
+        self._steps = steps
         for lb in self._rows:
             lb.setParent(None)
             lb.deleteLater()

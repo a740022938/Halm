@@ -46,6 +46,7 @@ class SessionMixin:
         """
         self.preview.clear_reference()
         self._preview_pinned = False
+        self._plan_shown = False         # 计划也让位记性归零：下一场有步骤还能再出来
         self._show_progress(manual=False)
         self._sync_plan_badge()
 
