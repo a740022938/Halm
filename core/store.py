@@ -87,18 +87,29 @@ def _snip(text: str, word: str, pad: int = SNIP_PAD) -> str:
     return ("…" if a else "") + t[a:b] + ("…" if b < len(t) else "")
 
 
-def search(query: str = "", limit: int = 6, per: int = 2) -> list:
-    """按关键词翻旧会话，返回 [{id, title, gist, updated, count, matched, hits}]。
+_CJK_RUN = re.compile(r"[\u4e00-\u9fff]+")
 
-    多词**先严后宽**，不是死板的 AND：全都命中的排前面；一个都没全中也不会空手而归。
-    实测本地 35B 第一句就会堆三四个词（「list_tools 元工具 提交 测试」），
-    严格 AND 直接回「没找到」，它只好换个词再来一遍——白烧两步。
-    `matched` 记着这个会话命中了哪几个词，上层据此提示「没有全中」。
+
+def _slices(query: str, n: int = 2, cap: int = 12) -> list:
+    """把中文长句切成二字切片：`压缩图片体积` → 压缩/缩图/图片/片体/体积。
+
+    中文没有空格，用户（和模型）常常一口气打一整句，整段当一个词去比几乎召回不到
+    ——「压缩一下体积」和「压缩图片体积」差一个字就全灭。只有整段一个都没命中时
+    才退到切片（见 search），从严到宽，不先用噪声换召回。
     """
-    words = [w for w in (query or "").lower().split() if w]
-    if not words:
-        return []
+    out, seen = [], set()
+    for run in _CJK_RUN.findall((query or "").lower()):
+        for i in range(len(run) - n + 1):
+            s = run[i:i + n]
+            if s not in seen:
+                seen.add(s)
+                out.append(s)
+            if len(out) >= cap:
+                return out
+    return out
 
+
+def _search_words(words: list, limit: int, per: int) -> list:
     rows = []
     for p in _dir().glob("*.json"):
         try:
@@ -139,6 +150,34 @@ def search(query: str = "", limit: int = 6, per: int = 2) -> list:
     rows.sort(key=lambda r: (len(r["matched"]) == len(words),
                              len(r["matched"]), r["updated"]), reverse=True)
     return rows[:limit]
+
+
+def search(query: str = "", limit: int = 6, per: int = 2) -> list:
+    """按关键词翻旧会话，返回 [{id, title, gist, updated, count, matched, hits}]。
+
+    多词**先严后宽**，不是死板的 AND：全都命中的排前面；一个都没全中也不会空手而归。
+    实测本地 35B 第一句就会堆三四个词（「list_tools 元工具 提交 测试」），
+    严格 AND 直接回「没找到」，它只好换个词再来一遍——白烧两步。
+    `matched` 记着这个会话命中了哪几个词，上层据此提示「没有全中」。
+
+    整段一个都没命中时，中文再退一层二字切片（`_slices`）；这一层的行带
+    `loose=True`，只留命中 ≥2 片（命中一片基本等于噪声），上层可据此改口风。
+    """
+    words = [w for w in (query or "").lower().split() if w]
+    if not words:
+        return []
+
+    rows = _search_words(words, limit, per)
+    if rows:
+        return rows
+
+    cut = _slices(query)
+    if len(cut) < 2:
+        return []
+    loose = [r for r in _search_words(cut, limit * 2, per) if len(r["matched"]) >= 2]
+    for r in loose:
+        r["loose"] = True
+    return loose[:limit]
 
 
 def load(sid: str) -> Session:

@@ -74,11 +74,31 @@ class SessionMixin:
 
     def _refresh_sidebar(self) -> None:
         s = self.ctl.session
+        # 搜索框里有字的时候别把列表冲回全量——用户正在翻旧账，切一场看完了还得接着翻
+        q = self.sidebar.search_text()
+        if q:
+            self._search_sessions(q)
+            return
         metas = list(self._metas)
         if s.is_empty and not any(m["id"] == s.id for m in metas):
             metas.insert(0, {"id": s.id, "title": "新会话",
                              "updated": s.updated, "count": 0})
         self.sidebar.set_sessions(metas, s.id)
+
+    def _search_sessions(self, q: str) -> None:
+        """按关键词搜历史会话，结果显示在侧栏（标题 + 悬停命中原话）。
+
+        空查询＝还原全量列表；搜不到时侧栏给一句「没找到」，不静默清空。
+        """
+        if not q:
+            self._refresh_sidebar()
+            return
+        try:
+            hits = store.search(q, limit=40)
+        except Exception as e:                      # noqa: BLE001
+            self.chat.append_error(f"搜索失败：{type(e).__name__}: {e}")
+            return
+        self.sidebar.set_search_results(hits, q, self.ctl.session_id())
 
     def _new_session(self):
         if self._busy():

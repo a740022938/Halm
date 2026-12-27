@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox  # noqa: E402
 
 from core import config, store  # noqa: E402
@@ -99,6 +100,39 @@ def main():
         tools.WORK_DIR = real_work
     w._switch_session(a.id)                  # 回到甲：下面那段「删当前会话」的前提
 
+    # 侧栏搜历史：输入即搜（220ms 停手才真查），清空即还原
+    print("\n[搜索] 侧栏搜历史")
+    w.sidebar.search.setText("乙的回答")
+    QTest.qWait(320)
+    check("搜到就只剩那一场",
+          w.sidebar.list.count() == 1 and "乙" in w.sidebar.list.item(0).text(),
+          [w.sidebar.list.item(i).text() for i in range(w.sidebar.list.count())])
+    check("悬停能看见命中的原话", "乙的回答" in w.sidebar.list.item(0).toolTip(),
+          w.sidebar.list.item(0).toolTip()[:60])
+    w.sidebar.search.setText("海底捞")
+    QTest.qWait(320)
+    check("搜不到就说搜不到",
+          w.sidebar.list.count() == 0 and "没找到" in w.sidebar.hint.text(),
+          w.sidebar.hint.text())
+    w.sidebar.search.clear()
+    QTest.qWait(320)
+    check("清空即还原全量", w.sidebar.list.count() == 2,
+          [w.sidebar.list.item(i).text() for i in range(w.sidebar.list.count())])
+
+    w.sidebar.search.setText("甲的回答")
+    QTest.qWait(320)
+    w.sidebar.list.setCurrentRow(0)
+    app.processEvents()
+    check("点搜索结果就切过去",
+          w.agent.session.id == a.id and "会话甲的问题" in w.chat._md,
+          w.agent.session.title)
+    check("跳过去后搜索框还留着、列表仍过滤",
+          w.sidebar.search_text() == "甲的回答" and w.sidebar.list.count() == 1,
+          f"{w.sidebar.search_text()!r} / {w.sidebar.list.count()}")
+    w.sidebar.search.clear()
+    QTest.qWait(320)
+
+
     print("\n[删除] 删掉当前会话")
     QMessageBox.question = staticmethod(lambda *args, **kwargs: QMessageBox.Yes)
     w._delete_session(a.id)
@@ -119,5 +153,6 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
 

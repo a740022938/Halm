@@ -155,6 +155,25 @@ def main() -> int:
     chk("last 生效只回一条", out.count("[1]") == 1 and "[2]" not in out, out)
     chk("还有更早的要提示", "更早的" in out, out)
 
+    # ---- 中文没空格的长句：整段没命中时退到二字切片 ----
+    c = Session()
+    c.add_user("桌面上的图片压一下体积，别动尺寸")
+    c.add_assistant("压完了，体积降了 62%。")
+    store.save(c)
+    strict = store.search("压缩图片体积")
+    chk("整段没原样命中时不再空手", bool(strict), f"{strict}")
+    chk("切片层标了 loose", all(r.get("loose") for r in strict), f"{strict}")
+    chk("命中的是那场压图", any(r["id"] == c.id for r in strict),
+        [r["title"][:12] for r in strict])
+    chk("切片命中的行至少对两片",
+        all(len(r["matched"]) >= 2 for r in strict),
+        [(r["title"][:10], r["matched"]) for r in strict])
+    one = store.search("压")
+    chk("单片也搜（严格层直接命中，不算模糊）",
+        any(r["id"] == c.id for r in one) and not any(r.get("loose") for r in one), str(one)[:80])
+    chk("严格层命中就不进切片层", not any(r.get("loose") for r in store.search("体积降了")),
+        str(store.search("体积降了"))[:80])
+
     ok = FAIL == 0
     print(f"\n旧会话检索：{PASS} 通过 / {FAIL} 失败")
     shutil.rmtree(tmp, ignore_errors=True)

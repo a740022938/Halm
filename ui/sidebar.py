@@ -5,9 +5,9 @@
 """
 import time
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
-    QFrame, QLabel, QListWidget, QListWidgetItem, QMenu, QPushButton,
+    QFrame, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton,
     QVBoxLayout,
 )
 
@@ -31,6 +31,7 @@ class Sidebar(QFrame):
     session_selected = Signal(str)
     session_delete = Signal(str)
     session_export = Signal(str)
+    search_changed = Signal(str)
     autonomous_new = Signal()
 
     def __init__(self, parent=None):
@@ -46,6 +47,21 @@ class Sidebar(QFrame):
         head = QLabel("会话")
         head.setObjectName("sideTitle")
         v.addWidget(head)
+
+        # 搜历史：会话一多，列表就成了滚动条游戏。输入即搜（220ms 停手才真查，
+        # 边打边查会把老会话文件翻十几遍），清空即还原。
+        self.search = QLineEdit()
+        self.search.setObjectName("sideSearch")
+        self.search.setPlaceholderText("搜历史对话…")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self._on_search_typed)
+        v.addWidget(self.search)
+
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.setInterval(220)
+        self._search_timer.timeout.connect(
+            lambda: self.search_changed.emit(self.search.text().strip()))
 
         self.list = QListWidget()
         self.list.setObjectName("sessionList")
@@ -111,7 +127,43 @@ class Sidebar(QFrame):
         it = self.list.currentItem()
         return it.data(Qt.UserRole) if it else ""
 
+    def search_text(self) -> str:
+        return self.search.text().strip()
+
+    def set_search_results(self, hits: list, query: str = "", current_id: str = "") -> None:
+        """搜索结果顶到列表里：标题一行，悬停能看见命中的原话。
+
+        搜索框里的字由主窗口管（它才是查 store 的那个），这里只负责显示。
+        """
+        self._guard = True
+        self.list.clear()
+        for h in hits:
+            it = QListWidgetItem(h["title"])
+            it.setData(Qt.UserRole, h["id"])
+            tip = [f"{fmt_time(h['updated'])} · {h['count']} 条消息"]
+            if h.get("gist"):
+                tip.append(f"结果：{h['gist']}")
+            for hit in (h.get("hits") or [])[:2]:
+                who = "你" if hit.get("role") == "user" else "它"
+                tip.append(f"{who}：{hit.get('text') or ''}")
+            if h.get("loose"):
+                tip.append("（模糊匹配：原句没有原样命中，只对上了几个词片）")
+            it.setToolTip("\n".join(tip))
+            self.list.addItem(it)
+            if h["id"] == current_id:
+                self.list.setCurrentItem(it)
+        self._guard = False
+        self.hint.setText("" if hits else f"没找到「{query}」")
+        self.hint.setVisible(not hits)
+
     # ---------- 交互 ----------
+
+    def _on_search_typed(self, text: str) -> None:
+        if not text.strip():                 # 清空：立刻还原，不让人等那 220ms
+            self._search_timer.stop()
+            self.search_changed.emit("")
+            return
+        self._search_timer.start()
 
     def _on_current_changed(self, cur, _prev) -> None:
         if self._guard or cur is None:
