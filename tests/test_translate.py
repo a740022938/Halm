@@ -72,7 +72,7 @@ def main():
 
     print("2. 语言名")
     check("en → 英文", translate.lang_name("en") == "英文")
-    check("zh → 简体中文", translate.lang_name("zh") == "简体中文")
+    check("zh → 中文（文件名里也用它）", translate.lang_name("zh") == "中文")
     check("直接写中文名也认", translate.lang_name("日文") == "日文")
     check("空着兜底中文", "中文" in translate.lang_name(""), translate.lang_name(""))
 
