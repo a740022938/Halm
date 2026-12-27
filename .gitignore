@@ -29,3 +29,8 @@ build/
 # 里面有本机绝对路径和真实对话，而本仓库是公开的——一律不进库。
 # 需要留证据时打包到 D:\agent-work\_留档\，不往 git 里塞。
 work/
+
+# 引擎块（engines/）：内核 exe + ffmpeg 这类「可重新拿到的大文件」，
+# 随本机跑得快、跟仓库走就变大肥仓（yt-dlp 22MB + ffmpeg 158MB）。
+# 新机器上首次用到时由 core/dlengine.py 现装；升级走设置页那颗按钮。
+engines/

@@ -200,20 +200,18 @@ finally:
 
 print("— 端口跟随 —")
 home = tempfile.mkdtemp(prefix="freedl-port-")
-os.makedirs(os.path.join(home, "app"), exist_ok=True)
-with open(os.path.join(home, "app", "config.json"), "w", encoding="utf-8") as f:
+with open(os.path.join(home, "config.json"), "w", encoding="utf-8") as f:
     json.dump({"port": 9999}, f)
-eq(fd._port_of(home), 9999, "端口读 FreeDL 自己的 app/config.json（别在这边再存一份）")
+eq(fd._port_of(home), 9999, "端口读数据目录的 config.json（不在转接层再存一份）")
 os.environ["FREEDL_PORT"] = "8123"
 eq(fd._port_of(home), 8123, "FREEDL_PORT 环境变量优先")
 del os.environ["FREEDL_PORT"]
-eq(fd._port_of(tempfile.mkdtemp(prefix="freedl-noconf-")), 8765,
-   "读不到配置才回落到 8765")
+eq(fd._port_of(tempfile.mkdtemp(prefix="freedl-noconf-")), 18787,
+   "读不到配置才回落到 18787（壳内副本的号，避开用户自用的 8787）")
 bad = tempfile.mkdtemp(prefix="freedl-badconf-")
-os.makedirs(os.path.join(bad, "app"), exist_ok=True)
-with open(os.path.join(bad, "app", "config.json"), "w", encoding="utf-8") as f:
+with open(os.path.join(bad, "config.json"), "w", encoding="utf-8") as f:
     f.write("{这不是 json")
-eq(fd._port_of(bad), 8765, "配置写坏了也不炸，回落 8765")
+eq(fd._port_of(bad), 18787, "配置写坏了也不炸，回落 18787")
 
 print("— 灯 —")
 ok(mcpcfg.probe_health({}) == "", "没配 health 就什么都不说")

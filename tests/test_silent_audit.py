@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from scripts.audit_silent import V, active, scan  # noqa: E402
+from scripts.audit_silent import EXEMPT_DIRS, V, active, scan  # noqa: E402
 
 # 基线：2026-12-27 静默失败审计这一轮修完之后实测值。只能往下调。
 HIGH_BASELINE = 0
@@ -66,6 +66,17 @@ marked = [h for h in hits if h["marked"]]
 chk("确实有被标记的点（标记机制在生效）", len(marked) > 0, len(marked))
 empty_reason = [f"{h['file']}:{h['line']}" for h in marked if not h["reason"].strip()]
 chk("每处 silent-ok 都写了理由", not empty_reason, empty_reason)
+
+print("— 免审目录不能变胖 —")
+# 免审只给「搬进仓库的母本原样」这一种。目录一变胖，说明有人往后塞壳自己的代码，
+# 那它的静默就该按壳的规矩逐处判定，不能躲在这张免死牌后面。
+VENDOR = ROOT / "mcp" / "freedl" / "app"
+VENDOR_PY = ["api.py", "db.py", "dlfile.py", "download.py", "hf.py",
+            "job.py", "make_icon.py", "pan.py", "server.py"]
+chk("免审目录只有 FreeDL 母本这一块", EXEMPT_DIRS == ["mcp/freedl/app"], EXEMPT_DIRS)
+got_py = sorted(p.name for p in VENDOR.glob("*.py"))
+chk(f"母本里还是那 {len(VENDOR_PY)} 个 py 文件", got_py == VENDOR_PY,
+    [n for n in got_py if n not in VENDOR_PY])
 
 print("— 审计器自检：临时文件上的判定 —")
 tmp = Path(tempfile.mkdtemp(prefix="audittest-"))

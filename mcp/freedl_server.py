@@ -1,14 +1,20 @@
-"""FreeDL 的转接器 —— 一个 MCP 插头，把本地下载器摆给 Agent 用。
+"""FreeDL 的转接器 —— 一个 MCP 插头，把内置下载器摆给 Agent 用。
 
-为什么不改 FreeDL：
-    它本身就是一个标准的本地 HTTP 服务（`app/api.py`，18 个端点，默认 8765）。
-    「接进来」只需要照它的 API 发请求，FreeDL 一个字节都不用改。
-    这一点和多媒体工具箱不同——那个是命令行脚本，得拼 argv、抓日志；
-    这个天生就是接口，转接器只做翻译。
+下载器已经内置进壳（壳自带，不用另装 FreeDL）：
+    代码 `mcp/freedl/app/`（FreeDL 母本的拷贝）、数据 `data/freedl/`
+    （config.json / freedl.db / stats.json）、引擎 `engines/freedl/tools/`
+    （yt-dlp.exe 内核 + ffmpeg）。
+    三个位置由 `FREEDL_DATA` / `FREEDL_ROOT` 环境变量告诉子进程。
 
-为什么不用 agent-shell 的 venv 另起服务：
-    本文件是纯标准库的薄转发层，干活的是 FreeDL 自己的进程，
-    依赖（yt-dlp / ffmpeg）都在它那边，各管各的。
+为什么不改 FreeDL 的业务代码：
+    它本身就是一个标准的本地 HTTP 服务（`app/api.py`，18 个端点）。
+    「接进来」只需要照它的 API 发请求，业务逻辑一个字节都不用改；
+    为把「代码 / 数据 / 引擎」三块分开，只动了三处定位常量（job.CODE/BASE/ROOT、
+    db.BASE、api 取 index.html 的目录），这份差异记在 docs/架构.md。
+
+为什么保留 HTTP 这一圈而不是进程内直接 import：
+    下载有 worker 线程池、sqlite 连接、yt-dlp 子进程，塞进壳的事件循环会互相拖累；
+    子进程 + HTTP 的代价是几十毫秒，换来的是「下载崩了不带上壳」。
 
 为什么能直连（不用带 Origin）：
     FreeDL 的 `_request_ok = 本机 Host + (Origin 为空或同源)`。
@@ -16,7 +22,8 @@
 
 为什么砍掉 quit 和 update：
     `/api/quit` 会关掉服务（连自己在做的事一起断），`/api/update` 会升级
-    yt-dlp（升级期间正在跑的任务全废）。这两个是给人用的，不给模型。
+    yt-dlp（升级期间正在跑的任务全废）。这两个是给人用的，不给模型——
+    升级走设置页「插头 → freedl → 内核」，按钮只有人能点。
 
 产物卡：任务完成时把文件路径按 `__ART__ <路径>` 报一行（同 core/artifacts.py 的
 MARK）。下了视频/音频/图片，对话里就直接出缩略图或播放条，不用再找文件。
@@ -37,22 +44,37 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-FREEDL = os.environ.get("FREEDL_HOME") or os.path.expanduser("~/FreeDL")
+HERE = os.path.dirname(os.path.abspath(__file__))
+SHELL = os.path.dirname(HERE)
+
+# 壳内自带的三块：代码 / 数据 / 引擎（内核 exe 与 ffmpeg 在引擎那块）
+INNER_APP = os.path.join(HERE, "freedl", "app")
+INNER_DATA = os.path.join(SHELL, "data", "freedl")
+INNER_ENGINE = os.path.join(SHELL, "engines", "freedl")
+
+# 接了外置那份 FreeDL 的情况：设 FREEDL_HOME 指过去，其余照旧
+FREEDL = os.environ.get("FREEDL_HOME") or ""
+
+
+def data_dir() -> str:
+    """数据目录（config.json / freedl.db / stats.json 所在）。"""
+    return os.path.join(FREEDL, "app") if FREEDL else INNER_DATA
 
 
 def _port_of(home):
-    """端口跟在 FreeDL 自己身上，别在这边再存一份。
+    """端口跟数据目录走，不在转接层再存一份。
 
     以前这里写死 8765，FreeDL 一改端口两边就静默错位——探活打到别的服务头上，
     看着像「下载器没起」，其实是打错了门（2026-12-26 就是卡在这）。
-    顺序：FREEDL_PORT 环境变量 > FreeDL 的 app/config.json 里的 port > 8765。
+    顺序：FREEDL_PORT 环境变量 > config.json 里的 port > 8787。
+    壳内副本用 18787，跟用户自己那份 FreeDL（8787）各走各的门，互不打扰。
     """
     env = (os.environ.get("FREEDL_PORT") or "").strip()
     if env.isdigit():
         return int(env)
+    path = os.path.join(home, "config.json")
     try:
-        with open(os.path.join(home, "app", "config.json"),
-                  encoding="utf-8-sig") as f:
+        with open(path, encoding="utf-8-sig") as f:
             p = json.load(f).get("port")
         if isinstance(p, int) and 0 < p < 65536:
             return p
@@ -60,10 +82,12 @@ def _port_of(home):
             return int(p.strip())
     except Exception:                        # noqa: BLE001 读不到就走兜底
         pass
-    return 8765
+    # 兜底按「这份是谁的」分：接外置那份沿用 8787；壳内副本走 18787，
+    # 别跟用户自己开着的 FreeDL 抢同一扇门。
+    return 8787 if FREEDL else 18787
 
 
-PORT = _port_of(FREEDL)
+PORT = _port_of(data_dir())
 BASE = "http://127.0.0.1:%d" % PORT
 LOG = os.path.join(tempfile.gettempdir(), "freedl-插头.log")
 
@@ -117,15 +141,28 @@ def ping(timeout=1.5):
 def ensure(timeout=40.0):
     """探活；没起就拉起来。返回 (ok, 一句说明)。
 
-    为什么懒拉起而不是让插头一装就常驻：FreeDL 是个网页服务，
-    没人用它就不该占着 8765。第一次真要用的时候再起，和 MCP 进程懒启动一个道理。
+    为什么懒拉起而不是让插头一装就常驻：FreeDL 是个服务，
+    没人用它就不该占着端口。第一次真要用的时候再起，和 MCP 进程懒启动一个道理。
+
+    壳内副本用壳自己的解释器跑（代码在 mcp/freedl/app，数据在 data/freedl，
+    内核在 engines/freedl），不依赖用户另装一份 FreeDL；
+    设了 FREEDL_HOME 则退回「用外面那份的便携 Python」，两种都支持。
     """
     if ping():
         return True, ""
-    exe = os.path.join(FREEDL, "tools", "python", "python.exe")
-    app_dir = os.path.join(FREEDL, "app")
+    if FREEDL:
+        exe = os.path.join(FREEDL, "tools", "python", "python.exe")
+        app_dir = os.path.join(FREEDL, "app")
+        env = None
+    else:
+        exe = sys.executable
+        app_dir = INNER_APP
+        env = dict(os.environ,
+                   FREEDL_DATA=INNER_DATA,
+                   FREEDL_ROOT=INNER_ENGINE,
+                   FREEDL_PORT=str(PORT))
     if not os.path.isfile(exe):
-        return False, (f"找不到 FreeDL 的便携 Python：{exe}\n"
+        return False, (f"找不到解释器：{exe}\n"
                        f"如果 FreeDL 装在别处，设环境变量 FREEDL_HOME 指过去")
     if not os.path.isfile(os.path.join(app_dir, "server.py")):
         return False, f"找不到 {app_dir}\\server.py"
@@ -134,7 +171,7 @@ def ensure(timeout=40.0):
         kw["creationflags"] = 0x08000000      # CREATE_NO_WINDOW，别弹黑框
     try:
         fh = open(LOG, "ab")
-        subprocess.Popen([exe, "server.py"], cwd=app_dir,
+        subprocess.Popen([exe, "server.py", "--no-browser"], cwd=app_dir, env=env,
                          stdout=fh, stderr=fh, stdin=subprocess.DEVNULL, **kw)
     except Exception as e:                   # noqa: BLE001
         return False, f"拉不起来：{type(e).__name__}: {e}"
@@ -179,7 +216,7 @@ def _size(v) -> str:
 def _mmss(sec) -> str:
     try:
         s = max(0, int(float(sec or 0)))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError):  # silent-ok: 进度里的秒数读不出来就不显示时长，不瞎填 0:00
         return ""
     if s >= 3600:
         return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
@@ -635,7 +672,7 @@ def main():
         except Exception:                    # noqa: BLE001
             pass
 
-    log(f"freedl 插头起来了，下载器：{FREEDL}，端口 {PORT}，{len(TOOLS)} 个工具")
+    log(f"freedl 插头起来了，下载器：{FREEDL or INNER_APP}，端口 {PORT}，{len(TOOLS)} 个工具")
 
     for line in sys.stdin:
         line = line.strip()

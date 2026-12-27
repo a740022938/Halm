@@ -57,6 +57,12 @@ BUILTIN = {
         "owner": "shell",
         "sample": True,
     },
+    "freedl": {
+        # 下载器已经内置：代码 mcp/freedl/app、数据 data/freedl、内核 engines/freedl
+        "command": "{py}",
+        "args": ["{shell}/mcp/freedl_server.py"],
+        "owner": "shell",
+    },
 }
 
 TEMPLATE = {

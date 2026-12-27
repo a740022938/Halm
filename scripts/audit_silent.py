@@ -30,6 +30,13 @@ ROOT = Path(__file__).resolve().parent.parent
 SCAN_DIRS = ["core", "ui", "mcp", "scripts"]
 SKIP_NAMES = {"__init__.py"}
 
+# 整块免审：搬进仓库的母本原样，不是壳自己写的代码。
+# 只放 `mcp/freedl/app`——FreeDL 自己的实现，它有自己的一套兜底风格，
+# 295 处逐条标 silent-ok 没意义（也不是这轮引入的）。代价是这里可能藏新代码，
+# 所以 `tests/test_silent_audit.py` 钉死了它的文件清单：多一个文件就红，
+# 逼着下次改这块时先把清单更新、把新增的静默逐个处理。
+EXEMPT_DIRS = ["mcp/freedl/app"]
+
 # 函数名里带这些动词，说明它对外承诺的是「办成了没有」——它静默失败最危险
 RISKY_VERBS = (
     "save", "write", "send", "stop", "kill", "start", "spawn", "install",
@@ -141,6 +148,7 @@ class V(ast.NodeVisitor):
 
 
 def scan() -> list:
+    exempt = [ROOT / d for d in EXEMPT_DIRS]
     hits = []
     for d in SCAN_DIRS:
         base = ROOT / d
@@ -148,6 +156,8 @@ def scan() -> list:
             continue
         for p in sorted(base.rglob("*.py")):
             if p.name in SKIP_NAMES:
+                continue
+            if any(e == p or e in p.parents for e in exempt):
                 continue
             try:
                 tree = ast.parse(p.read_text(encoding="utf-8"))

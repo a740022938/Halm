@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from core import config, mcpcfg
+from core import config, dlengine, mcpcfg
 from ui.widgets.launch_bar import LauncherBar
 
 ROLE = Qt.UserRole
@@ -132,6 +132,26 @@ class ProbeWorker(QThread):
         self.done.emit(self.name, tools, err, deps)
 
 
+class _KernelWorker(QThread):
+    """内核检测/升级放到后台：查 GitHub 镜像可能要好几秒，不能卡界面。"""
+    done = Signal(dict)
+
+    def __init__(self, mode: str, parent=None):
+        super().__init__(parent)
+        self.mode = mode
+
+    def run(self) -> None:
+        if self.mode == "upgrade":
+            ok, why = dlengine.upgrade()
+            # 刚替换完的文件可能还被旧进程句柄占着，读不到就先用查到的版本号顶上
+            cur = dlengine.local_version() or dlengine.latest_version(force=True)
+            self.done.emit({"mode": "upgrade", "ok": ok, "why": why, "cur": cur})
+            return
+        res = dlengine.check(force_net=True)
+        res["mode"] = "check"
+        self.done.emit(res)
+
+
 class McpDialog(QDialog):
     def __init__(self, cfg: dict, parent=None, embed: bool = False, on_switch=None):
         super().__init__(parent)
@@ -150,6 +170,8 @@ class McpDialog(QDialog):
         self._before = repr(sorted((n, mcpcfg.clean(s)) for n, s in self.servers.items()))
         self._cur = ""                        # 正在编辑哪台
         self._probe = None
+        self._kernel_worker = None
+        self._kernel_state = {}
         self._dirty_guard = False
 
         root = QVBoxLayout(self)
@@ -286,6 +308,26 @@ class McpDialog(QDialog):
         prow.addWidget(self.probe_hint, 1)
         prow.addWidget(self.deps_hint)
         right.addLayout(prow)
+
+        # 内核这一行只有内置下载器有：它的能力靠 engines/freedl/tools/yt-dlp.exe 撑。
+        # 这正是「插头分层」里 engine 那层的头一个真实住户，所以放在插头详情里，
+        # 而不是另起一个引擎页——现在只有一个引擎，多一个页面只是多一个空壳。
+        self.kernel_box = QWidget()
+        krow = QHBoxLayout(self.kernel_box)
+        krow.setContentsMargins(0, 0, 0, 0)
+        self.kernel_hint = QLabel("")
+        self.kernel_hint.setObjectName("muted")
+        self.kernel_hint.setWordWrap(True)
+        self.kernel_btn = QPushButton("检测升级")
+        self.kernel_btn.setObjectName("tiny")
+        self.kernel_btn.setToolTip("查本机内核版本和最新版；有新版按钮才变「升级内核」。"
+                                   "升级会打断正在跑的下载任务")
+        self.kernel_btn.clicked.connect(self._kernel_click)
+        krow.addWidget(QLabel("内核"))
+        krow.addWidget(self.kernel_hint, 1)
+        krow.addWidget(self.kernel_btn)
+        self.kernel_box.setVisible(False)
+        right.addWidget(self.kernel_box)
 
         self.table = QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels(["工具", "权限", "说明"])
@@ -471,7 +513,86 @@ class McpDialog(QDialog):
         self.probe_hint.setText("（还没探测；探测一次才知道它有哪些工具）")
         self._set_deps([])                     # 上一台的灯别留在这一台上：探活要等探测
         self._label_rm()
+        self._kernel_reset(name)
         self._dirty_guard = False
+
+    # ---------- 内核（内置下载器的 yt-dlp.exe） ----------
+
+    def _kernel_reset(self, name: str) -> None:
+        """换到别的插头时把内核那一行收起来；回到下载器才重新亮。"""
+        self._kernel_state = {}
+        show = name == "freedl"
+        self.kernel_box.setVisible(show)
+        if not show:
+            return
+        self.kernel_hint.setText(dlengine.summary())
+        self.kernel_btn.setText("检测升级")
+        self._kernel_btn_skin("tiny")
+        self.kernel_btn.setEnabled(True)
+
+    def _kernel_btn_skin(self, name: str) -> None:
+        """这颗按钮两套皮：寻常是灰色小按钮，查出新版就换成主色——
+        一眼看得出「这里有事要做」，不是又一颗可以随便点的按钮。"""
+        if self.kernel_btn.objectName() == name:
+            return
+        self.kernel_btn.setObjectName(name)
+        self.kernel_btn.style().unpolish(self.kernel_btn)
+        self.kernel_btn.style().polish(self.kernel_btn)
+
+    def _kernel_click(self) -> None:
+        """第一下只检测；查出新版后按钮才变成「升级内核」，再点才真下载替换。"""
+        if self._kernel_worker is not None and self._kernel_worker.isRunning():
+            return
+        mode = "upgrade" if self._kernel_state.get("mode") == "upgrade" else "check"
+        self._kernel_state = {"mode": mode,
+                              "install": bool(self._kernel_state.get("install"))}
+        self.kernel_btn.setEnabled(False)
+        self.kernel_btn.setText("检测中…" if mode == "check" else
+                                "安装中…" if self._kernel_state["install"] else "升级中…")
+        self.kernel_hint.setText(self.kernel_hint.text() + "（正在连网查…）")
+        w = _KernelWorker(mode, self)
+        w.done.connect(self._kernel_done)
+        w.start()
+        self._kernel_worker = w
+
+    def _kernel_done(self, res: dict) -> None:
+        self.kernel_btn.setEnabled(True)
+        mode = res.get("mode") or "check"
+        if mode == "upgrade":
+            if res.get("ok"):
+                cur = res.get("cur") or "新版"
+                was_install = bool(self._kernel_state.get("install"))
+                self._kernel_state = {}
+                self.kernel_hint.setText(
+                    f"内核已{'装好' if was_install else '升到'} {cur}；"
+                    "关掉设置时会自动重连，新内核才用得上")
+                self.kernel_btn.setText("再检测")
+                self._kernel_btn_skin("tiny")
+                self.mcp_changed = True
+            else:
+                self._kernel_state = {}
+                self.kernel_hint.setText(res.get("why") or "升级失败")
+                self.kernel_btn.setText("再试一次")
+                self._kernel_btn_skin("tiny")
+            return
+        cur = res.get("cur") or ""
+        new = res.get("new") or ""
+        if res.get("can_upgrade"):
+            self._kernel_state = {"mode": "upgrade",
+                                  "install": bool(res.get("install"))}
+            if res.get("install"):
+                self.kernel_hint.setText(f"本机还没有内核 · 可装 {new}")
+                self.kernel_btn.setText("安装内核")
+            else:
+                self.kernel_hint.setText(f"当前 {cur} · 可升到 {new}")
+                self.kernel_btn.setText("升级内核")
+            self._kernel_btn_skin("primary")
+        else:
+            self._kernel_state = {}
+            why = res.get("why") or ""
+            self.kernel_hint.setText(f"当前 {cur}" + (f" · {why}" if why else ""))
+            self.kernel_btn.setText("再检测")
+            self._kernel_btn_skin("tiny")
 
     def _owner_text(self, name: str, shell: bool) -> str:
         if not shell:
