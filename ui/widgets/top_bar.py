@@ -26,11 +26,13 @@ class TopBar(QWidget):
         self.setObjectName("topBar")
         # 自定义 QWidget 不吃 QSS 背景，必须显式开
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setFixedHeight(38)
+        # 38 → 30：这一条只是"谁在跑、跑到哪"，不该占着一条标题栏的高度。
+        # 不加边框、不铺底（见 theme 的 #topBar），读起来是页顶一行注脚。
+        self.setFixedHeight(30)
 
         h = QHBoxLayout(self)
-        h.setContentsMargins(12, 0, 8, 0)
-        h.setSpacing(6)
+        h.setContentsMargins(10, 0, 8, 0)
+        h.setSpacing(5)
 
         self.lamp = QLabel("●")
         self.lamp.setObjectName("lamp")

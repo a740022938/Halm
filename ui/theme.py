@@ -433,23 +433,24 @@ QPushButton#stepHead[state="fail"] {{ color:{c['err']}; }}
 QLabel#stepHead {{ background:transparent; font-size:12px; padding:2px 0; }}
 QLabel#stepLine {{ background:transparent; padding:1px 0; }}
 
-/* 顶上那一条：灯 + 模型 + 本轮进度 + 停止 */
-QWidget#topBar {{ background:{c['panel']}; border:1px solid {c['border']};
-                  border-radius:8px; }}
-QLabel#lamp {{ font-size:15px; background:transparent; }}
+/* 顶上那一条：灯 + 模型 + 本轮进度 + 停止。
+   原来是一块带框的面板（panel 底 + 描边 + 8px 圆角 + 38px 高），横在窗顶像第二个
+   标题栏；现在退成一条细带——不画底、不描边，只留字和灯，让对话从顶上直接开始。 */
+QWidget#topBar {{ background:transparent; border:none; }}
+QLabel#lamp {{ font-size:12px; background:transparent; }}
 QLabel#lamp[state="ok"] {{ color:{c['ok']}; }}
 QLabel#lamp[state="loading"] {{ color:{c['warn']}; }}
 QLabel#lamp[state="error"] {{ color:{c['err']}; }}
 QLabel#lamp[state="down"] {{ color:{c['dot_idle']}; }}
-QPushButton#topModel {{ font-size:13px; background:transparent; border:none;
-                        color:{c['fg']}; padding:2px 5px; border-radius:5px;
+QPushButton#topModel {{ font-size:12px; background:transparent; border:none;
+                        color:{c['fg']}; padding:1px 4px; border-radius:5px;
                         text-align:left; }}
 QPushButton#topModel:hover {{ background:{c['ghost_bg']}; color:{c['accent']}; }}
-QLabel#topStep {{ color:{c['muted']}; font-size:12px; background:transparent; }}
+QLabel#topStep {{ color:{c['muted']}; font-size:11px; background:transparent; }}
 /* 顶栏的停止是备用入口（主按钮在输入框右侧），所以不做成大红块——
    但也不能淡到看不见：字用红，底留幽灵，扫一眼就知道那儿能点。 */
 QPushButton#topStop {{ background:{c['ghost_bg']}; color:{c['err_btn']}; border:none;
-                       border-radius:6px; font-size:12px; padding:4px 12px; }}
+                       border-radius:5px; font-size:11px; padding:3px 9px; }}
 QPushButton#topStop:hover {{ background:{c['err_btn']}; color:#ffffff; }}
 
 /* 这一轮的账：模型 · 在哪跑 · 首字 · 速度 · 出多少 · 用时。脚注，小一号 */

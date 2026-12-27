@@ -60,6 +60,17 @@ def main() -> int:
     bar.set_step("第 3 步 / 共 12 步 · 正在读网页")
     ok("第 3 步" in bar.step.text(), "中间那行只管这一轮的进度")
 
+    # 收薄（3.6）：原来是 38px 一块带框面板，横在窗顶像第二个标题栏。
+    # 这两条只断言"细带"这件事本身：高度压住、底和框都撤掉，颜色交给主题去变。
+    ok(bar.maximumHeight() == 30, f"顶栏是一条 30px 的细带，原来 38：{bar.maximumHeight()}")
+    from ui import theme
+    sheet = theme.qss()
+    ok("QWidget#topBar { background:transparent; border:none; }" in sheet,
+       "顶栏不铺底、不描边（不然还是块面板）")
+    ok("QPushButton#topModel { font-size:12px" in sheet, "模型名跟着小一号（13→12）")
+    ok("QLabel#topStep { color:" in sheet and "font-size:11px" in sheet,
+       "本轮那句退成 11px 脚注")
+
     print("— 短名 —")
     ok(_tiny(r"D:\m\Qwen4-35B-A3B-Uncensored-AD-Q4_K_M.gguf") == "Qwen4-35B-A3B",
        "量化档和 uncensored 尾巴砍掉，只留认得出的那截")
