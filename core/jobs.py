@@ -283,12 +283,13 @@ def add(kind: str, **kw) -> dict:
       run   后台跑一条命令
       watch 盯画面（旧）或非画面信号，命中只通知
       wait  等一个事件信号，命中后跑绑定的动作（flow / run），一次性
+      remind 到点只说一句话（提醒），不跑命令、不碰文件
 
     向后兼容：retries / retry_delay / next / attempt 这些新字段不给就走旧行为——
     不重试、不接力、从零开始。
     """
-    if kind not in ("flow", "watch", "run", "wait"):
-        raise ValueError(f"不认识的任务类型 {kind}，只有 flow / watch / run / wait")
+    if kind not in ("flow", "watch", "run", "wait", "remind"):
+        raise ValueError(f"不认识的任务类型 {kind}，只有 flow / watch / run / wait / remind")
     items = load()
     n = 1
     while any(j.get("id") == f"j{n}" for j in items):
@@ -321,6 +322,10 @@ def add(kind: str, **kw) -> dict:
         if action.get("kind") not in ("flow", "run"):
             raise ValueError("wait 任务要给 action（flow 或 run 动作）")
         job.setdefault("interval", 5)
+    elif kind == "remind":
+        if not str(job.get("text") or "").strip():
+            raise ValueError("remind 任务要给 text（到点要说的那句话）")
+        job.setdefault("when", {"type": "once", "ts": time.time() + 600})
     else:
         if not str(job.get("window") or "").strip() and not job.get("cond"):
             raise ValueError("watch 任务要给 window（窗口关键词）或 cond（非画面条件）")
@@ -330,7 +335,7 @@ def add(kind: str, **kw) -> dict:
     if kind == "run" and not job.get("when"):
         job["next_ts"] = time.time()          # 一次性后台命令：立刻起跑，不等表
     else:
-        when = (job.get("when") if kind in ("flow", "run") else
+        when = (job.get("when") if kind in ("flow", "run", "remind") else
                 {"type": "every", "seconds": job.get("interval", 2)})
         job["next_ts"] = next_time(when, time.time()) or (time.time() + MIN_GAP)
     items.append(job)
@@ -458,6 +463,20 @@ def _tail_extras(job: dict) -> str:
 def describe(job: dict) -> str:
     """给界面/模型看的一行说明。"""
     kind = job.get("kind")
+    if kind == "remind":
+        w = job.get("when") or {}
+        t = str(w.get("type") or "")
+        if t == "daily":
+            when = f"每天 {w.get('at')}"
+        elif t == "every":
+            every = int(w.get("seconds") or 0)
+            when = f"每 {every // 60} 分钟" if every >= 120 else f"每 {every} 秒"
+        elif t == "once":
+            when = "一次 @" + datetime.fromtimestamp(
+                float(w.get("ts") or 0)).strftime("%m-%d %H:%M")
+        else:
+            when = "时间没设对"
+        return f"{when} 提醒：{job.get('text')}{_tail_extras(job)}"
     if kind == "flow":
         w = job.get("when") or {}
         t = str(w.get("type") or "")
@@ -612,6 +631,8 @@ class Scheduler:
                 dirty |= self._run_cmd(j, now)
             elif j.get("kind") == "wait":
                 dirty |= self._wait(j, now)
+            elif j.get("kind") == "remind":
+                dirty |= self._remind(j, now)
         if dirty:
             # 接力待启用的任务，在本轮快照里一并拉起，再随快照落盘
             for x in items:
@@ -693,6 +714,25 @@ class Scheduler:
         j["next_ts"] = next_time(when, now) if j.get("enabled") else 0
         logmod.log(f"定时流程「{name}」{'OK' if ok else 'FAIL'}")
         self._emit("flow" if ok else "fail", title, out, jid=str(j.get("id") or ""))
+        return True
+
+    def _remind(self, j: dict, now: float) -> bool:
+        """到点提醒：不跑命令、不碰文件，只把这句话送到界面。
+
+        为什么不做成「run 一条 echo」：那要在每台机器上起一个进程、写一份日志，
+        面板上还会显示成一串命令；提醒的全部内容就是一句话，没有第二条账要记。
+        """
+        text = str(j.get("text") or "").strip() or "到点了"
+        title = str(j.get("title") or "提醒").strip() or "提醒"
+        when = j.get("when") or {}
+        j["last"] = {"ts": now, "ok": True, "text": text}
+        if str(when.get("type") or "") == "once":
+            j["enabled"] = False       # 一次性的留着，方便回看「提醒过什么」
+            j["next_ts"] = 0
+        else:
+            j["next_ts"] = next_time(when, now)
+        logmod.log(f"提醒到点：{title}")
+        self._emit("remind", title, text, jid=str(j.get("id") or ""))
         return True
 
     def _run_cmd(self, j: dict, now: float) -> bool:

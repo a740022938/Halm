@@ -177,7 +177,8 @@ class StatusMixin:
 
     def _on_job_done(self, kind: str, title: str, text: str) -> None:
         """后台任务有结果——插一条提示进对话（不进上下文，不烧 token）。"""
-        head = {"flow": "⏰", "watch": "👀", "run": "✅", "fail": "⚠️"}.get(kind, "·")
+        head = {"flow": "⏰", "watch": "👀", "run": "✅", "fail": "⚠️",
+                "remind": "🔔"}.get(kind, "·")
         # 日志第一行是 `$ 命令` 的回显，命令在发起的那个气泡里已经有了，
         # 通知里再占一行只会把真正的输出挤掉。
         lines = [ln for ln in (text or "").strip().splitlines()

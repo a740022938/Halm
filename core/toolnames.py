@@ -76,6 +76,12 @@ ZH = {
     "job_tail": "看跑到哪了",
     "job_list": "看任务",
     "job_remove": "删任务",
+    # ---- 提醒（core/tools/builtin/remind.py）----
+    "remind": "定提醒",
+    "remind_list": "看提醒",
+    # ---- git（core/tools/builtin/git.py）----
+    "git_info": "看仓库",
+    "git_commit": "提交",
     "install_app": "装软件",
     "uninstall_app": "卸软件",
     # ---- 跨会话记忆（core/tools/builtin/memory.py）----
