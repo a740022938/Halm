@@ -2,20 +2,14 @@
 
 这里是整个程序唯一的控制流中枢。想改“怎么做任务”（并行工具、失败熔断、
 人工审批、子 Agent 分派），改这一个文件，界面不用动。
-
-两个"停下来等人"的通道都在这：
-    审批   _ask()       危险操作执行前，界面弹窗问放不放
-    提问   _ask_user()  模型主动把选项摆给用户（ask_user 工具）
-两者都让执行线程挂起，界面回话后唤醒。超时一律按保守处理。
 """
-import json
 import threading
 import time
 
-from . import (artifacts, config, context, events, jobs, journal, nudge, route,
-               secret, smalltalk, summary, toolnames, tools, verify, watchdog)
+from . import (config, context, events, journal, nudge, route, secret, smalltalk,
+               tools, verify, watchdog)
 from .client import LLMClient
-from .logging import log, problem
+from .logging import log
 from .session import Session
 from .tools import registry as treg
 from .tools import dispatch
@@ -35,6 +29,7 @@ from .agent_emit import EmitMixin
 from .agent_finish import FinishMixin
 from .agent_state import StateMixin
 from .agent_tools import LoopToolsMixin
+from .turn_prompt import TurnScaffold
 
 
 class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
@@ -203,114 +198,20 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
         nothink = config.no_think(self.cfg)
         lvl = treg.ACCESS
 
-        # schemas / extra / system 三者都必须每步现算：模型中途 enable_group 挂上
-        # 一组后，这一步的工具表、预算、以及「还有哪些没挂」那段话全都要跟着变。
-        def schemas_now() -> list:
-            if self._small:
-                return []                   # 寒暄不需要扳手，给了它就想拧
-            sch = tools.schemas() if self.has_tools else []
-            if self.tool_allow is not None:
-                sch = [s for s in sch
-                       if s["function"]["name"] in self.tool_allow]
-            return sch
+        # 拼提示词那几件事（三套模板、四段前情、预算裁剪、阶段小结）搬家到
+        # core/turn_prompt.py 的 TurnScaffold：这里只留「什么时候问它、什么时候收工」。
+        # 提示词正文一字未改，搬家前后用 work/prompt_probe.py 抓真实请求对过账。
+        sc = TurnScaffold(emit=self.emit, session=self.session, small=self._small,
+                          has_tools=self.has_tools, tool_allow=self.tool_allow,
+                          max_steps=max_steps, mem_txt=mem_txt, cs=cs,
+                          nothink=nothink, lvl=lvl)
 
-        def pending_text() -> str:
-            pk = treg.parked()
-            if not pk:
-                return ""
-            lines = ["", "以下功能组工具都已装好、对应服务也在线；本轮为省上下文"
-                         "暂不下发说明书，处于挂起待激活（不是未安装或未接入）："]
-            for g, names in pk.items():
-                lines.append("  " + toolnames.group_brief(g, names))
-            lines.append("需要哪类先调 enable_group(组名) 激活，下一步就能直接调；"
-                         "传 all 一次全部激活。这些组是挂起而非缺失，"
-                         "别把它们说成没接上、没装或缺失。")
-            return "\n".join(lines)
-
-        def locked_text() -> str:
-            """厂房锁：这一轮明说了没有文件/命令/代码工具，省得它硬试。
-
-            实测不加这段，模型会凭习惯连调 list_dir 三次，撞三次 PermissionError
-            然后被看门狗硬停，一句正经话都没答上来。
-            """
-            denied = treg.deny_groups()
-            if not denied:
-                return ""
-            return "\n".join([
-                "",
-                "## 这一轮厂房上锁（重要）",
-                f"- 工具权限里 {', '.join(sorted(denied))} 这几组**这一轮是关着的**："
-                "文件、命令行、代码、文档、桌面、流程、定时任务一个都没有。",
-                "- 别去调它们，也别想用 enable_group 把它们揽回来——锁是场景级的，揽不动。"
-                "调了只会拿到 PermissionError，白烧步数。",
-                "- 车间里的事只用 beer 插头那套人话工具（看锅、看该测什么、看能不能出厂、"
-                "提申请单、建配方草稿）。手上确实没有的能力，直接说「这个得老板单独开一轮」，"
-                "**先把用户问的事用现有工具答完**，别卡在工具上。",
-            ])
-
-        def open_text() -> str:
-            """上一轮跑满停下的地方，接上。只挂提示词，不进历史——它是一次性前情。"""
-            op = self._open
-            if not op:
-                return ""
-            step = int(op.get("open_step") or op.get("step") or 0)
-            arts = [a.get("path") for a in (op.get("artifacts") or []) if a.get("path")]
-            lines = ["", "## 接着上一轮做（用户这句是「继续」，不是新任务）",
-                     f"- {journal.open_brief(dict(op, step=step))}就停下了，**不是做完了**。"
-                     f"别从头再来，先看上面那串工具回执确认已经做成了什么。"]
-            if arts:
-                lines.append("- 已经落盘的文件直接接着改（`doc_patch` / `edit_file`），"
-                             "**不要重写一遍**：" + "、".join(arts[:6]))
-            said = (op.get("wrap") or "").strip()
-            if said:
-                lines.append("- 上一轮你临走时是这么交代的：" + said[:300])
-            lines.append("- 从停下的那一步往下走；已经做完的别重做，做不了的直说差什么。")
-            return "\n".join(lines) + "\n"
-
-        def system_now() -> dict:
-            ident = _local_identity()
-            if self._small:
-                return {"role": "system", "content": SMALL_TMPL}
-            text = (SYSTEM_TMPL if self.has_tools else SYSTEM_CHAT_TMPL).format(
-                work_dir=tools.WORK_DIR, max_steps=max_steps,
-                art_dir=artifacts.dir_of(self.session.id),
-                access=treg.ACCESS_LABELS.get(lvl, lvl),
-                access_hint=treg.ACCESS_HINTS.get(lvl, ""),
-                host=ident["host"], user=ident["user"], home=ident["home"],
-                os=ident["os"], engine=ident["engine"],
-                memory=mem_txt,
-                pending=(pending_text() + locked_text()) if self.has_tools else "")
-            # 本机没装这个引擎时，把引擎目录那两行从提示词里摘掉，不留空路径
-            if not ident["engine"]:
-                text = "\n".join(
-                    ln for ln in text.splitlines()
-                    if "本机引擎配置/日志目录" not in ln
-                    and "引擎相关的配置、预设、日志去这里找" not in ln)
-            if self._open:
-                text += open_text()
-            # 自治任务：待命令验收的源码/测试落工作目录，让验收命令和产物同目录。
-            if getattr(self.session, "mode", "chat") == "autonomous":
-                text += (
-                    "\n\n## 自治任务要求\n"
-                    f"- 待命令验收的源码、测试等文件，落在工作目录 {tools.WORK_DIR}；"
-                    "会话产物目录只放图片/音视频这类成品。\n"
-                    "- 验收命令要在工作目录直接跑通，写明具体测试文件名，"
-                    "不要只跑裸 pytest。\n"
-                    "- 这是无人值守的长任务：不要调用 ask_user 反问用户，"
-                    "也不要停下来等人回复；方案取舍你自己按首选决定，"
-                    "需要人拍板的节点由系统在验收环节统一收口。"
-                )
-            # Qwen3 系默认先写一大段推理再动手，每一步都要多等好几秒。
-            # 这个软开关挂在 system 末尾就整轮生效，只在配置明确要求时加（见 config.no_think）
-            if nothink:
-                text += "\n\n/no_think"
-            return {"role": "system", "content": text}
 
         if not self.has_tools:
             self.emit({"type": events.STATUS,
                        "text": f"{config.active(self.cfg)['model']} 不支持工具调用 · 本轮只能纯对话"})
         else:
-            n_sch = len(schemas_now())
+            n_sch = len(sc.schemas())
             n_park = sum(len(v) for v in treg.parked().values())
             if n_park:
                 self.emit({"type": events.STATUS,
@@ -357,62 +258,6 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
             self.emit({"type": events.STATUS,
                        "text": f"当前模型不看图 · {n_img} 张附件改用本机 OCR 认字给它读"})
 
-        def wire(m: dict) -> dict:
-            return wire_message(m, self.can_see)
-
-        _job_tide = [False]                 # 待播报只取一次：本轮第一步带走
-
-        def job_notes() -> str:
-            """后台任务跑完了，把结论说给模型听（界面那条只给人看）。"""
-            if _job_tide[0]:
-                return ""
-            _job_tide[0] = True
-            try:
-                return jobs_brief(jobs.take_pending())
-            except Exception as e:                       # noqa: BLE001
-                # 后台活跑完的结论就在这里交给模型；吞掉等于「活干完了没人知道」。
-                problem("core.agent.job_notes", e)
-                return ""
-
-        def compose() -> list:
-            """每次请求前重新拼一遍，顺手按预算裁掉太老的。
-
-            裁的是"这次带什么"，会话文件不动，所以旧内容不会丢。
-            工具表也在这里现取——模型上一步可能刚 enable_group 挂了一组，
-            这一步的说明书和上下文预算都得跟着变。
-
-            被裁掉的早期消息不直接丢：压成一段阶段小结（目标 / 产物 / 要点），
-            追加在主 system 末尾（和前情、自治要求同一位置，不新增第二条 system
-            消息，规避各家模板对多 system 的拼接差异），免得长任务中段忘了最初要干什么。
-            """
-            self._sch = schemas_now()
-            extra = len(json.dumps(self._sch, ensure_ascii=False))
-            system_msg = system_now()
-            _jobs_note = job_notes()
-            if _jobs_note:
-                # 挂在主 system 末尾，和「阶段小结」同一位置：不新增第二条 system，
-                # 也不在结尾硬插一条 user（各家模板对“连续两条 user”处理不一致）。
-                # 取走即删，只在第一取到它的那一步生效。
-                system_msg["content"] += "\n\n" + _jobs_note
-            msgs = [system_msg] + [wire(m) for m in history] + turn
-            trimmed, dropped = context.fit(
-                msgs, cs["budget"], extra,
-                self.session.ctx_ratio, cs["min_keep"])
-            if dropped:
-                # rest = history + turn；被裁的只可能在 history 前段，turn 在末尾
-                lost = history[:min(dropped, len(history))]
-                brief_text = summary.brief(lost)
-                if brief_text:
-                    system_msg["content"] += "\n\n" + brief_text
-            est = context.estimate(trimmed, extra, self.session.ctx_ratio)
-            self._est = est
-            self._dropped = dropped
-            self.emit({"type": events.CONTEXT, "tokens": est,
-                       "budget": cs["budget"], "dropped": dropped,
-                       "total": len(msgs) - 1})
-            if dropped:
-                log(f"上下文超预算，本次省略最早的 {dropped} 条")
-            return trimmed
 
         treg.ASK_HANDLER = self._ask_user
         treg.PROGRESS = self._on_progress
@@ -432,7 +277,11 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
                 turn = [m for m in turn
                         if not m.get("_img") or m.get("_born") == step - 1]
 
-                messages = compose()        # 先按预算裁好，再报状态
+                plan = sc.compose(history, turn, max_steps=max_steps,
+                                  can_see=self.can_see, open_=self._open)
+                self._sch, self._est = plan["sch"], plan["est"]
+                self._dropped = plan["dropped"]
+                messages = plan["messages"]      # 先按预算裁好，再报状态
                 self.emit({"type": events.STEP, "index": step, "of": max_steps})
                 hint = (f" · 已省略最早 {self._dropped} 条"
                         if getattr(self, "_dropped", 0) else "")
@@ -578,7 +427,9 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
             self._open_step = max_steps
             wrap = ""
             if not said.strip() and not self._stop:
-                wrap = self._limit_wrap(compose(), max_steps)
+                wrap = self._limit_wrap(sc.compose(history, turn, max_steps=max_steps,
+                                        can_see=self.can_see,
+                                        open_=self._open)["messages"], max_steps)
             if wrap:
                 self._said = wrap
                 self.emit({"type": events.DELTA, "text": "\n\n" + wrap})
