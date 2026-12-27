@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QScrollArea, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from core import config, jobs, searxng, store, tools
+from core import config, jobs, mcpcfg, searxng, store, tools
 from core.agent import Agent
 from core.phone import PhoneServer, netutil
 from core.session import Session
@@ -68,6 +68,10 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         self.resize(*self._window_size())
 
         self.cfg = config.load()
+        # 插头老配置升一次级（补 owner/sample、health 折成 deps）。幂等：没动过就不写盘，
+        # 所以平时开机不会碰 config.json；真升级了才落一次。
+        if mcpcfg.migrate(self.cfg):
+            config.save(self.cfg)
         self.load_errors = {}
         self._ctx = {}
         # 服务端实跑模型：_build_ui 里就会渲染模型名，所以这两样必须先生好

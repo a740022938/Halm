@@ -329,8 +329,10 @@ class Manager:
 
     def load(self, cfg: dict, log_dir: Path = None) -> list:
         """按配置建 server 对象并尽量握手。返回错误列表（不抛）。"""
+        from . import mcpcfg
         from .tools import registry
 
+        mcpcfg.migrate(cfg)                  # 就地升级（幂等），返回值只是「动过没有」
         spec_all = (cfg.get("mcp") or {}).get("servers") or {}
         self.errors = []
         for name, spec in spec_all.items():

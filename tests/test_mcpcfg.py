@@ -71,6 +71,7 @@ mcpcfg.put(cfg, "c", {"command": "w"})
 chk("put 新增", "c" in cfg["mcp"]["servers"])
 mcpcfg.drop(cfg, "b")
 chk("drop 删掉", "b" not in cfg["mcp"]["servers"])
+chk("drop 成功回空串", mcpcfg.drop(cfg, "b") == "")
 mcpcfg.rename(cfg, "a", "aa")
 chk("rename 换键", "aa" in cfg["mcp"]["servers"] and "a" not in cfg["mcp"]["servers"])
 chk("rename 内容跟着走", cfg["mcp"]["servers"]["aa"]["command"] == "z")
@@ -80,6 +81,120 @@ chk("servers_of 空配置也给 dict", mcpcfg.servers_of({}) == {})
 chk("servers_of 坏值也不炸", mcpcfg.servers_of({"mcp": {"servers": "xx"}}) == {})
 chk("new_name 避开重名", mcpcfg.new_name(["server", "server2"]) == "server3",
     mcpcfg.new_name(["server", "server2"]))
+
+print("— owner：谁提供的 —")
+chk("缺 owner 按我装的算",
+    mcpcfg.clean({"command": "x"})["owner"] == "user", mcpcfg.clean({"command": "x"}))
+chk("shell 认得",
+    mcpcfg.clean({"command": "x", "owner": "shell"})["owner"] == "shell")
+chk("乱写的 owner 退回 user",
+    mcpcfg.clean({"command": "x", "owner": "我们"})["owner"] == "user")
+chk("owner 非法要被拦",
+    "owner 只能是" in mcpcfg.validate("d", dict(good, owner="自家")))
+chk("owner 合法放行", mcpcfg.validate("d", dict(good, owner="shell")) == "")
+cfg_shell = {"mcp": {"servers": {"browser": {"command": "x", "owner": "shell"},
+                                 "mine": {"command": "y", "owner": "user"}}}}
+reason = mcpcfg.drop(cfg_shell, "browser")
+chk("壳自带的拔不掉", "壳自带" in reason and "browser" in cfg_shell["mcp"]["servers"], reason)
+chk("壳自带的 force 才拔得掉",
+    mcpcfg.drop(cfg_shell, "browser", force=True) == ""
+    and "browser" not in cfg_shell["mcp"]["servers"])
+chk("我装的照旧能拔", mcpcfg.drop({"mcp": {"servers": {"m": {"command": "y",
+                                                            "owner": "user"}}}}, "m") == "")
+
+print("— deps：它靠什么活着 —")
+rows = mcpcfg.clean_deps(["E:\\Apps\\Tool", {"kind": "service", "url": "http://127.0.0.1:1/x",
+                                             "label": "下载器"},
+                          {"kind": "service"}, {"kind": "乱写", "path": "x"}])
+chk("字符串当 app 路径", rows[0]["kind"] == "app" and rows[0]["path"] == "E:\\Apps\\Tool", rows)
+chk("service 只留合法的", [r["kind"] for r in rows] == ["app", "service"], rows)
+chk("没 url 的 service 丢掉", all(r.get("url") for r in rows if r["kind"] == "service"), rows)
+chk("没 label 给默认", rows[0]["label"] == "依赖", rows[0])
+chk("clean 会收敛 deps",
+    mcpcfg.clean({"command": "x",
+                  "deps": ["C:\\a", {"kind": "service", "url": "http://h"}]})["deps"][1]["url"]
+    == "http://h")
+chk("health 当一条 service 读",
+    mcpcfg.deps_of({"health": {"url": "http://127.0.0.1:9/p", "label": "下载器"}})
+    == [{"kind": "service", "url": "http://127.0.0.1:9/p", "label": "下载器"}])
+chk("deps 优先于 health",
+    [d["label"] for d in mcpcfg.deps_of({"deps": [{"kind": "app", "path": "C:\\x"}],
+                                          "health": {"url": "http://h"}})] == ["依赖"])
+chk("没有依赖就是空表", mcpcfg.deps_of({}) == [])
+probe_rows = mcpcfg.probe_deps({"deps": [{"kind": "app", "path": str(ROOT), "label": "壳"},
+                                         {"kind": "app", "path": str(ROOT / "没有这东西"),
+                                          "label": "缺的"}]})
+chk("app 依赖：在的算在", probe_rows[0][1] is True, probe_rows)
+chk("app 依赖：不在的要说出路径",
+    probe_rows[1][1] is False and "不在" in probe_rows[1][2], probe_rows)
+
+print("— 占位符 —")
+r = mcpcfg.render({"command": "{py}",
+                   "args": ["{shell}/mcp/demo_server.py", "--x", "{data}/logs"],
+                   "cwd": "{shell}",
+                   "deps": [{"kind": "app", "path": "{shell}/venv"}]})
+chk("command 换成当前解释器", r["command"] == sys.executable, r["command"])
+# 路径类的按 Path 比：配置里习惯写正斜杠，Windows 上拼完可能混分隔符，能跑就行
+chk("args 逐条换",
+    Path(r["args"][0]).resolve() == (ROOT / "mcp" / "demo_server.py").resolve(), r["args"])
+chk("args 里没占位的原样",
+    r["args"][1] == "--x"
+    and Path(r["args"][2]).resolve() == (ROOT / "data" / "logs").resolve(), r["args"])
+chk("cwd 也换", Path(r["cwd"]).resolve() == ROOT.resolve(), r["cwd"])
+chk("deps 的 path 也换",
+    Path(r["deps"][0]["path"]).resolve() == (ROOT / "venv").resolve(), r["deps"])
+chk("render 不改原件",
+    (lambda spec: (mcpcfg.render(spec), spec)[1]["command"])({"command": "{py}"}) == "{py}")
+chk("host：{py} 就是壳自带环境", mcpcfg.host_of({"command": "{py}"}) == "壳自带环境")
+chk("host：外部 venv 认得出是谁的",
+    "工具箱Pro" in mcpcfg.host_of({"command": r"E:\AI\工具箱Pro\venv\Scripts\python.exe"}),
+    mcpcfg.host_of({"command": r"E:\AI\工具箱Pro\venv\Scripts\python.exe"}))
+chk("host：系统解释器算外部",
+    mcpcfg.host_of({"command": r"C:\Python313\python.exe"}) == "外部解释器")
+chk("host：没命令给横杠", mcpcfg.host_of({}) == "—")
+
+print("— 出厂与迁移 —")
+chk("出厂的命令用占位符", mcpcfg.factory("browser")["command"] == "{py}")
+chk("出厂的参数指向仓库 mcp/", "{shell}/mcp/browser_server.py" in mcpcfg.factory("browser")["args"])
+chk("没有这台就空 dict", mcpcfg.factory("media") == {})
+built = {"command": sys.executable, "args": [str(ROOT / "mcp" / "browser_server.py")]}
+chk("两条都成立才算壳自带", mcpcfg.looks_builtin("browser", built) is True)
+chk("命令换了就不算",
+    mcpcfg.looks_builtin("browser", dict(built, command=r"E:\AI\工具箱Pro\venv\Scripts\python.exe"))
+    is False)
+chk("参数不在 mcp/ 下也不算",
+    mcpcfg.looks_builtin("browser", dict(built, args=[r"E:\别处\b.py"])) is False)
+chk("不在出厂表里的名字不算", mcpcfg.looks_builtin("media", built) is False)
+
+old = {"mcp": {"servers": {
+    "browser": {"command": sys.executable,
+                "args": [str(ROOT / "mcp" / "browser_server.py")], "mode": "read"},
+    "media": {"command": r"E:\AI\工具箱Pro\venv\Scripts\python.exe",
+              "args": [r"D:\agent-shell\mcp\media_server.py"], "mode": "write"},
+    "freedl": {"command": sys.executable, "args": [str(ROOT / "mcp" / "freedl_server.py")],
+               "health": {"url": "http://127.0.0.1:{port}/api/ping",
+                          "port_of": "C:\\a\\config.json", "label": "下载器"}},
+    "demo": {"command": "x"},
+}}}
+chk("迁移说动过", mcpcfg.migrate(old) is True)
+chk("迁移：壳自带的认出来", old["mcp"]["servers"]["browser"]["owner"] == "shell",
+    old["mcp"]["servers"]["browser"].get("owner"))
+chk("迁移：外部 venv 那台算我装的", old["mcp"]["servers"]["media"]["owner"] == "user")
+chk("迁移：health 折成 deps",
+    old["mcp"]["servers"]["freedl"]["deps"][0]["url"].startswith("http://127.0.0.1:"),
+    old["mcp"]["servers"]["freedl"])
+chk("迁移：health 不留着", "health" not in old["mcp"]["servers"]["freedl"])
+chk("迁移：demo 标成示例", old["mcp"]["servers"]["demo"].get("sample") is True)
+snap = repr(old)
+chk("迁移幂等（跑第二遍不再动）", mcpcfg.migrate(old) is False and repr(old) == snap)
+
+cwdy = {"mcp": {"servers": {"toolbox": {"command": "x", "cwd": r"E:\AI\工具箱Pro"}}}}
+mcpcfg.migrate(cwdy)
+chk("有工作目录就顺手记成一条依赖",
+    cwdy["mcp"]["servers"]["toolbox"]["deps"][0]["path"] == r"E:\AI\工具箱Pro"
+    and cwdy["mcp"]["servers"]["toolbox"]["deps"][0]["label"] == "工具箱Pro",
+    cwdy["mcp"]["servers"]["toolbox"].get("deps"))
+chk("记过依赖就不再重复记", mcpcfg.migrate(cwdy) is False)
 
 print("— 列表摘要 —")
 s = mcpcfg.summary({"command": "D:\\a\\python.exe", "mode": "write",
