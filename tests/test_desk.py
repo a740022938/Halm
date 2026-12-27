@@ -63,6 +63,12 @@ def main():
         print("建不出测试窗口（CreateWindowEx 失败），这项跳过")
         return 0
 
+    # 顶上再顶：下面几条断言是「点我自己窗口的那个坐标，我该被点到前台」。
+    # 桌面上只要有别的窗口盖住那块（实测：开着两个「照片」窗口就必红），
+    # 点下去命中的是人家的窗口，测的就不是我们要测的东西了。
+    HWND_TOPMOST, SWP_NOSIZE, SWP_NOMOVE = -1, 0x0001, 0x0002
+    u.SetWindowPos(win, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE)
+
     def pump(sec=0.3):
         """抽消息，不然窗口不画、不响应。"""
         msg = wintypes.MSG()
