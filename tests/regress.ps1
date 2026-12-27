@@ -4,12 +4,14 @@
 #   .\tests\regress.ps1 -Cloud     连云端脚本一起跑（会消耗线上余额，想清楚再敲）
 #   .\tests\regress.ps1 -Only resume,verify    只跑某几个（按文件名匹配）
 #   .\tests\regress.ps1 -Smoke     跑完再补一刀「真机冒烟」：真窗口 + 真模型 + 看退出码
+#   .\tests\regress.ps1 -NoSkip    环境不对也硬跑（默认按自检结果跳过，跳过必写理由）
 #
 # 为什么要有这个：跳过名单写在人脑子里，迟早漏。漏一个云端脚本，
 # 一晚上就把线上余额烧掉一截（真发生过）。名单写进脚本，机器替你记。
 param(
     [switch]$Cloud,
     [switch]$Smoke,
+    [switch]$NoSkip,
     [string[]]$Only = @()
 )
 
@@ -74,6 +76,182 @@ $cloudScripts = @(
     "test_restore_live.py"
 )
 
+# ---------------------------------------------------------------------------
+# 跑前环境自检（2026-12-27 加）
+#
+# 起因：有几条测试的「红灯」其实不是代码问题，而是这台机当下的状态：
+#   · Clash 听在 127.0.0.1:7897 → test_proxy 拿 7897 当「死代理」样本，
+#     test_offline 拿 .invalid 当「没网」现场，两者都被代理解析走，必红；
+#   · 前台有个全屏播放器 / 音乐软件盖着 → test_see 的真窗口点击被系统拒、
+#     test_approval 的弹窗等不到焦点，偶发红。
+# 红得不明不白，最伤的是一次次去排查「这红灯是不是真的」。所以跑前先探一遍，
+# 命中了就**显式跳过并写清理由**——跳过是已知噪声，红是未知问题，两者不能混。
+# 想硬跑（比如专门验代理分支）：加 -NoSkip。
+# ---------------------------------------------------------------------------
+
+$skip = @{}          # 文件名 -> 跳过理由
+$envNotes = @()      # 自检看到的事实，照实打印
+
+function Test-PortListening([int]$Port) {
+    $c = New-Object System.Net.Sockets.TcpClient
+    try {
+        $c.Connect("127.0.0.1", $Port)
+        return $true
+    } catch {
+        return $false
+    } finally {
+        $c.Dispose()
+    }
+}
+
+# 1) 本机代理：端口有人听，或环境变量把流量导走
+$proxyHit = ""
+foreach ($port in @(7897, 7890, 10808, 8889)) {
+    if (Test-PortListening $port) { $proxyHit = "127.0.0.1:$port 有服务在听"; break }
+}
+$proxyEnv = @($env:HTTP_PROXY, $env:HTTPS_PROXY, $env:ALL_PROXY) |
+    Where-Object { $_ -and "$_".Trim() } | Select-Object -First 1
+
+if ($proxyHit) {
+    $envNotes += "本机代理：$proxyHit"
+    $skip["test_proxy.py"] = "本机有代理在听（$proxyHit），它把 7897 当「死代理」样本，会被真代理接走"
+    $skip["test_offline.py"] = "本机有代理在听（$proxyHit），.invalid 域名会被代理接走、回 502 而不是 DNS 失败"
+} elseif ($proxyEnv) {
+    $envNotes += "代理环境变量：$proxyEnv"
+    $skip["test_proxy.py"] = "HTTP(S)_PROXY 已设置（$proxyEnv），代理探活结论不可信"
+    $skip["test_offline.py"] = "HTTP(S)_PROXY 已设置（$proxyEnv），「断网」现场被代理接管"
+} else {
+    $envNotes += "本机代理：未在听、无代理环境变量"
+}
+
+# 2) 前台抢焦点的东西：全屏窗口，或已知的播放器/音乐软件在跑
+$winApiOk = $true
+try {
+    if (-not ("WinApi" -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+public static class WinApi {
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+    [DllImport("user32.dll")] public static extern int GetSystemMetrics(int n);
+}
+'@ -ErrorAction Stop
+    }
+} catch {
+    $winApiOk = $false
+    $envNotes += "前台检测：拿不到 Win32 接口，跳过这一项自检"
+}
+
+$fgNote = ""
+if ($winApiOk) {
+    try {
+        $h = [WinApi]::GetForegroundWindow()
+        if ($h -ne [IntPtr]::Zero) {
+            $r = New-Object RECT
+            if ([WinApi]::GetWindowRect($h, [ref]$r)) {
+                $sw = [WinApi]::GetSystemMetrics(0)
+                $sh = [WinApi]::GetSystemMetrics(1)
+                $w = $r.Right - $r.Left
+                $hh = $r.Bottom - $r.Top
+                $fgPid = 0
+                [void][WinApi]::GetWindowThreadProcessId($h, [ref]$fgPid)
+                $fgProc = (Get-Process -Id $fgPid -ErrorAction SilentlyContinue).ProcessName
+                if ($sw -gt 0 -and $sh -gt 0 -and $w -ge $sw * 0.95 -and $hh -ge $sh * 0.95) {
+                    $fgNote = "前台全屏窗口：$fgProc"
+                }
+            }
+        }
+    } catch { }
+}
+
+$playerNames = @(
+    "QQMusic", "QQMusicSvr", "CloudMusic", "NeteaseCloudMusic", "KwMusic", "KuGou",
+    "PotPlayerMini64", "PotPlayerMini", "vlc", "foobar2000", "Music.UI", "Spotify",
+    "wmplayer", "mpc-hc64", "mpv"
+)
+$players = @(Get-Process -ErrorAction SilentlyContinue |
+    Where-Object { $playerNames -contains $_.ProcessName } |
+    Select-Object -ExpandProperty ProcessName -Unique)
+
+if ($fgNote) {
+    $envNotes += $fgNote
+    $skip["test_see.py"] = "$fgNote 盖着，真窗口点击会被系统拒（有失败样本 work\see-fail.txt）"
+    $skip["test_approval.py"] = "$fgNote 盖着，确认弹窗抢不到焦点，会等到超时"
+} elseif ($players.Count -gt 0) {
+    $envNotes += "播放器在跑：$($players -join '、')"
+    $skip["test_see.py"] = "播放器在跑（$($players -join '、')），它的窗口会盖住测试台、点击被拒"
+    $skip["test_approval.py"] = "播放器在跑（$($players -join '、')），弹窗抢不到焦点"
+} else {
+    $envNotes += "前台：无全屏窗口、无播放器"
+}
+
+# 3) 云端脚本：没 key 就别让 5 个脚本一个个报「缺 Key」
+if ($Cloud) {
+    $hasKey = $false
+    if ($env:DEEPSEEK_API_KEY) { $hasKey = $true }
+    $cfgPath = Join-Path $root "config\config.json"
+    if (Test-Path -LiteralPath $cfgPath) {
+        try {
+            $cfgJson = Get-Content -LiteralPath $cfgPath -Raw -Encoding utf8 | ConvertFrom-Json
+            if ($cfgJson.providers -and $cfgJson.providers.deepseek -and $cfgJson.providers.deepseek.api_key) {
+                $hasKey = $true
+            }
+        } catch { }
+    }
+    if ($hasKey) {
+        $envNotes += "云端：DeepSeek key 在（-Cloud 会真花钱）"
+    } else {
+        $envNotes += "云端：没有 DeepSeek key"
+        foreach ($c in $cloudScripts) {
+            $skip[$c] = "没配 DeepSeek API Key（config.json 的 providers.deepseek.api_key 或 DEEPSEEK_API_KEY）"
+        }
+    }
+}
+
+# 4) 当前配置指向的模型端点：没人在听，就别让「真模型」脚本一个个去撞连接拒绝
+#    （2026-12-27 加：test_restore_live 跟随当前配置，配置指 local 而本地模型没起，
+#      它拿不到工具回合，报「用了 restore=False」——看着像回退坏了，其实是端点没开。）
+$cfgAll = $null
+$cfgPath2 = Join-Path $root "config\config.json"
+if (Test-Path -LiteralPath $cfgPath2) {
+    try { $cfgAll = Get-Content -LiteralPath $cfgPath2 -Raw -Encoding utf8 | ConvertFrom-Json } catch { }
+}
+
+function Test-HttpReachable([string]$Url, [int]$TimeoutMs = 1500) {
+    try {
+        $u = [Uri]$Url
+        $port = if ($u.Port -gt 0) { $u.Port } else { if ($u.Scheme -eq "https") { 443 } else { 80 } }
+        $c = New-Object System.Net.Sockets.TcpClient
+        try {
+            $ok = $c.ConnectAsync($u.Host, $port).Wait($TimeoutMs)
+            return [bool]$ok
+        } finally { $c.Dispose() }
+    } catch { return $false }
+}
+
+$activeName = if ($cfgAll -and $cfgAll.provider) { $cfgAll.provider } else { "" }
+$activeUrl = ""
+if ($cfgAll -and $activeName -and $cfgAll.providers -and $cfgAll.providers.$activeName) {
+    $activeUrl = $cfgAll.providers.$activeName.base_url
+}
+if ($activeUrl) {
+    if (Test-HttpReachable $activeUrl) {
+        $envNotes += "模型端点：$activeName → $activeUrl 可达"
+    } else {
+        $envNotes += "模型端点：$activeName → $activeUrl 连不上"
+        # 跟随当前配置跑的脚本（不是自己硬指服务商的那些）
+        if ($skip.ContainsKey("test_restore_live.py") -eq $false) {
+            $skip["test_restore_live.py"] = "当前配置的服务商 $activeName（$activeUrl）连不上——本地模型没启动时它会拿不到工具回合，报出来像「回退坏了」"
+        }
+        if ($Smoke) { $envNotes += "  · -Smoke 大概率也起不来（同一个端点）" }
+    }
+} else {
+    $envNotes += "模型端点：配置里没读到当前服务商，跳过这项自检"
+}
+
 # -Only 允许 "resume,verify" 这种写法
 $picks = @()
 foreach ($o in $Only) {
@@ -91,13 +269,53 @@ if ($picks.Count -gt 0) {
     })
 }
 
+# 自检命中的从这一趟里摘出去（-NoSkip 时不摘），单独记着好在结尾说清楚
+$skipped = @()
+$picked = @($files)
+if (-not $NoSkip -and $skip.Count -gt 0) {
+    $files = @($picked | Where-Object { -not $skip.ContainsKey($_.Name) })
+    $skipped = @($picked | Where-Object { $skip.ContainsKey($_.Name) })
+}
+
 Write-Host ""
+Write-Host "环境自检" -ForegroundColor Cyan
+foreach ($n in $envNotes) { Write-Host "  · $n" -ForegroundColor DarkGray }
+if ($skipped.Count -gt 0) {
+    Write-Host "  跳过 $($skipped.Count) 个（已知环境噪声，不是绿灯）" -ForegroundColor Yellow
+    foreach ($s in $skipped) { Write-Host ("  SKIP  {0}  —— {1}" -f $s.Name, $skip[$s.Name]) -ForegroundColor Yellow }
+} elseif (-not $NoSkip) {
+    Write-Host "  没有需要跳过的" -ForegroundColor DarkGray
+}
+
+Write-Host ""
+if ($NoSkip -and $skip.Count -gt 0) {
+    Write-Host "-NoSkip 已开：明知是环境噪声也照跑，红了先看环境自检那段" -ForegroundColor Yellow
+}
 Write-Host "本地回归：$($files.Count) 个脚本" -ForegroundColor Cyan
 if ($Cloud) { Write-Host "  · -Cloud 已开：会连云端，会花钱" -ForegroundColor Yellow }
 Write-Host ""
 
 $bad = @()
+$flaked = @()      # 第一次红、重跑绿：环境抖动，不算失败但要留痕
+$suspended = @()   # 撞上锁屏这类「物理上不可能成功」的状态，记环境不记红
 $t0 = Get-Date
+
+# 前台是谁——失败时现问一次，比开跑前探一次准（跑到一半换人是常态）
+function Get-ForegroundProcName {
+    try {
+        $h = [WinApi]::GetForegroundWindow()
+        if ($h -eq [IntPtr]::Zero) { return "" }
+        $fgPid = 0
+        [void][WinApi]::GetWindowThreadProcessId($h, [ref]$fgPid)
+        return [string](Get-Process -Id $fgPid -ErrorAction SilentlyContinue).ProcessName
+    } catch { return "" }
+}
+
+# 锁屏/登录界面：合成点击在这种状态下必然被拒，跟代码无关
+$lockNames = @("LockApp", "LogonUI", "WindowsSecurity")
+# 这几条要点真窗口，失败时先按上面两条判一次再定它红不红
+$foregroundSensitive = @("test_see.py", "test_approval.py")
+
 foreach ($f in $files) {
     $out = & $py -X utf8 $f.FullName 2>&1
     $code = $LASTEXITCODE
@@ -109,6 +327,30 @@ foreach ($f in $files) {
     # 别拿 "Traceback" 当失败依据——有脚本专门测异常分支，正文里就会打印堆栈
     # （test_browser.py 就是），真崩了进程必然非 0 退出，跑不掉。
     $failed = ($code -ne 0) -or ($n.Success -and [int]$n.Groups[1].Value -gt 0)
+
+    if ($failed -and ($foregroundSensitive -contains $f.Name)) {
+        $fg = Get-ForegroundProcName
+        if ($lockNames -contains $fg) {
+            $suspended += $f.Name
+            Write-Host ("  SUSP  {0}  {1}（前台是锁屏 {2}——合成点击不可能成功，记环境不记红）" -f $f.Name, $tail, $fg) -ForegroundColor Yellow
+            continue
+        }
+        # 不是锁屏：隔两秒让窗口系统缓一下，重跑一次。两次都红才当真红。
+        Start-Sleep -Seconds 2
+        $out2 = & $py -X utf8 $f.FullName 2>&1
+        $code2 = $LASTEXITCODE
+        $txt2 = ($out2 -join "`n")
+        $tail2 = (@($out2) | Where-Object { "$_".Trim() } | Select-Object -Last 1)
+        $n2 = [regex]::Match($txt2, "FAIL\s*(\d+)")
+        $failed2 = ($code2 -ne 0) -or ($n2.Success -and [int]$n2.Groups[1].Value -gt 0)
+        if (-not $failed2) {
+            $flaked += "$($f.Name)（第一次红时前台是 $(if ($fg) { $fg } else { '未知' })）"
+            Write-Host ("  RETRY {0}  第一次红（前台 {1}），重跑通过：{2}" -f $f.Name, $(if ($fg) { $fg } else { "未知" }), $tail2) -ForegroundColor DarkYellow
+            continue
+        }
+        $failed = $true
+        $tail = "第一次红（前台 $fg）→ 重跑仍红：$tail2"
+    }
 
     if ($failed) {
         $bad += $f.Name
@@ -169,11 +411,15 @@ if (Test-Path -LiteralPath $attDir) {
 $sec = [int]((Get-Date) - $t0).TotalSeconds
 $total = $files.Count + $(if ($smokeName) { 1 } else { 0 })
 $smokeNote = $(if ($smokeName) { "（含真机冒烟）" } else { "" })
+# 跳过要一直说出来：全绿那行不写清楚，下次谁都会以为跑满了
+$skipNote = $(if ($skipped.Count -gt 0) { "，环境噪声跳过 $($skipped.Count) 个（$((@($skipped.Name)) -join '、')）" } else { "" })
+$suspNote = $(if ($suspended.Count -gt 0) { "，锁屏中跳过 $($suspended.Count) 个（$($suspended -join '、')）" } else { "" })
+$flakeNote = $(if ($flaked.Count -gt 0) { "，第一次红重跑绿 $($flaked.Count) 个（$($flaked -join '；')）" } else { "" })
 Write-Host ""
 if ($bad.Count -eq 0) {
-    Write-Host "全绿：$total 个脚本$smokeNote，用时 ${sec}s，清掉 $cleaned 项测试残留" -ForegroundColor Green
+    Write-Host "全绿：$total 个脚本$smokeNote$skipNote$suspNote$flakeNote，用时 ${sec}s，清掉 $cleaned 项测试残留" -ForegroundColor Green
     exit 0
 }
-Write-Host "有失败（$($bad.Count) 个，用时 ${sec}s，清掉 $cleaned 项测试残留）：" -ForegroundColor Red
+Write-Host "有失败（$($bad.Count) 个$skipNote$suspNote$flakeNote，用时 ${sec}s，清掉 $cleaned 项测试残留）：" -ForegroundColor Red
 $bad | ForEach-Object { Write-Host "  - $_" -ForegroundColor Red }
 exit 1
