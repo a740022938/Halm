@@ -305,7 +305,7 @@ def _port_of_file(path: str) -> str:
     health 里可以写占位：
 
         "health": {"url": "http://127.0.0.1:{port}/api/ping",
-                   "port_of": "C:\\Users\\me\\FreeDL\\app\\config.json"}
+                   "port_of": "C:\\path\\to\\app\\config.json"}
 
     对方改了端口，这盏灯自己跟过去，不用两边各存一份数字——2026-12-26 就是
     两边各记一份、改了一边没改另一边，插头静默错位探不通。

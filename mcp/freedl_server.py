@@ -52,13 +52,13 @@ INNER_APP = os.path.join(HERE, "freedl", "app")
 INNER_DATA = os.path.join(SHELL, "data", "freedl")
 INNER_ENGINE = os.path.join(SHELL, "engines", "freedl")
 
-# 接了外置那份 FreeDL 的情况：设 FREEDL_HOME 指过去，其余照旧
-FREEDL = os.environ.get("FREEDL_HOME") or ""
-
-
 def data_dir() -> str:
-    """数据目录（config.json / freedl.db / stats.json 所在）。"""
-    return os.path.join(FREEDL, "app") if FREEDL else INNER_DATA
+    """数据目录（config.json / freedl.db / stats.json 所在）。
+
+    只有壳内这一份。2026-12-28 把「接外置那份 FreeDL」的 FREEDL_HOME 开关剪掉了：
+    下载器已经整个内置，外面那份程序退役，留着这条路只会让两套数据各写各的。
+    """
+    return INNER_DATA
 
 
 def _port_of(home):
@@ -66,8 +66,7 @@ def _port_of(home):
 
     以前这里写死 8765，FreeDL 一改端口两边就静默错位——探活打到别的服务头上，
     看着像「下载器没起」，其实是打错了门（2026-12-26 就是卡在这）。
-    顺序：FREEDL_PORT 环境变量 > config.json 里的 port > 8787。
-    壳内副本用 18787，跟用户自己那份 FreeDL（8787）各走各的门，互不打扰。
+    顺序：FREEDL_PORT 环境变量 > config.json 里的 port > 18787（壳内固定）。
     """
     env = (os.environ.get("FREEDL_PORT") or "").strip()
     if env.isdigit():
@@ -82,9 +81,8 @@ def _port_of(home):
             return int(p.strip())
     except Exception:                        # noqa: BLE001 读不到就走兜底
         pass
-    # 兜底按「这份是谁的」分：接外置那份沿用 8787；壳内副本走 18787，
-    # 别跟用户自己开着的 FreeDL 抢同一扇门。
-    return 8787 if FREEDL else 18787
+    # 兜底：壳内副本固定 18787（不占 8787，那是台面上下载器的常驻门）。
+    return 18787
 
 
 PORT = _port_of(data_dir())
@@ -180,8 +178,7 @@ def ensure(timeout=40.0):
     没人用它就不该占着端口。第一次真要用的时候再起，和 MCP 进程懒启动一个道理。
 
     壳内副本用壳自己的解释器跑（代码在 mcp/freedl/app，数据在 data/freedl，
-    内核在 engines/freedl），不依赖用户另装一份 FreeDL；
-    设了 FREEDL_HOME 则退回「用外面那份的便携 Python」，两种都支持。
+    内核在 engines/freedl）。这是唯一的一路，不依赖外面另装一份 FreeDL。
     """
     if ping():
         return True, ""
@@ -194,20 +191,14 @@ def ensure(timeout=40.0):
                 return True, "有另一个进程正在起它，等到了"
         return False, (f"有别的进程正在拉起服务，等了 {timeout:.0f} 秒没通。"
                        f"端口 {PORT} 可能被占，看日志：{LOG}")
-    if FREEDL:
-        exe = os.path.join(FREEDL, "tools", "python", "python.exe")
-        app_dir = os.path.join(FREEDL, "app")
-        env = None
-    else:
-        exe = sys.executable
-        app_dir = INNER_APP
-        env = dict(os.environ,
-                   FREEDL_DATA=INNER_DATA,
-                   FREEDL_ROOT=INNER_ENGINE,
-                   FREEDL_PORT=str(PORT))
+    exe = sys.executable
+    app_dir = INNER_APP
+    env = dict(os.environ,
+               FREEDL_DATA=INNER_DATA,
+               FREEDL_ROOT=INNER_ENGINE,
+               FREEDL_PORT=str(PORT))
     if not os.path.isfile(exe):
-        return False, (f"找不到解释器：{exe}\n"
-                       f"如果 FreeDL 装在别处，设环境变量 FREEDL_HOME 指过去")
+        return False, f"找不到解释器：{exe}"
     if not os.path.isfile(os.path.join(app_dir, "server.py")):
         _release_start()
         return False, f"找不到 {app_dir}\\server.py"
@@ -720,7 +711,7 @@ def main():
         except Exception:                    # noqa: BLE001
             pass
 
-    log(f"freedl 插头起来了，下载器：{FREEDL or INNER_APP}，端口 {PORT}，{len(TOOLS)} 个工具")
+    log(f"freedl 插头起来了，下载器：{INNER_APP}，端口 {PORT}，{len(TOOLS)} 个工具")
 
     for line in sys.stdin:
         line = line.strip()
