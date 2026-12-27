@@ -30,7 +30,7 @@ import html
 import time
 from pathlib import Path
 
-USER_FONT_PX = 15
+USER_FONT_PX = 16
 BUBBLE_PAD = 34          # QSS 里左右 padding 共 28，再留点余量
 COLLAPSE_LINES = 60      # 纯文字回复：超过这么多行就折起来
 COLLAPSE_HEAD = 40       # 纯文字折起来时露出的行数
@@ -91,9 +91,17 @@ class _BotThumb(QLabel):
 
     跟产物卡同一交互：单击只往右栏送预览，双击才交系统看图；
     附件 id 对应文件早被清掉就画个失效占位，不崩。
+
+    单击要**等一等**再送（见 `_click_wait`）：双击的第一下也是单击，
+    不等就会先闪一下预览、再被双击掀掉，"点一下开图"看着闪了两次。
     """
 
     preview_requested = Signal(str, str, int, str)   # path, name, size, kind
+
+    @staticmethod
+    def _click_wait() -> int:
+        """等多久确认「这不是双击的第一下」：跟系统双击间隔一致，别自己另定一个。"""
+        return QApplication.doubleClickInterval() + 10
 
     def __init__(self, att_id: str, parent=None):
         super().__init__(parent)
@@ -102,6 +110,9 @@ class _BotThumb(QLabel):
         self.setObjectName("bubbleThumb")
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("点开看原图" if self.path else "（文件已不在）")
+        self._click_timer = QTimer(self)
+        self._click_timer.setSingleShot(True)
+        self._click_timer.timeout.connect(self._emit_preview)
         pm = QPixmap(self.path) if self.path else QPixmap()
         if not pm.isNull():
             self.setPixmap(pm.scaled(230, 150, Qt.KeepAspectRatio,
@@ -110,17 +121,24 @@ class _BotThumb(QLabel):
             self.setText("图已丢失")
             self.setObjectName("userText")
 
+    def _emit_preview(self) -> None:
+        if self.path:
+            self.preview_requested.emit(self.path, attach.name_of(self.att_id),
+                                        attach.size_of(self.att_id), "image")
+
     def mousePressEvent(self, event) -> None:
         if self.path and event.button() == Qt.LeftButton:
-            self.preview_requested.emit(self.path, attach.name_of(self.att_id),
-                                       attach.size_of(self.att_id), "image")
+            self._click_timer.start(self._click_wait())
             event.accept()
             return
         super().mousePressEvent(event)
 
     def mouseDoubleClickEvent(self, event) -> None:
         if self.path and event.button() == Qt.LeftButton:
+            self._click_timer.stop()          # 双击了：那一下别再把预览闪出来
             artifacts.open_file(self.path)
+            event.accept()
+            return                            # 不转调：QWidget 默认实现会把它当又一次按下
         super().mouseDoubleClickEvent(event)
 
 
@@ -663,6 +681,9 @@ class ArtifactCard(QWidget):
         self._player = None
         self._out = None
         self._sliding = False
+        self._click_timer = QTimer(self)       # 单击预览要等一等，别和双击抢（见 mousePressEvent）
+        self._click_timer.setSingleShot(True)
+        self._click_timer.timeout.connect(self._emit_preview)
         self.setObjectName("artifactCard")
         # QWidget 的子类不吃样式表里的 background/border，除非打开这个属性。
         # 不开的话卡片就是「一片透明的字」——白字直接压在聊天底上，看不出是个卡。
@@ -873,14 +894,22 @@ class ArtifactCard(QWidget):
     def mousePressEvent(self, event) -> None:
         # 单击只往右栏送，不弹窗。音频卡也一样：整卡点开在右栏看名字/路径/另存，
         # 播放仍归里面那颗 ▶（按钮自己吃点击，走不到这儿）。
+        #
+        # 但要等一个双击间隔再送：双击的第一下也是单击，立刻送就是「预览闪一下、
+        # 随即被系统程序盖住」——用户看到的是一次点击闪两次（回传小图同款毛病）。
         if event.button() == Qt.LeftButton:
-            self.preview_requested.emit(self.path, self._name, self._size,
-                                        self.kind)
+            self._click_timer.start(_BotThumb._click_wait())
         super().mousePressEvent(event)
+
+    def _emit_preview(self) -> None:
+        self.preview_requested.emit(self.path, self._name, self._size, self.kind)
 
     def mouseDoubleClickEvent(self, event) -> None:
         if event.button() == Qt.LeftButton:
+            self._click_timer.stop()         # 双击了：那一下别再闪预览
             self.open()                      # 快速路：直接拿系统程序开
+            event.accept()
+            return                           # 不转调：QWidget 默认实现会把它当又一次按下
         super().mouseDoubleClickEvent(event)
 
 

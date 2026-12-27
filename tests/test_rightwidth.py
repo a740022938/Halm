@@ -74,12 +74,21 @@ def open_win(write=None):
     return w
 
 
-print("\n[1] 没配过：默认 380")
+print("\n[1] 没配过：右栏收着（RIGHT_INIT=0），地方先让给对话")
 w = open_win()
 sizes = w.split.sizes()
-ok(abs(sizes[2] - RIGHT_W) <= 2, f"右栏 380，实际 {sizes}")
+ok(sizes[2] <= 2, f"右栏默认收着，实际 {sizes}")
 ok(sum(sizes[:2]) > sizes[2], "对话区仍然占大头")
 ok(saved_width() is None, f"没拖过就不该动配置，实际 {saved_width()}")
+
+# 收着不等于没有：出制品时右栏得自己长回来，否则预览开了也看不见。
+w._widen_right()
+app.processEvents()
+ok(abs(w.split.sizes()[2] - RIGHT_W) <= 2,
+   f"收着的时候出制品，右栏自己长回 {RIGHT_W}，实际 {w.split.sizes()}")
+ok(saved_width() is None, f"补宽这一下不是他的动作，不写进配置，实际 {saved_width()}")
+w.split.setSizes([190, 890, 0])          # 回到收着的样子，接着往下测拖动
+app.processEvents()
 
 print("\n[2] 对话区有底线，右栏才拖得宽（原来会被内容的 minimumSizeHint 顶住）")
 w.split.setSizes([190, 320, 700])

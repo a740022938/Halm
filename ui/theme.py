@@ -223,8 +223,9 @@ QCheckBox::indicator:disabled {{ background:{c['ghost_bg']}; border-color:{c['bo
 QTextBrowser {{ background:{c['panel']}; color:{c['fg']};
                border:1px solid {c['border']}; border-radius:8px; padding:10px; }}
 QScrollArea#chatArea, QWidget#chatHost {{ background:{c['bg']}; border:none; }}
-QLabel#userText {{ background:{c['ghost_bg']}; color:{c['fg']};
-                  border-radius:12px; padding:10px 14px; }}
+/* 你说的那句话：整颗气泡，不切边。圆角给到 16——12 那档看着像「标签」，不像「我说的话」 */
+QLabel#userText {{ background:{c['user_bg']}; color:{c['fg']};
+                  border-radius:16px; padding:10px 14px; }}
 /* 图片气泡：白边一圈，看着像贴纸，不跟文字气泡抢 */
 QLabel#bubbleThumb {{ border:1px solid {c['border']}; border-radius:10px;
                       background:{c['panel']}; }}
@@ -334,10 +335,13 @@ QHeaderView::section {{ background:{c['panel']}; color:{c['muted']};
                        padding:5px 6px; font-size:12px; }}
 QTableCornerButton::section {{ background:{c['panel']}; border:none; }}
 
-QPushButton {{ background:{c['accent']}; color:#ffffff; border:none;
+/* 全局按钮：能静就别抢。以前所有按钮都是实心蓝白字，一屏几个按钮就满眼蓝，
+   而蓝在这套界面里是「链接、选中、进行中」的信号——按钮全涂蓝，信号就废了。
+   主操作只留一颗（输入区右下那颗发送），其余一律幽灵灰，靠 hover 才亮。 */
+QPushButton {{ background:{c['ghost_bg']}; color:{c['ghost_fg']}; border:none;
               border-radius:6px; padding:7px 18px; }}
-QPushButton:hover {{ background:{c['accent_hover']}; }}
-QPushButton:disabled {{ background:{c['accent_disabled']}; }}
+QPushButton:hover {{ background:{c['ghost_hover']}; color:{c['fg']}; }}
+QPushButton:disabled {{ background:{c['ghost_bg']}; color:{c['muted']}; }}
 QPushButton#ghost {{ background:{c['ghost_bg']}; color:{c['ghost_fg']}; }}
 QPushButton#ghost:hover {{ background:{c['ghost_hover']}; }}
 /* 小方按钮（设置里服务商的 ＋ －）：窄，常规 18px 内边距会把字挤没 */
@@ -372,24 +376,41 @@ QPushButton#chip:checked {{ background:{c['accent']}; color:#ffffff;
                             border-color:{c['accent']}; }}
 QPushButton#chip:checked:hover {{ background:{c['accent_hover']};
                                   border-color:{c['accent_hover']}; }}
-QComboBox#accessBox {{ font-size:12px; padding:3px 8px; border-radius:13px; }}
-QComboBox#accessBox::drop-down {{ width:18px; }}
-QComboBox#modelBox {{ font-size:12px; padding:3px 8px; border-radius:13px; }}
-QComboBox#modelBox::drop-down {{ width:18px; }}
-QComboBox#modelBox:disabled {{ color:{c['muted']}; }}
-QComboBox#modeBox {{ font-size:12px; padding:5px 10px; border-radius:13px; }}
+/* 三个下拉共用一种「药丸」长相：
+   accessBox = 权限，thinkBox = 思考三态，modeBox = 观察窗那个过滤框。
+   以前权限和思考都叫 modeBox（谁也没用上 accessBox 那条），观察窗的过滤框
+   也借了 modeBox——改名时**不能**把 modeBox 整条删掉，那条现在只剩它在用。 */
+QComboBox#accessBox, QComboBox#thinkBox, QComboBox#modeBox {{
+    font-size:12px; padding:5px 10px; border-radius:13px; }}
+QComboBox#accessBox::drop-down, QComboBox#thinkBox::drop-down,
 QComboBox#modeBox::drop-down {{ width:18px; }}
+QComboBox#accessBox:disabled, QComboBox#thinkBox:disabled,
 QComboBox#modeBox:disabled {{ color:{c['muted']}; }}
 QLabel#composerHint {{ color:{c['warn']}; font-size:11px; }}
 
-/* 发送/停止：一颗按钮两种意思。空闲是主色，跑起来是红的（红=要你注意） */
-QPushButton#runBtn {{ background:{c['accent']}; color:#ffffff; border:none;
-                      border-radius:10px; font-size:14px; min-width:76px; }}
-QPushButton#runBtn:hover {{ background:{c['accent_hover']}; }}
-/* 停止：实心红底白字，深浅两套都不许虚。
+/* 全屏只留一颗实心主按钮（发送那颗）。但「确认类」弹窗是例外：
+   批准执行 / 提交选择，这种「按错了会出事」的地方，主操作必须一眼可辨——
+   允许和拒绝长成一个样，等于逼人逐个读字。 */
+QPushButton#primary {{ background:{c['accent']}; color:#ffffff;
+                       border-radius:6px; padding:7px 18px; }}
+QPushButton#primary:hover {{ background:{c['accent_hover']}; }}
+
+/* 输入区外壳：圆角描边的大框，文字在上、发送在右下角。
+   以前是「输入框 + 右边一颗 76px 高的蓝按钮」并排，输入区被切成两半。
+   现在按钮进框，主操作只有这一处实心色（浅色黑 / 深色白） */
+QFrame#composerBox {{ background:{c['input_bg']}; border:1px solid {c['input_border']};
+                      border-radius:16px; }}
+QFrame#composerBox[active="true"] {{ border-color:{c['ghost_fg']}; }}
+QFrame#composerBox QPlainTextEdit {{ background:transparent; border:none;
+                                     border-radius:0; padding:0; font-size:15px; }}
+QPushButton#runBtn {{ background:{c['send_bg']}; color:{c['send_fg']}; border:none;
+                      border-radius:15px; font-size:15px; padding:0; }}
+QPushButton#runBtn:hover {{ background:{c['send_bg_hover']}; }}
+/* 停止：跑起来时这颗就是「刹车」，红底白字，深浅两套都不许虚。
    hover 不换底色（深色那版 err 是亮粉，白字压上去看不清），
    改成描一圈白边——鼠标在不在上面，一眼就知道。 */
-QPushButton#runBtn[mode="stop"] {{ background:{c['err_btn']}; color:#ffffff; border:none; }}
+QPushButton#runBtn[mode="stop"] {{ background:{c['err_btn']}; color:#ffffff; border:none;
+                                   font-size:13px; border-radius:15px; }}
 QPushButton#runBtn[mode="stop"]:hover {{ background:{c['err_btn']}; color:#ffffff;
                                         border:2px solid rgba(255,255,255,0.70); }}
 
@@ -447,7 +468,9 @@ QPushButton#qaOption {{ background:{c['input_bg']}; color:{c['fg']};
 QPushButton#qaOption:hover {{ border-color:{c['accent']}; color:{c['accent']}; }}
 QPushButton#qaOption:checked {{ border-color:{c['accent']}; background:{c['ghost_bg']}; }}
 QPushButton#qaOption:disabled {{ color:{c['muted']}; border-color:{c['border']}; }}
-QPushButton#qaOk {{ font-size:13px; padding:6px 16px; }}
+QPushButton#qaOk {{ font-size:13px; padding:6px 16px; background:{c['accent']};
+                   color:#ffffff; border-radius:6px; }}
+QPushButton#qaOk:hover {{ background:{c['accent_hover']}; }}
 QLabel#qaHint {{ color:{c['muted']}; font-size:12px; background:transparent; }}
 QLabel#qaResult {{ color:{c['accent']}; font-size:12px; background:transparent; }}
 

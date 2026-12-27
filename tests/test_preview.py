@@ -27,8 +27,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")      # 不弹窗
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from PySide6.QtCore import Qt                                    # noqa: E402
-from PySide6.QtGui import QColor, QPainter, QPixmap              # noqa: E402
+from PySide6.QtCore import QEvent, QPointF, Qt                        # noqa: E402
+from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPixmap      # noqa: E402
 from PySide6.QtTest import QTest                                 # noqa: E402
 from PySide6.QtWidgets import QApplication                       # noqa: E402
 
@@ -133,20 +133,32 @@ ok(seen["n"] == 1, "Esc 发一次 closed")
 pv2 = PreviewPanel()
 ok(pv2.save_as(str(tmp / "x")) == "", "没装东西时不另存、不报错")
 
-print("\n[6] 产物卡：单击送预览，双击开系统程序")
+print("\n[6] 产物卡：单击送预览（要等一个双击间隔），双击开系统程序")
 card = ArtifactCard(str(img), "样图.png", img.stat().st_size, "image")
 calls = []
 card.preview_requested.connect(lambda p, n, s, k: calls.append((p, n, s, k)))
 opened = []
 card.open = lambda: opened.append(1)
+WAIT = QApplication.doubleClickInterval() + 60   # 单击要等这一下，才算「不是双击的第一击」
+
 QTest.mouseClick(card, Qt.LeftButton)
-app.processEvents()
-ok(len(calls) == 1 and calls[0][0] == str(img), "单击把路径送出去了")
+ok(not calls, "按下那一刻先别送——双击的第一下也是单击")
+QTest.qWait(WAIT)
+ok(len(calls) == 1 and calls[0][0] == str(img), "过了双击间隔再送进右栏")
 ok(calls[0][3] == "image" and calls[0][2] == img.stat().st_size, "名字/大小/档位一起带上")
 ok(not opened, "单击**不**弹窗——挑的时候不该有窗口跳出来")
-QTest.mouseDClick(card, Qt.LeftButton)
-app.processEvents()
+
+calls.clear()
+# 真实顺序是「按下 → 双击事件」，Qt 不会给双击再补一次按下。
+# QTest.mouseDClick 偏偏先发双击再发按下，会把定时器又点着，测不出真机行为。
+QTest.mousePress(card, Qt.LeftButton)
+QApplication.sendEvent(card, QMouseEvent(
+    QEvent.MouseButtonDblClick, QPointF(5, 5), QPointF(5, 5),
+    Qt.LeftButton, Qt.LeftButton, Qt.NoModifier))
+QTest.mouseRelease(card, Qt.LeftButton)
+QTest.qWait(WAIT)
 ok(len(opened) == 1, "双击才用系统程序打开（快速路留着）")
+ok(not calls, "双击不闪预览——这就是「点一下闪两次」那个 bug")
 
 print("\n[7] 主窗口：出产物 → 右栏换预览、底行出角标")
 from ui.main_window import MainWindow                            # noqa: E402

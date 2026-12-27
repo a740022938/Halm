@@ -18,6 +18,13 @@ LIGHT = {
     "ghost_bg": "#eef1f6",
     "ghost_fg": "#4a5262",
     "ghost_hover": "#e2e7ef",
+    # 发送键（输入区右下那颗圆钮）：浅色界面上用实心黑，一眼就是「主操作」；
+    # 蓝留给了链接和选中态，按钮不再抢那一抹蓝。
+    "send_bg": "#1b1d21",
+    "send_bg_hover": "#33363c",
+    "send_fg": "#ffffff",
+    # 你说的话那口气泡：浅色下比页面底深一档就够，白底上要能看出边界
+    "user_bg": "#eef1f6",
     # 输入
     "input_bg": "#ffffff",
     "input_border": "#dfe3e9",
@@ -66,6 +73,13 @@ DARK = {
     "ghost_bg": "#2a2d33",
     "ghost_fg": "#c3c8d2",
     "ghost_hover": "#34383f",
+    # 深色下反过来：实心白钮 + 黑字。同一套语义，两套配色的明暗对调。
+    "send_bg": "#f2f3f5",
+    "send_bg_hover": "#ffffff",
+    "send_fg": "#16171a",
+    # 你说话的气泡：深色下 ghost_bg 和页面底几乎一样，读起来像「没有气泡」，
+    # 所以单独提亮一档（不是把 ghost 提亮——那会把所有灰底小卡片一起抬起来）
+    "user_bg": "#2f343c",
     "input_bg": "#202226",
     "input_border": "#33373d",
     "ok": "#3fbf6a",

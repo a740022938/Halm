@@ -6,9 +6,10 @@
 import re
 import time
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QImage
-from PySide6.QtWidgets import (QPlainTextEdit, QScrollArea, QWidget)
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QPlainTextEdit, QScrollArea,
+                               QVBoxLayout, QWidget)
 
 from core import config
 
@@ -30,7 +31,8 @@ THINK_ITEMS = [
 # 完整名字在 tooltip 和菜单里，一个都不少。
 _TAIL = re.compile(r"[-_](?:I?Q\d[A-Z0-9_]*|UD|GGUF|gguf)$")
 
-RIGHT_W = 380                  # 右栏默认宽（第一次开、以及没拖过的时候）
+RIGHT_W = 380                  # 右栏默认宽（没拖过的时候双击把手回到这儿）
+RIGHT_INIT = 0                 # 第一次开：右栏收着，先把地方让给对话（拖多宽就记多宽）
 MAX_W = 900                    # 记住的上限：再宽就不是「抽屉」了，对话会被挤没
 MIN_CENTER_W = 320             # 对话区底线：再窄就没法读，右栏也别想再宽
 
@@ -153,3 +155,48 @@ class _Composer(QPlainTextEdit):
             event.accept()
             return
         super().keyPressEvent(event)
+
+
+class _ComposerBox(QFrame):
+    """输入区的壳：一个圆角框，文字在上，发送钮在右下角。
+
+    以前是「输入框 + 右边一颗 76px 高的按钮」并排，中间那条缝把输入区切成了
+    两半——输入框长得再高，右边永远是根蓝柱子。改成按钮进框、贴在右下，
+    和各家聊天输入区一个形态：一个整体，主操作在角落里。
+
+    输入框身高仍归 `_fit_input` 管（随内容 44…200），这里只负责排版与聚焦描边。
+    """
+
+    BTN = 30                       # 发送钮直径（theme 里 border-radius:15 跟它配套）
+    PAD = (12, 10, 12, 8)          # 左 上 右 下
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("composerBox")
+        self.input = None
+        self.btn = None
+        v = QVBoxLayout(self)
+        v.setContentsMargins(*self.PAD)
+        v.setSpacing(4)
+        self._row = QHBoxLayout()
+        self._row.setContentsMargins(0, 0, 0, 0)
+        self._row.setSpacing(6)
+        self._row.addStretch(1)
+        v.addLayout(self._row)
+        self._lay = v
+
+    def attach(self, inp: QWidget, btn: QWidget) -> None:
+        """装进来：输入框占满上面一行，按钮贴到右下角。"""
+        self.input, self.btn = inp, btn
+        self._lay.insertWidget(0, inp, 1)
+        btn.setFixedSize(self.BTN, self.BTN)
+        self._row.addWidget(btn)
+        inp.installEventFilter(self)
+
+    def eventFilter(self, obj, event) -> bool:
+        """聚焦时整框描边变亮。QSS 没有 :focus-within，只能借子控件的焦点转一手属性。"""
+        if obj is self.input and event.type() in (QEvent.FocusIn, QEvent.FocusOut):
+            self.setProperty("active", event.type() == QEvent.FocusIn)
+            self.style().unpolish(self)
+            self.style().polish(self)
+        return super().eventFilter(obj, event)

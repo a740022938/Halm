@@ -58,6 +58,8 @@ class ApprovalDialog(QDialog):
         deny.clicked.connect(self.reject)
         allow = QPushButton("允许执行" if not is_grant else
                             ("放行" if args.get("action") == "grant" else "移除"))
+        # 全局按钮已经统一成幽灵灰了；这一颗是「放行」——不能和「拒绝」长得一样
+        allow.setObjectName("primary")
         allow.clicked.connect(self._allow)
         row.addWidget(deny)
         row.addWidget(allow)

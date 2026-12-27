@@ -23,6 +23,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")      # 不弹窗
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from PySide6.QtTest import QTest                                 # noqa: E402
 from PySide6.QtWidgets import (QApplication, QLabel, QSizePolicy,   # noqa: E402
                                QWidget)
 
@@ -121,6 +122,12 @@ print("\n[8] 计划区收放：三步的计划不该留一屏空白")
 # 第七十六刀：开窗那一刻计划是空的，必须已经收成一行——原来的顺序是
 # _reset_view 先清计划（那时 viewport 宽度还是 0，量身高直接 return），
 # 于是它停在默认的 150px，空态那句话底下压着一大块空白（真机截图里就是这个）。
+#
+# 现在右栏默认是收着的（RIGHT_INIT=0），量身高得先有宽度：把抽屉拉出来，
+# 等一轮 resizeEvent → _fit_plan_view。这一枪同时验「拉出来得自己长对」。
+w.split.setSizes([190, 700, 380])
+QTest.qWait(80)
+ok(w.plan_view.viewport().width() > 0, "右栏拉出来了，计划区有宽度可量")
 ok(w.plan_view.height() <= 40,
    f"刚开窗、还没计划时也不许留一大块空白（实为 {w.plan_view.height()}）")
 

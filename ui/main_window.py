@@ -30,8 +30,8 @@ from ui.widgets.panel import Panel
 from ui.widgets.preview import PreviewPanel
 from ui.widgets.top_bar import TopBar
 from ui.window.controls import (
-    ACCESS_ITEMS, MAX_W, MIN_CENTER_W, RIGHT_W, THINK_ITEMS,
-    _Composer, _ColBox, _FitScroll, _tiny,
+    ACCESS_ITEMS, MAX_W, MIN_CENTER_W, RIGHT_INIT, RIGHT_W, THINK_ITEMS,
+    _Composer, _ComposerBox, _ColBox, _FitScroll, _tiny,
 )
 from ui.window.attach import AttachMixin
 from ui.window.common import CommonMixin
@@ -244,15 +244,15 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         split.addWidget(self._build_center())
         split.addWidget(self._build_panels())
 
-        # 右栏默认 380：一列中文放得下 20 来字，够说清「第 2 步 · 打包成…」，
-        # 也够放一张竖图的小样。宽度仍归鼠标（见上：能拖到 0），
+        # 右栏第一次开是收着的（RIGHT_INIT=0）：先把地方让给对话，要进度再拖出来。
         # 拖成多宽就记多宽——下次开还在那儿，别让人每次重拖（第八十一刀）。
+        # 出制品时右栏会自己长回来（见 rightpane._widen_right），收着也不耽误看图。
         ui = self.cfg.get("ui") or {}
-        rw = ui.get("right_width", RIGHT_W)
+        rw = ui.get("right_width", RIGHT_INIT)
         try:
             rw = max(0, min(MAX_W, int(rw)))
         except (TypeError, ValueError):
-            rw = RIGHT_W
+            rw = RIGHT_INIT
         split.setSizes([190, 700, rw])
         split.setStretchFactor(0, 0)
         split.setStretchFactor(1, 1)
@@ -336,16 +336,15 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         self.chat.answer_ready.connect(self._on_answer)
         cv.addWidget(self.chat, 1)
 
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
+        # 输入区是一个整体（圆角外壳），不是「框 + 旁边一根按钮」。
+        # 身高归 _fit_input 管：单行 44，随内容长到 200。
         self.input = _Composer()
         self.input.setPlaceholderText(
             "描述任务，Enter 发送 · Shift+Enter 换行 · 拖图或直接粘贴截图")
-        self.input.setFixedHeight(76)
+        self.input.setFixedHeight(44)
         self.input.textChanged.connect(self._fit_input)
         self.input.submitted.connect(self._send)
         self.input.image_pasted.connect(self._on_image_pasted)
-        row.addWidget(self.input, 1)
 
         # 待发附件条：粘了图就在这排小预览，发出去之前随时能删
         self._atts = []
@@ -356,14 +355,18 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         self._att_row.setSpacing(6)
         self.att_bar.hide()
 
-        # 发送和停止是同一个动作的两种状态：空闲写「发送」，跑起来变「停止」。
-        # 拆成两个常驻按钮，等于一半时间摆着个灰的，还白占输入框右边的地方。
-        self.run_btn = QPushButton("发送")
+        # 发送和停止是同一个动作的两种状态：空闲是「↑」，跑起来变「■」。
+        # 拆成两个常驻按钮，等于一半时间摆着个灰的，还白占输入框里那块地儿。
+        # 字面用符号不给文字：30px 的圆钮塞不下「发送」两个字，含义交给 tooltip。
+        self.run_btn = QPushButton("↑")
         self.run_btn.setObjectName("runBtn")
-        self.run_btn.setFixedHeight(76)
         self.run_btn.setCursor(Qt.PointingHandCursor)
+        self.run_btn.setToolTip("发送（Enter / Ctrl+Enter）")
+        self.run_btn.setAccessibleName("发送")
         self.run_btn.clicked.connect(self._on_run_btn)
-        row.addWidget(self.run_btn)
+
+        self._composer_box = _ComposerBox()
+        self._composer_box.attach(self.input, self.run_btn)
 
         # 输入框这一条必须和正文同宽、同位置。上面居中、下面拉满整屏，
         # 看着就是排版错版——"书页"得从顶到底都是同一条边。
@@ -377,7 +380,7 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         bc.setContentsMargins(20, 0, 20, 0)   # 和 ChatView 的列内边距对齐
         bc.setSpacing(8)
         bc.addWidget(self.att_bar)
-        bc.addLayout(row)
+        bc.addWidget(self._composer_box)
         bc.addWidget(self._build_bar())
         bh.addStretch(1)
         bh.addWidget(self._bcol)
@@ -418,7 +421,7 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         h.setSpacing(8)
 
         self.think_box = QComboBox()
-        self.think_box.setObjectName("modeBox")
+        self.think_box.setObjectName("thinkBox")
         for key, label in THINK_ITEMS:
             self.think_box.addItem(label, key)
         self.think_box.setToolTip(
@@ -429,7 +432,7 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         h.addWidget(self.think_box)
 
         self.access_box = QComboBox()
-        self.access_box.setObjectName("modeBox")
+        self.access_box.setObjectName("accessBox")
         for key, label in ACCESS_ITEMS:
             self.access_box.addItem(label, key)
         cur = self.cfg.get("access") or "standard"

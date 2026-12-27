@@ -31,7 +31,7 @@ _QUOTE = re.compile(r"^>\s?(.*)$")
 
 FONT = "'Microsoft YaHei UI','Microsoft YaHei',sans-serif"
 MONO = "Consolas,'Cascadia Mono',monospace"
-BODY_PX = 15
+BODY_PX = 16
 
 
 def _code_html(text: str, c: dict) -> str:

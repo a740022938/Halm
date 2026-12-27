@@ -198,12 +198,21 @@ def main() -> None:
                              Qt.LeftButton, Qt.NoModifier)
             (widget.mouseDoubleClickEvent if dbl else widget.mousePressEvent)(ev)
 
+        from PySide6.QtTest import QTest
+        # 单击要靠「等过一个双击间隔」来确认自己不是双击的第一击，测试里替它等
+        WAIT = QApplication.doubleClickInterval() + 60
+
         c.preview_requested.connect(lambda p, n, s, k: previews.append(p))
         click(c)
         ok(opened == [], "单击音频卡不弹窗（要挑，窗一弹就没法挑了）")
-        ok(previews == [c.path], "单击把这张送进右栏")
+        ok(previews == [], "按下先不送：双击的第一下也是单击")
+        QTest.qWait(WAIT)
+        ok(previews == [c.path], "过了间隔才把这张送进右栏")
+        previews.clear()
         click(c, dbl=True)
+        QTest.qWait(WAIT)
         ok(len(opened) == 1, "双击才开系统播放器")
+        ok(previews == [], "双击不闪预览（就是「点一下闪两次」那个 bug）")
 
         plain = ArtifactCard(str(Path(__file__)), "test_artmedia.py", 0)
         click(plain)

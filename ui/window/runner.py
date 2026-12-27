@@ -328,7 +328,9 @@ class RunnerMixin:
         """「在跑」这件事只在这一处改：按钮文字/颜色、顶栏的停止按钮。"""
         if not hasattr(self, "run_btn"):
             return
-        self.run_btn.setText("停止" if on else "发送")
+        self.run_btn.setText("■" if on else "↑")
+        self.run_btn.setToolTip("停止（正在跑）" if on else "发送（Enter / Ctrl+Enter）")
+        self.run_btn.setAccessibleName("停止" if on else "发送")
         self.run_btn.setProperty("mode", "stop" if on else "send")
         self.run_btn.style().unpolish(self.run_btn)
         self.run_btn.style().polish(self.run_btn)
@@ -413,12 +415,13 @@ class RunnerMixin:
         """输入框随内容长高，最多 200px 再出滚动条。
 
         注意 QPlainTextEdit 的 document().size() 给的是行数不是像素，
-        所以按 blockCount × 行距算。
+        所以按 blockCount × 行距算。下限 44：一行字 + 上下留白，
+        再矮的话光标就贴着描边了（外壳另有一圈 padding）。
         """
         fm = self.input.fontMetrics()
         rows = self.input.document().blockCount()
         h = rows * fm.lineSpacing() + 22
-        self.input.setFixedHeight(max(76, min(200, h)))
+        self.input.setFixedHeight(max(44, min(200, h)))
 
     # ---------- 停止 / 收尾 ----------
 

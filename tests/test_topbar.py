@@ -71,12 +71,16 @@ def main() -> int:
     ok(hasattr(w, "ctl") and w.ctl.agent is w.agent, "窗口经门面持 agent，ctl 已装配")
     ok(w.ctl.session is w.agent.session, "门面会话与内核会话同一对象")
     w._set_busy_ui(True)
-    ok(w.run_btn.text() == "停止", "跑起来：发送变停止")
+    ok(w.run_btn.text() == "■", "跑起来：箭头变方块（30px 圆钮塞不下「停止」两个字）")
+    ok(w.run_btn.accessibleName() == "停止" and "停止" in w.run_btn.toolTip(),
+       "字面是符号，含义写在 tooltip / 无障碍名里")
     ok(w.run_btn.property("mode") == "stop", "换个属性让 QSS 转红，不是换控件")
     ok(not w.topbar.stop.isHidden(), "顶栏也跟着露停止")
     w._set_busy_ui(False)
-    ok(w.run_btn.text() == "发送" and w.run_btn.property("mode") == "send",
-       "收工：变回发送")
+    ok(w.run_btn.text() == "↑" and w.run_btn.property("mode") == "send",
+       "收工：方块变回箭头")
+    ok(w.run_btn.accessibleName() == "发送" and "发送" in w.run_btn.toolTip(),
+       "收工的 tooltip 也换回来")
     ok(w.topbar.stop.isHidden(), "顶栏的停止一起收")
 
     print("— 提示位 —")
