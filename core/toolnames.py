@@ -46,6 +46,10 @@ ZH = {
     "package_exe": "编译 exe",
     "count_lines": "数行数",
     "translate_file": "译文档",
+    # ---- 邮件（core/tools/builtin/mail.py）----
+    "mail_draft": "写信",
+    "mail_send": "发邮件",
+    "mail_read": "读邮件",
     "web_search": "联网搜索",
     "fetch_page": "读网页",
     "http_request": "发请求",
@@ -173,6 +177,7 @@ GROUPS = {
     "plan": "计划",
     "shell": "命令",
     "text": "文本",
+    "mail": "邮件",
     "memory": "记忆",
     "meta": "元信息",
     "web": "联网",
