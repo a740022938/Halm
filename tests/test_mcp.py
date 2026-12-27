@@ -180,6 +180,26 @@ try:
 except mcp.MCPError as e:
     chk("找不到命令会抛", "找不到命令" in str(e), str(e))
 
+print("— 占位符在开进程前换真路径 —")
+# 配置里存 {py}/{shell}，Server 里必须是真路径；否则仓库一搬家全线起不来
+ROOT = Path(__file__).resolve().parent.parent
+ph = mcp.Server("ph", {"command": "{py}",
+                       "args": ["{shell}/mcp/demo_server.py"]}, TMP)
+chk("命令渲染成真解释器", ph.command == sys.executable, ph.command)
+chk("参数渲染成真脚本",
+    Path(ph.args[0]).resolve() == (ROOT / "mcp" / "demo_server.py").resolve(), ph.args)
+chk("拿占位配置也真能起来", len(ph.list_tools()) >= 1)
+ph.close()
+miss = mcp.Server("miss", {"command": "{py}", "args": ["{shell}/mcp/没有.py"]}, TMP)
+try:
+    miss.handshake()
+    chk("参数不对也会报错", False)
+except mcp.MCPError as e:
+    # 命令找得到、脚本找不到时进程会起来就死：真正的现场在 stderr 那句
+    # "can't open file '...没有.py'"，错误里必须带出来，否则只能说"进程已退出"
+    chk("报错里带出真原因（哪一段路径过期）",
+        "没有.py" in str(e) and ("进程已退出" in str(e) or "找不到命令" in str(e)), str(e))
+
 print("— 注册进工具表 —")
 tools.load_builtin()
 cfg = {"work_dir": ".", "access": "standard",

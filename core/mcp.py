@@ -14,6 +14,7 @@
 就够了，比拉进 pydantic / anyio / httpx 一堆依赖划算，也符合本项目「内核纯标准库」。
 """
 import base64
+import collections
 import json
 import os
 import queue
@@ -57,8 +58,11 @@ class Server:
     """一个 MCP server 进程。懒启动：第一次真要用了才拉。"""
 
     def __init__(self, name: str, spec: dict, log_dir: Path = None):
+        from . import mcpcfg
         self.name = name
-        self.spec = dict(spec or {})
+        # 占位符（{py}/{shell}/{data}）在这里换一次真路径：全仓只有 `Server` 会开进程，
+        # 收在这一处才不会出现「探测看到的是 A、真跑起来是 B」。配置里照旧存占位符。
+        self.spec = mcpcfg.render(spec or {})
         self.log_dir = Path(log_dir) if log_dir else None
         self.proc = None
         self.info = {}
@@ -67,6 +71,7 @@ class Server:
         self._id = 0
         self._pending = {}
         self._lock = threading.Lock()
+        self._errbuf = collections.deque(maxlen=20)   # stderr 末尾几句（死因取证用）
         self._reader = None
         self._dead = threading.Event()
         self._gen = 0                    # 第几代进程：旧进程的读线程不许碰新进程的请求
@@ -117,7 +122,11 @@ class Server:
         try:
             self.proc = subprocess.Popen([self.command, *self.args], **kwargs)
         except FileNotFoundError:
-            raise MCPError(f"找不到命令：{self.command}")
+            # 路径过期（仓库搬家、venv 重建）最常见的症状就是这一句：
+            # 只说「找不到命令」等于让人去猜哪一段不对，把参数首项也带出来。
+            first = (self.args or [""])[0]
+            raise MCPError(f"找不到命令：{self.command}"
+                           + (f"（参数首项 {first}）" if first else ""))
         except Exception as e:                            # noqa: BLE001
             raise MCPError(f"拉不起来：{type(e).__name__}: {e}")
 
@@ -157,8 +166,12 @@ class Server:
         if gen != self._gen:
             return                                        # 旧那一代退出了，别管现在的事
         self._dead.set()
+        # 起来就死的时候，stderr 里那句才是真原因（can't open file '...' / 缺模块），
+        # 只回「server 进程已退出」等于把现场扔了
+        tail = " / ".join(list(self._errbuf)[-3:]).strip()
+        why = "server 进程已退出" + (f"：{tail[-300:]}" if tail else "")
         for rid, q in list(self._pending.items()):
-            q.put({"id": rid, "error": {"message": "server 进程已退出"}})
+            q.put({"id": rid, "error": {"message": why}})
         self._pending.clear()
 
     def _err_loop(self, proc) -> None:
@@ -170,6 +183,14 @@ class Server:
                 for line in proc.stderr:
                     f.write(line)
                     f.flush()
+                    # 末尾几句留在内存里：进程一起来就死时（最常见的是脚本路径过期，
+                    # python 会往 stderr 打 can't open file '...'），错误里要能直接看见
+                    try:
+                        s = line.decode("utf-8", "replace").strip()
+                    except Exception:                     # noqa: BLE001
+                        s = ""
+                    if s:
+                        self._errbuf.append(s)
         except Exception:                                 # noqa: BLE001
             pass
 
