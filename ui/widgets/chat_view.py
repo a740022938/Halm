@@ -85,6 +85,18 @@ class _Thumb(QLabel):
             return
         super().mousePressEvent(event)
 
+    def mouseDoubleClickEvent(self, event) -> None:
+        """双击不要再开一次。
+
+        单击就是「开原图」，而 QWidget 默认的 mouseDoubleClickEvent 会把双击
+        再转成一次 mousePressEvent——照原样跑，双击会连开两个看图窗口
+        （`_BotThumb` 141 行、`ArtifactCard` 同一个坑）。这里吃掉、不转调。
+        """
+        if self.path and event.button() == Qt.LeftButton:
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
 
 class _BotThumb(QLabel):
     """回复流里的回传小图（出图 / 截图 / 抽帧）。
