@@ -241,8 +241,14 @@ def analyze(url, playlist=False, source=""):
         cmd += ["--proxy", px]
     if cfg.get("cookies_browser"):
         cmd += ["--cookies-from-browser", cfg["cookies_browser"]]
+    # 这里原先只认 cookies_browser，导出的 cookies.txt 一条都不生效——
+    # 解析阶段拿不到登录态，后面下载配得再对也没用。
+    if cfg.get("cookies_file"):
+        cmd += ["--cookies", cfg["cookies_file"]]
     if download.FFMPEG_DIR:
         cmd += ["--ffmpeg-location", download.FFMPEG_DIR]
+    # YouTube 解析也要这套（PO Token / Deno / 避开 SABR），否则前端只能看到缩略图
+    cmd += job.youtube_args(url)
     cmd.append(url)
     rc, out = 0, ""
     try:
@@ -438,6 +444,11 @@ class Handler(BaseHTTPRequestHandler):
         cfg["_version"] = job.local_version()
         cfg["_latest"] = job.latest_version()
         cfg["_has_update"] = job.has_update()
+        # YouTube 增强链路的现状：缺任何一项都能在界面上看出来，不用猜
+        cfg["_pot_ok"] = job.pot_alive()
+        cfg["_pot_version"] = job.pot_version()
+        cfg["_pot_installed"] = bool(job.pot_exe()) and bool(job.pot_plugin_dir())
+        cfg["_deno_version"] = job.deno_version()
         self._json(mask_cfg(cfg))
 
     def _handle_get_history(self):
@@ -584,6 +595,11 @@ class Handler(BaseHTTPRequestHandler):
                         j.stop_event.set()
         except Exception:
             pass
+        # 自己拉起的 POT 子进程要一起收，否则 4416 留孤儿
+        try:
+            job.stop_pot()
+        except Exception:
+            pass
         self._json({"ok": True})
         threading.Thread(target=_delayed_exit, daemon=True).start()
 
@@ -711,6 +727,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle_post_update(self, body):
         force = bool(body.get("force"))
+        target = str(body.get("target") or "ytdlp").lower()
+        # POT / Deno 没有「最新版本号」可比，点一次就直接下最新
+        if target in ("pot", "deno"):
+            self._json(job.do_update(target))
+            return
         cur = job.local_version()
         new = job.latest_version(force=True)
         kc, kn = job.version_key(cur), job.version_key(new)

@@ -108,14 +108,18 @@ def save_cfg(cfg):
 def find_ytdlp():
     """找一个能跑的 yt-dlp。返回拼好的命令行前缀（不含参数）。
 
-    顺序：PATH 里的 yt-dlp → 自带的 tools\\yt-dlp.exe → 打包版内嵌模块 → 便携 Python 的 -m
+    顺序：壳内自带 tools\\yt-dlp.exe → PATH 里的 yt-dlp → 打包版内嵌模块 → 便携 Python 的 -m
+
+    自带的必须排第一。系统里那个（常见是 Python Scripts 下装的）版本旧、也没装
+    PO Token 插件，YouTube 会直接给空格式，而界面上"yt-dlp 有版本号"看起来一切正常，
+    极难排查——真机上就踩过一次。
     """
-    exe = shutil.which("yt-dlp")
-    if exe:
-        return [exe]
     local = os.path.join(ROOT, "tools", "yt-dlp.exe")
     if os.path.isfile(local):
         return [local]
+    exe = shutil.which("yt-dlp")
+    if exe:
+        return [exe]
     try:
         import yt_dlp  # noqa: F401
     except Exception:
@@ -142,6 +146,126 @@ def find_ffmpeg_dir():
         if d and os.path.isfile(os.path.join(d, "ffmpeg.exe" if IS_WIN else "ffmpeg")):
             return d
     return ""
+
+
+# --------------------------------------------------------------------------- #
+# YouTube 增强链路：PO Token（bgutil）+ JS 运行时（Deno）+ 避开 SABR
+#
+# YouTube 现在对带登录态的请求强制要 PO Token，网页 client 又只给 SABR 流，
+# 单靠 yt-dlp 单文件会看到三种现象：
+#   PO Token Providers: none          → 被判机器人
+#   n challenge solving failed        → 签名解不了，格式全丢
+#   Some web client https formats ... → 只有 storyboard（SABR）
+# 三件套补齐后才有正常格式。缺任何一件都只是「看起来在跑」，下回来是空。
+# --------------------------------------------------------------------------- #
+
+POT_PORT = 4416
+POT_DIR_NAME = os.path.join("tools", "pot")
+GH_MIRROR = "https://gh-proxy.com/"
+POT_EXE_URL = ("https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs/releases/"
+               "latest/download/bgutil-pot-windows-x86_64.exe")
+POT_PLUGIN_URL = ("https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs/releases/"
+                  "latest/download/bgutil-ytdlp-pot-provider-rs.zip")
+DENO_URL = ("https://github.com/denoland/deno/releases/latest/download/"
+            "deno-x86_64-pc-windows-msvc.zip")
+
+POT_PROC = {"p": None}
+
+
+def pot_exe():
+    p = os.path.join(ROOT, POT_DIR_NAME, "bgutil-pot.exe" if IS_WIN else "bgutil-pot")
+    return p if os.path.isfile(p) else ""
+
+
+def pot_plugin_dir():
+    d = os.path.join(ROOT, POT_DIR_NAME, "plugins")
+    return d if os.path.isdir(os.path.join(d, "bgutil-ytdlp-pot-provider")) else ""
+
+
+def deno_exe():
+    p = os.path.join(ROOT, "tools", "deno", "deno.exe" if IS_WIN else "deno")
+    return p if os.path.isfile(p) else ""
+
+
+def is_youtube(url):
+    u = (url or "").lower()
+    return "youtube.com/" in u or "youtu.be/" in u or "youtube-nocookie.com/" in u
+
+
+def youtube_args(url):
+    """YouTube 专用增强参数。非 YouTube 链接返回 []（不影响其它站点）。"""
+    if not is_youtube(url):
+        return []
+    args = []
+    pd = pot_plugin_dir()
+    if pd and pot_exe():
+        args += ["--plugin-dirs", pd]
+        args += ["--extractor-args",
+                 "youtubepot-bgutilhttp:base_url=http://127.0.0.1:%d" % POT_PORT]
+        # web client 被强制 SABR（只吐 storyboard），排除它；fetch_pot=always
+        # 保证连 gvs 用的 token 也一并去取。
+        args += ["--extractor-args", "youtube:player_client=default,-web;fetch_pot=always"]
+    d = deno_exe()
+    if d:
+        args += ["--js-runtimes", "deno:" + d]
+    return args
+
+
+def pot_alive(timeout=1.5):
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/ping" % POT_PORT,
+                                    timeout=timeout) as r:
+            return getattr(r, "status", 200) == 200
+    except Exception:
+        return False
+
+
+def pot_version():
+    """POT 服务版本；服务没在跑返回空串。"""
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/ping" % POT_PORT,
+                                    timeout=2) as r:
+            return str((json.loads(r.read().decode("utf-8")) or {}).get("version") or "")
+    except Exception:
+        return ""
+
+
+def ensure_pot(wait=6.0):
+    """确保 POT 服务在跑，没跑就拉起。返回 (ok, 说明)。"""
+    exe = pot_exe()
+    if not exe:
+        return False, "缺少 tools/pot/bgutil-pot.exe"
+    if pot_alive():
+        return True, "已在运行 v" + pot_version()
+    try:
+        POT_PROC["p"] = subprocess.Popen(
+            [exe, "server", "--port", str(POT_PORT), "--host", "127.0.0.1"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL, cwd=os.path.dirname(exe),
+            creationflags=CREATE_NO_WINDOW)
+    except Exception as e:
+        return False, "启动失败: " + str(e)[:200]
+    t0 = time.time()
+    while time.time() - t0 < wait:
+        if pot_alive(0.5):
+            return True, "已启动 v" + pot_version()
+        time.sleep(0.3)
+    return False, "启动后 %d 秒内没响应" % int(wait)
+
+
+def stop_pot():
+    """收口 POT 子进程。FreeDL 退出时必须调，否则留孤儿占 4416。"""
+    p = POT_PROC.get("p")
+    if p is not None and p.poll() is None:
+        try:
+            p.terminate()
+            p.wait(timeout=5)
+        except Exception:
+            try:
+                p.kill()
+            except Exception:
+                pass
+    POT_PROC["p"] = None
 
 
 # --------------------------------------------------------------------------- #
@@ -265,10 +389,146 @@ def _download_ytdlp_exe(dest, timeout=180, url=YTDLP_EXE_URL, deadline=600):
         return False, "下载异常: " + str(e)[:300]
 
 
-def do_update():
+def deno_version():
+    d = deno_exe()
+    if not d:
+        return ""
+    try:
+        rc, out = run_capture([d, "--version"], timeout=15)
+        for line in (out or "").splitlines():
+            if line.strip().lower().startswith("deno"):
+                return line.strip()
+    except Exception:
+        pass
+    return ""
+
+
+def _download_raw(url, dest, min_size=1024 * 512, timeout=180, deadline=900):
+    """通用下载：临时名 + 体积校验 + 原子替换。返回 (ok, 说明)。"""
+    tmp = dest + ".part"
+    t0 = time.time()
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "FreeDL-Updater"})
+        with urllib.request.urlopen(req, timeout=timeout) as r, open(tmp, "wb") as f:
+            while True:
+                if time.time() - t0 > deadline:
+                    raise TimeoutError("超过总时限 %ds" % deadline)
+                chunk = r.read(1024 * 256)
+                if not chunk:
+                    break
+                f.write(chunk)
+        size = os.path.getsize(tmp)
+        if size < min_size:
+            os.remove(tmp)
+            return False, "下载体积异常(%d 字节)" % size
+        os.replace(tmp, dest)
+        return True, "已下载 %d 字节" % size
+    except Exception as e:
+        try:
+            os.remove(tmp)
+        except Exception:
+            pass
+        return False, "下载异常: " + str(e)[:300]
+
+
+def _install_pot_plugin(d):
+    """下载并铺开 yt-dlp 插件。目录结构必须是
+    plugins/bgutil-ytdlp-pot-provider/yt_dlp_plugins/extractor/*.py
+    —— 直接把 yt_dlp_plugins 放在 plugins 根下 yt-dlp 是不认的。"""
+    import zipfile
+    zpath = os.path.join(d, "plugin.zip")
+    ok, detail = _download_raw(GH_MIRROR + POT_PLUGIN_URL, zpath, 1024)
+    if not ok:
+        ok, detail = _download_raw(POT_PLUGIN_URL, zpath, 1024)
+    if not ok:
+        return False, detail
+    tmp = os.path.join(d, "_plugin_tmp")
+    try:
+        shutil.rmtree(tmp, ignore_errors=True)
+        os.makedirs(tmp, exist_ok=True)
+        with zipfile.ZipFile(zpath) as z:
+            z.extractall(tmp)
+        src = os.path.join(tmp, "yt_dlp_plugins")
+        if not os.path.isdir(src):
+            return False, "zip 里没有 yt_dlp_plugins"
+        dst = os.path.join(d, "plugins", "bgutil-ytdlp-pot-provider")
+        shutil.rmtree(dst, ignore_errors=True)
+        os.makedirs(dst, exist_ok=True)
+        shutil.move(src, os.path.join(dst, "yt_dlp_plugins"))
+        return True, "插件已更新"
+    except Exception as e:
+        return False, "插件解压失败: " + str(e)[:200]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        try:
+            os.remove(zpath)
+        except Exception:
+            pass
+
+
+def _update_pot():
+    d = os.path.join(ROOT, POT_DIR_NAME)
+    try:
+        os.makedirs(d, exist_ok=True)
+    except Exception as e:
+        return {"ok": False, "error": "建目录失败: " + str(e)[:200]}
+    exe = os.path.join(d, "bgutil-pot.exe" if IS_WIN else "bgutil-pot")
+    old = pot_version()
+    log = []
+    ok, detail = _download_raw(GH_MIRROR + POT_EXE_URL, exe, 5 * 1024 * 1024)
+    if not ok:
+        ok, detail = _download_raw(POT_EXE_URL, exe, 5 * 1024 * 1024)
+    log.append("内核: " + detail)
+    if not ok:
+        return {"ok": False, "old": old, "new": old, "changed": False,
+                "log": log, "error": detail}
+    okp, detailp = _install_pot_plugin(d)
+    log.append("插件: " + detailp)
+    stop_pot()
+    oks, details = ensure_pot()
+    log.append("服务: " + details)
+    new = pot_version()
+    return {"ok": bool(oks), "old": old, "new": new,
+            "changed": bool(new) and new != old,
+            "log": log, "error": "" if oks else details}
+
+
+def _update_deno():
+    import zipfile
+    d = os.path.join(ROOT, "tools", "deno")
+    try:
+        os.makedirs(d, exist_ok=True)
+    except Exception as e:
+        return {"ok": False, "error": "建目录失败: " + str(e)[:200]}
+    zpath = os.path.join(d, "deno.zip")
+    ok, detail = _download_raw(GH_MIRROR + DENO_URL, zpath, 5 * 1024 * 1024)
+    if not ok:
+        ok, detail = _download_raw(DENO_URL, zpath, 5 * 1024 * 1024)
+    if not ok:
+        return {"ok": False, "old": "", "new": "", "changed": False,
+                "log": [detail], "error": detail}
+    old = deno_version()
+    try:
+        with zipfile.ZipFile(zpath) as z:
+            z.extractall(d)
+        os.remove(zpath)
+    except Exception as e:
+        return {"ok": False, "old": old, "new": old, "changed": False,
+                "log": [detail], "error": "解压失败: " + str(e)[:200]}
+    new = deno_version()
+    return {"ok": bool(new), "old": old, "new": new, "changed": bool(new) and new != old,
+            "log": [detail], "error": "" if new else "解压后找不到 deno.exe"}
+
+
+def do_update(target="ytdlp"):
     if not UPDATE_LOCK.acquire(blocking=False):
         return {"ok": False, "error": "已经有一个更新在进行中"}
     try:
+        t = (target or "ytdlp").lower()
+        if t == "pot":
+            return _update_pot()
+        if t == "deno":
+            return _update_deno()
         old = local_version()
         # 判据只有一个：**现在跑的是谁，就升谁**。
         #
@@ -279,7 +539,8 @@ def do_update():
         # 装的是 site-packages，版本号一点不变，界面上就成了
         # 「升级成功、版本没变、按钮还能再点」，还白等两次 pip 的时间（实测 74 秒）。
         exe = os.path.join(ROOT, "tools", "yt-dlp.exe")
-        uses_own_exe = os.path.isfile(exe) and not shutil.which("yt-dlp")
+        # find_ytdlp() 现在自带优先，所以只要 tools\yt-dlp.exe 在，干活的就是它
+        uses_own_exe = os.path.isfile(exe)
         if getattr(sys, "frozen", False) or uses_own_exe:
             # 下载最新独立 exe 覆盖 tools\yt-dlp.exe。
             ok, detail = _download_ytdlp_exe(exe, url=YTDLP_EXE_MIRROR)
@@ -699,7 +960,12 @@ def build_args(job_obj):
         args += ["-f", sel, "--merge-output-format", "mp4"]
 
     # 并发分片 + 分块大小（直链的多连接由 dlfile 接管，这里只影响分片流）
-    n = max(1, int(getattr(job_obj, "threads", 0) or cfg.get("fragments") or 8))
+    # 顺序是「任务自己说的」>「配置里的」> 8；后两档可能是 "auto" 这种字面量，别让 int() 崩
+    raw_n = getattr(job_obj, "threads", 0) or cfg.get("fragments") or 8
+    try:
+        n = max(1, int(raw_n))
+    except (TypeError, ValueError):
+        n = 8
     args += ["-N", str(n), "--retries", "15", "--fragment-retries", "15"]
     chunk = str(cfg.get("chunk_size") or "").strip()
     if chunk:
@@ -730,6 +996,9 @@ def build_args(job_obj):
     ff = find_ffmpeg_dir()
     if ff:
         args += ["--ffmpeg-location", ff]
+
+    # YouTube 的三道坎（PO Token / n 签名 / SABR）靠这套参数补；其它站点返回空
+    args += youtube_args(job_obj.url)
 
     args.append(job_obj.url)
     return args

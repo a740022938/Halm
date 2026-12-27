@@ -79,6 +79,11 @@ def main():
     for _ in range(max(1, int(cfg.get("concurrency") or 2))):
         threading.Thread(target=download.worker_loop, daemon=True).start()
 
+    # 5.5 YouTube 增强：PO Token 服务。缺了它 YouTube 只剩缩略图可下，
+    # 但缺了也不该拦住其它站点，所以只打一行日志，不退出。
+    _ok_pot, _msg_pot = job.ensure_pot()
+    print("POT 服务: %s" % _msg_pot, flush=True)
+
     # 6. 确定端口
     port = int(os.environ.get(PORT_ENV) or cfg.get("port") or 8787)
     url = "http://127.0.0.1:%d/" % port
@@ -116,6 +121,8 @@ def main():
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        job.stop_pot()
 
 
 if __name__ == "__main__":

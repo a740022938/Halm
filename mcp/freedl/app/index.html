@@ -154,6 +154,9 @@
     <div class="spacer"></div>
     <span class="chip" id="chipYtdlp">yt-dlp …</span>
     <span class="chip" id="chipFfmpeg">ffmpeg …</span>
+    <span class="chip" id="chipPot">POT …</span>
+    <span class="chip" id="chipDeno">JS …</span>
+    <button class="ghost" id="btnYtComp" title="补齐 YouTube 下载需要的 PO Token 服务与 JS 运行时">🧩 YouTube 组件</button>
     <button class="ghost" id="btnUpdate" title="自动检查并升级 yt-dlp 内核">⬆ 升级内核</button>
     <button class="ghost" id="btnFolder">📂 下载文件夹</button>
     <button class="ghost" id="btnQuit" title="关闭 FreeDL 本地服务（不再占用后台）">⏻ 退出</button>
@@ -427,6 +430,17 @@ async function init() {
 }
 
 function paintVersion(c) {
+  // YouTube 三件套的现状先刷，后面 yt-dlp 缺失会提前 return，别让它把这两颗胶囊漏掉
+  const potOk = !!c._pot_ok;
+  const potVer = c._pot_version || "";
+  $("chipPot").innerHTML = potOk ? `POT <b>${potVer}</b>`
+    : (c._pot_installed ? "POT <b>未运行</b>" : "POT <b>缺失</b>");
+  $("chipPot").className = potOk ? "chip" : "chip bad";
+  const denoRaw = c._deno_version || "";
+  const denoVer = (denoRaw.match(/\d+(?:\.\d+)+/) || [""])[0];
+  $("chipDeno").innerHTML = denoRaw ? `JS <b>${denoVer || "ok"}</b>` : "JS <b>缺失</b>";
+  $("chipDeno").className = denoRaw ? "chip" : "chip bad";
+
   const local = c._version || "";
   const latest = c._latest || "";
   $("chipYtdlp").innerHTML = local ? `yt-dlp <b>${local}</b>` : '<b>缺失</b>';
@@ -483,6 +497,32 @@ $("btnUpdate").addEventListener("click", async () => {
     // 兜底：接口被吞成 {}、或 cfg 拿回来是空的（paintVersion 会在「缺失」那支
     // 提前 return），都会让按钮永远停在「升级中… 19s」——人以为卡死，其实早结束了。
     if (btn.textContent.indexOf("升级中") >= 0) btn.textContent = "⬆ 升级内核";
+  }
+});
+
+$("btnYtComp").addEventListener("click", async () => {
+  const btn = $("btnYtComp");
+  if (!confirm("补齐 YouTube 组件？（PO Token 服务 + JS 运行时）\n\n首次约下载 90MB，之后只更新有变化的。\n不补的话 YouTube 只能下到缩略图。")) return;
+  btn.disabled = true;
+  const t0 = Date.now();
+  const tick = setInterval(() => { btn.textContent = `补齐中… ${Math.round((Date.now() - t0) / 1000)}s`; }, 1000);
+  btn.textContent = "补齐中… 0s";
+  try {
+    const a = await api("/api/update", { target: "pot" });
+    const b = await api("/api/update", { target: "deno" });
+    const bad = [];
+    if (!a.ok) bad.push("POT：" + (a.error || "失败"));
+    if (!b.ok) bad.push("JS：" + (b.error || "失败"));
+    if (bad.length) toast(bad.join("；"), true);
+    else toast("YouTube 组件就绪");
+    cfg = await api("/api/config");
+    paintVersion(cfg);
+  } catch (e) {
+    toast("补齐失败：" + e.message, true);
+  } finally {
+    clearInterval(tick);
+    btn.disabled = false;
+    btn.textContent = "🧩 YouTube 组件";
   }
 });
 
