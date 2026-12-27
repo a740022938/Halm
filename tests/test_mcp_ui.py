@@ -44,10 +44,13 @@ cfg = {"mcp": {"servers": {
 
 print("— 载入 —")
 dlg = McpDialog(cfg)
-chk("列表列出两台", dlg.list.count() == 2, dlg.list.count())
-chk("按名字排序", dlg.list.item(0).data(0x0100) == "browser",
-    dlg.list.item(0).data(0x0100))
-dlg.list.setCurrentRow(0)                     # browser
+chk("清单里就这两台（分组标题不算台数）", sorted(dlg.names()) == ["browser", "demo"],
+    dlg.names())
+chk("按名字排序", dlg.names() == ["browser", "demo"], dlg.names())
+chk("分组标题也占一行", dlg.list.count() == len(dlg.names()) + 1, dlg.list.count())
+chk("第一行是组标题、点到它不算选台", not dlg.list.item(0).data(0x0100),
+    dlg.list.item(0).text())
+dlg.list.setCurrentRow(dlg._row_of("browser"))
 chk("选中后载入名字", dlg._cur == "browser", dlg._cur)
 chk("载入命令", dlg.cmd.text() == "python.exe", dlg.cmd.text())
 chk("载入参数（一行一个）", dlg.args.toPlainText() == "b.py\n--port\n9222",
@@ -83,31 +86,27 @@ chk("改回默认档就不单独记", spec2["tool_modes"] == {"js": "exec"}, spe
 
 print("— 切换保住改动 —")
 dlg._stash()
-demo_row = [r for r in range(dlg.list.count())
-            if dlg.list.item(r).data(0x0100) == "demo"][0]
-dlg.list.setCurrentRow(demo_row)
+dlg.list.setCurrentRow(dlg._row_of("demo"))
 chk("切到 demo", dlg._cur == "demo", dlg._cur)
 chk("demo 的说明没被 browser 的冲掉", dlg.desc.text() == "样例", dlg.desc.text())
 chk("离开前那台的改动已存进内存",
     dlg.servers["browser"]["timeout"] == 99, dlg.servers["browser"]["timeout"])
 
 print("— 添加 / 删除 —")
-n0 = dlg.list.count()
+n0 = len(dlg.names())
 dlg._add()
-chk("列表多一台", dlg.list.count() == n0 + 1, dlg.list.count())
+chk("清单多一台", len(dlg.names()) == n0 + 1, dlg.names())
 chk("新名字不撞车", dlg._cur not in ("demo", "browser"), dlg._cur)
 chk("新的一台是空命令", dlg.cmd.text() == "", dlg.cmd.text())
 chk("加了就标记改动过", dlg.mcp_changed is True)
 new_name = dlg._cur
-dlg.list.setCurrentRow([r for r in range(dlg.list.count())
-                        if dlg.list.item(r).data(0x0100) == "demo"][0])
+dlg.list.setCurrentRow(dlg._row_of("demo"))
 dlg._del()
 chk("删掉 demo", "demo" not in dlg.servers, list(dlg.servers))
-chk("删完列表也少一个", dlg.list.count() == n0, dlg.list.count())
+chk("删完清单也少一个", len(dlg.names()) == n0, dlg.names())
 
 print("— 保存校验 —")
-dlg.list.setCurrentRow([r for r in range(dlg.list.count())
-                        if dlg.list.item(r).data(0x0100) == new_name][0])
+dlg.list.setCurrentRow(dlg._row_of(new_name))
 dlg.cmd.setText("")                            # 命令空 → 不该保存成功
 _warned.clear()
 dlg._save()
@@ -143,7 +142,7 @@ cfg3 = {"mcp": {"servers": {"demo": {
     "args": [str(ROOT / "mcp" / "demo_server.py")],
     "mode": "read", "timeout": 30, "tool_modes": {}}}}}
 d3 = McpDialog(cfg3)
-d3.list.setCurrentRow(0)
+d3.list.setCurrentRow(d3._row_of("demo"))
 tools, err = mcpcfg.discover("demo", cfg3["mcp"]["servers"]["demo"], ROOT / "data" / "logs")
 chk("探测拿得到工具", not err and tools, (err, tools))
 d3._on_probe("demo", tools, err)
@@ -152,6 +151,98 @@ chk("探测后表里真有这些工具",
     (d3.table.rowCount(), len(tools)))
 d3._on_probe("demo", [], "连不上")
 chk("探测失败只提示不崩", "连不上" in d3.probe_hint.text(), d3.probe_hint.text())
+
+print("— 依赖灯 —")
+d3._set_deps([("工具箱Pro", True, ""), ("下载器", False, "没起")])
+chk("依赖灯一条条写出来",
+    "工具箱Pro 在线" in d3.deps_hint.text() and "下载器 没起" in d3.deps_hint.text(),
+    d3.deps_hint.text())
+chk("有依赖没起的时候是灭的", d3.deps_hint.objectName() == "healthOff",
+    d3.deps_hint.objectName())
+d3._set_deps([("工具箱Pro", True, "")])
+chk("全在线是亮的", d3.deps_hint.objectName() == "healthOn", d3.deps_hint.objectName())
+d3._set_deps([])
+chk("没配依赖就空着", d3.deps_hint.text() == "", d3.deps_hint.text())
+
+print("— 壳自带那台 —")
+cfg4 = {"mcp": {"servers": {
+    "browser": {"command": "{py}",
+                "args": ["{shell}/mcp/browser_server.py", "--port", "9222"],
+                "owner": "shell", "mode": "read", "timeout": 150,
+                "tool_modes": {"click": "write"}},
+    "media": {"command": r"E:\AI\工具箱Pro\venv\Scripts\python.exe",
+              "args": ["{shell}/mcp/media_server.py"], "owner": "user",
+              "mode": "write", "timeout": 3600},
+    "demo": {"command": "{py}", "args": ["{shell}/mcp/demo_server.py"],
+             "owner": "shell", "sample": True, "mode": "read", "timeout": 60},
+}}}
+d4 = McpDialog(cfg4)
+heads = [d4.list.item(r).text() for r in range(d4.list.count())
+         if not d4.list.item(r).data(0x0100)]
+chk("三堆分组齐了", heads == ["壳自带　1 台", "我装的　1 台", "示例　1 台"], heads)
+chk("示例排最后", d4.names()[-1] == "demo", d4.names())
+d4.list.setCurrentRow(d4._row_of("browser"))
+chk("壳自带的说明写着能停不能拔", "停用" in d4.owner_hint.text(), d4.owner_hint.text())
+chk("名字锁着", d4.name.isReadOnly())
+chk("命令/参数/工作目录都锁着",
+    d4.cmd.isReadOnly() and d4.args.isReadOnly() and d4.cwd.isReadOnly())
+chk("浏览按钮关着", not d4.cmd_btn.isEnabled() and not d4.cwd_btn.isEnabled())
+chk("有重置为出厂", d4.factory_btn.isVisibleTo(d4))
+chk("按钮是停用不是拔", d4.rm.text() == "停用这台", d4.rm.text())
+
+print("— 壳自带：写回不落真路径 —")
+spec4 = d4._edit_spec()
+chk("命令留占位符", spec4["command"] == "{py}", spec4["command"])
+chk("参数留占位符", spec4["args"] == ["{shell}/mcp/browser_server.py", "--port", "9222"],
+    spec4["args"])
+chk("权限照旧能改", spec4["tool_modes"] == {"click": "write"}, spec4.get("tool_modes"))
+
+print("— 壳自带：停用 / 启用 —")
+d4._del()
+chk("点了是停用、没删", "browser" in d4.servers and d4.servers["browser"]["enabled"] is False,
+    d4.servers["browser"].get("enabled"))
+chk("按钮文字换成启用", d4.rm.text() == "启用这台", d4.rm.text())
+d4._del()
+chk("再点一次又启用", d4.servers["browser"]["enabled"] is True,
+    d4.servers["browser"].get("enabled"))
+
+print("— 壳自带：重置为出厂 —")
+d4.servers["browser"]["args"] = ["{shell}/mcp/old.py"]
+d4._load("browser")
+chk("先真的改坏了", d4.servers["browser"]["args"] == ["{shell}/mcp/old.py"])
+d4._reset_factory()
+chk("重置回出厂参数", d4.servers["browser"]["args"] == ["{shell}/mcp/browser_server.py",
+                                                    "--port", "9222"],
+    d4.servers["browser"]["args"])
+chk("重置不动超时和权限",
+    d4.servers["browser"]["timeout"] == 150
+    and d4.servers["browser"]["tool_modes"] == {"click": "write"},
+    d4.servers["browser"])
+
+print("— 壳自带：改名不改键 —")
+d4.name.setText("hacked")
+d4.flush()
+chk("键还是 browser", "browser" in cfg4["mcp"]["servers"] and "hacked" not in cfg4["mcp"]["servers"],
+    list(cfg4["mcp"]["servers"]))
+
+print("— 我装的还是能拔 —")
+d4.list.setCurrentRow(d4._row_of("media"))
+chk("我装的能改名", not d4.name.isReadOnly())
+chk("我装的按钮是拔掉", d4.rm.text() == "－ 拔掉", d4.rm.text())
+d4._del()
+chk("拔掉后清单里没了", "media" not in d4.servers, list(d4.servers))
+
+print("— 常备插头的路径 —")
+from ui.dialogs.mcp_manage import PRESETS  # noqa: E402
+
+flat = " ".join(str(v["spec"]) for v in PRESETS.values()).replace("\\\\", "\\")
+chk("常备插头里没有写死的仓库路径",
+    "agent-shell\\mcp" not in flat and "agent-shell/mcp" not in flat, flat[:200])
+for k, pre in PRESETS.items():
+    spec = mcpcfg.render(pre["spec"])
+    chk(f"{k} 渲染出来的脚本真在", Path(spec["args"][0]).exists(), spec["args"][0])
+    chk(f"{k} 干净能过校验", not mcpcfg.validate(pre["name"], spec), 
+        mcpcfg.validate(pre["name"], spec))
 
 print()
 print(f"MCP 界面测试 {ok}/{ok + fail}" + ("" if not fail else f"，失败：{fails}"))

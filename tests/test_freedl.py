@@ -281,7 +281,10 @@ for n in ("add_download", "job_action", "open_folder"):
 for n in ("search_models", "list_model_files", "analyze_link"):
     ok(n not in pre["tool_modes"], f"{n} 保持只读")
 ok(pre["timeout"] >= 600, "超时够下完一个大文件")
-ok(pre.get("health", {}).get("url", "").endswith("/api/ping"), "预设自带探活")
+# 探活从 health 字段折进 deps 了（一条事实只存一处）：这里读的是折完的样子
+ok(any(str(d.get("url") or "").endswith("/api/ping")
+       for d in mcpcfg.deps_of(pre)), "预设自带探活")
+ok(any(d.get("kind") == "service" for d in mcpcfg.deps_of(pre)), "探活记成 service 依赖")
 
 print("— 样式 —")
 theme = (ROOT / "ui" / "theme.py").read_text(encoding="utf-8")

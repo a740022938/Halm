@@ -187,6 +187,30 @@ chk("迁移：health 不留着", "health" not in old["mcp"]["servers"]["freedl"]
 chk("迁移：demo 标成示例", old["mcp"]["servers"]["demo"].get("sample") is True)
 snap = repr(old)
 chk("迁移幂等（跑第二遍不再动）", mcpcfg.migrate(old) is False and repr(old) == snap)
+chk("迁移：写死的解释器折成 {py}",
+    old["mcp"]["servers"]["browser"]["command"] == "{py}",
+    old["mcp"]["servers"]["browser"].get("command"))
+chk("迁移：仓库里的脚本折成 {shell}/",
+    old["mcp"]["servers"]["browser"]["args"] == ["{shell}/mcp/browser_server.py"],
+    old["mcp"]["servers"]["browser"].get("args"))
+chk("迁移：外部 venv 的命令不折（那不是随仓库搬的东西）",
+    old["mcp"]["servers"]["media"]["command"] == r"E:\AI\工具箱Pro\venv\Scripts\python.exe",
+    old["mcp"]["servers"]["media"].get("command"))
+
+print("— 折占位符（只碰绝对路径）—")
+ph = {"command": sys.executable,
+      "args": [str(ROOT / "mcp" / "browser_server.py"), "--port", "9222"],
+      "cwd": str(ROOT)}
+chk("折过一遍", mcpcfg.placeholders(ph) is True)
+chk("参数里的开关原样留着（别把 --port 算成仓库子目录）",
+    ph["args"] == ["{shell}/mcp/browser_server.py", "--port", "9222"], ph["args"])
+chk("工作目录就是仓库根", ph["cwd"] == "{shell}", ph.get("cwd"))
+chk("第二遍一个字节都不动", mcpcfg.placeholders(ph) is False)
+chk("渲染回来还是原样",
+    Path(mcpcfg.render(ph)["args"][0]).resolve()
+    == (ROOT / "mcp" / "browser_server.py").resolve(), mcpcfg.render(ph)["args"])
+out = {"command": r"E:\AI\工具箱Pro\venv\Scripts\python.exe", "args": [r"D:\别的盘\x.py"]}
+chk("仓库外的一条都不碰", mcpcfg.placeholders(out) is False, out)
 
 cwdy = {"mcp": {"servers": {"toolbox": {"command": "x", "cwd": r"E:\AI\工具箱Pro"}}}}
 mcpcfg.migrate(cwdy)

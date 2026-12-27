@@ -537,8 +537,60 @@ def looks_builtin(name: str, spec: dict) -> bool:
     return first.parent == mdir or mdir in first.parents
 
 
+def placeholders(spec: dict) -> bool:
+    """把「写死的本机路径」折回占位符写法，就地改，返回动过没有。
+
+    只管仓库自己的两样：解释器正好是壳这只 python → `{py}`；命令/参数/工作目录
+    落在仓库目录里 → `{shell}/...`。别人的 venv（工具箱那种）**不动**——那不是
+    随仓库搬的东西，硬折成占位符反而会让一台本来能用的插头起不来。
+    """
+    base = os.path.abspath(str(roots()["{shell}"]))
+    root = os.path.normcase(base)
+    me = os.path.normcase(os.path.abspath(_py()))
+
+    def one(text) -> str:
+        raw = str(text or "").strip()
+        # 只碰绝对路径：`--port` / `9222` 这种参数相对 abspath 一算就成了
+        # 仓库里的一个子目录，折完直接变成 `{shell}/--port`（真踩过）
+        if not raw or "{" in raw or not os.path.isabs(raw):
+            return str(text or "")
+        full = os.path.abspath(raw)
+        key = os.path.normcase(full)
+        if key == me:
+            return "{py}"
+        if key == root:
+            return "{shell}"
+        if key.startswith(root + os.sep):
+            return "{shell}/" + full[len(base) + 1:].replace("\\", "/")
+        return str(text)
+
+    changed = False
+    for key in ("command",):
+        old = str(spec.get(key) or "")
+        new = one(old)
+        if new != old:
+            spec[key] = new
+            changed = True
+    for key in ("args",):
+        old = [str(a) for a in (spec.get(key) or [])]
+        new = [one(a) for a in old]
+        if new != old:
+            spec[key] = new
+            changed = True
+    for key in ("cwd",):
+        old = str(spec.get(key) or "")
+        new = one(old)
+        if new != old:
+            if new:
+                spec[key] = new
+            else:
+                spec.pop(key, None)
+            changed = True
+    return changed
+
+
 def migrate(cfg: dict) -> bool:
-    """老配置升级一次：补 `owner` / `sample`，把 `health` 折成 `deps`。
+    """老配置升级一次：补 `owner` / `sample`，`health` 折成 `deps`，写死的路径换占位符。
 
     就地改，返回「动过没有」。**幂等**——同样的配置跑第二遍一个字节都不动
     （回归里钉着这条，否则每次开机都重写一遍 config.json）。
@@ -566,5 +618,7 @@ def migrate(cfg: dict) -> bool:
             changed = True
         if name == "demo" and not spec.get("sample"):
             spec["sample"] = True
+            changed = True
+        if placeholders(spec):
             changed = True
     return changed

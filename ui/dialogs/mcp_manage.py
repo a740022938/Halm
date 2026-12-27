@@ -28,6 +28,9 @@ ROLE = Qt.UserRole
 
 # 「＋ 添加」里那几样常备插头。
 # 只填机器上真实存在的东西，填错的留给探测去报错——猜路径比留空更坑。
+# 路径一律写占位符：`{py}` 壳的解释器、`{shell}` 仓库根。写死 D:\agent-shell
+# 的话仓库一搬家、换台机器，这四台全废，而且界面上看不出是哪儿不对。
+# 工具箱那个解释器是它自己的 venv，本来就住在仓库外，照实写。
 PRESETS = {
     "media": {
         "label": "多媒体工具箱",
@@ -35,11 +38,15 @@ PRESETS = {
         "name": "media",
         "spec": {
             "command": r"E:\AI\工具箱Pro\venv\Scripts\python.exe",
-            "args": [r"D:\agent-shell\mcp\media_server.py"],
+            "args": ["{shell}/mcp/media_server.py"],
             "cwd": r"E:\AI\工具箱Pro",
+            "owner": "user",
             "enabled": True,
             "mode": "write",
             "timeout": 3600,
+            # 工具箱装在不在，界面那盏灯直接说，不用等探测失败才知道
+            "deps": [{"kind": "app", "label": "工具箱Pro",
+                      "path": r"E:\AI\工具箱Pro"}],
             "desc": "多媒体工具箱：配音、音乐、图片超清、视频超分压缩抠像、批量，共 10 个工具",
         },
     },
@@ -48,8 +55,9 @@ PRESETS = {
         "hint": "开网页 / 读正文 / 点按钮 / 填表单 / 截图 / 下载上传",
         "name": "browser",
         "spec": {
-            "command": r"D:\agent-shell\venv\Scripts\python.exe",
-            "args": [r"D:\agent-shell\mcp\browser_server.py", "--port", "9222"],
+            "command": "{py}",
+            "args": ["{shell}/mcp/browser_server.py", "--port", "9222"],
+            "owner": "shell",
             "enabled": True,
             "mode": "read",
             "timeout": 150,
@@ -66,10 +74,11 @@ PRESETS = {
         "hint": "搜模型 / 解析链接 / 下视频和模型 / 看进度 / 停续取消",
         "name": "freedl",
         # 它自己就是个本地 HTTP 服务，插头只是转发 —— 所以 FreeDL 不开也能接，
-        # 真要用的时候插头会把它拉起来。
+        # 真要用的时候插头会把它拉起来。插头是后装的（壳里不带 FreeDL），但它跑在壳的 venv 上。
         "spec": {
-            "command": r"D:\agent-shell\venv\Scripts\python.exe",
-            "args": [r"D:\agent-shell\mcp\freedl_server.py"],
+            "command": "{py}",
+            "args": ["{shell}/mcp/freedl_server.py"],
+            "owner": "user",
             "enabled": True,
             "mode": "read",                   # 默认只读：搜、解析、看队列随便看
             # 动手的三样单独提到标准；不抢显卡，但会改磁盘
@@ -78,9 +87,9 @@ PRESETS = {
             "timeout": 900,                   # add_download 带 wait 时会一直等到下完
             # 插头本身永远连得上（它只转发），真正要看的是下载器进程在不在。
             # 端口不写死：跟着 FreeDL 自己的 app/config.json 走，那边改端口这盏灯自己跟过去。
-            "health": {"url": "http://127.0.0.1:{port}/api/ping",
-                       "port_of": os.path.expanduser("~/FreeDL/app/config.json"),
-                       "label": "下载器"},
+            "deps": [{"kind": "service", "label": "下载器",
+                      "url": "http://127.0.0.1:{port}/api/ping",
+                      "port_of": os.path.expanduser("~/FreeDL/app/config.json")}],
             "desc": "FreeDL 下载器：搜模型、解析链接、下载、看进度、停续取消、查历史，共 8 个工具",
         },
     },
@@ -90,8 +99,9 @@ PRESETS = {
         "name": "disk",
         # 扫描只读不动写；clean 才动盘，而且只认上次扫出来的编号
         "spec": {
-            "command": r"D:\agent-shell\venv\Scripts\python.exe",
-            "args": [r"D:\agent-shell\mcp\disk_server.py"],
+            "command": "{py}",
+            "args": ["{shell}/mcp/disk_server.py"],
+            "owner": "shell",
             "enabled": True,
             "mode": "read",
             "tool_modes": {"clean": "write", "open_folder": "write"},
@@ -105,10 +115,11 @@ PRESETS = {
 class ProbeWorker(QThread):
     """连一次 server 问工具清单。连不上不算错，界面照用。
 
-    顺手探一下 health：有些插头只是转发层，插头进程永远连得上，
-    但背后真干活的服务可能没起——这一行小字就是给那种情况看的。
+    顺手看一眼依赖（`deps`）：有些插头只是转发层，插头进程永远连得上，
+    但背后真干活的服务、或者它的解释器那套工具箱，可能早就不在了——
+    这一行小字就是给那种情况看的。
     """
-    done = Signal(str, list, str, str)       # 名字、工具、错误、背后的服务
+    done = Signal(str, list, str, list)      # 名字、工具、错误、依赖灯
 
     def __init__(self, name: str, spec: dict, parent=None):
         super().__init__(parent)
@@ -117,8 +128,8 @@ class ProbeWorker(QThread):
 
     def run(self) -> None:
         tools, err = mcpcfg.discover(self.name, self.spec, config.DATA_DIR / "logs")
-        extra = mcpcfg.probe_health(self.spec)
-        self.done.emit(self.name, tools, err, extra)
+        deps = mcpcfg.probe_deps(self.spec)
+        self.done.emit(self.name, tools, err, deps)
 
 
 class McpDialog(QDialog):
@@ -185,6 +196,7 @@ class McpDialog(QDialog):
         rm.setObjectName("ghost")
         rm.setToolTip("拔掉后它的工具立刻从工具列表里消失")
         rm.clicked.connect(self._del)
+        self.rm = rm                             # 壳自带那台这按钮是「停用/启用」，文字跟着选中变
         brow.addWidget(add, 1)
         brow.addWidget(rm, 1)
         left.addLayout(brow)
@@ -196,10 +208,11 @@ class McpDialog(QDialog):
         self.name = QLineEdit()
         self.name.setPlaceholderText("如 media（它的工具会叫 mcp__media__*）")
         self.cmd = QLineEdit()
-        self.cmd.setPlaceholderText("启动 server 的程序，如 ...\\python.exe")
+        self.cmd.setPlaceholderText("启动 server 的程序，如 ...\\python.exe 或 {py}")
         cmd_btn = QPushButton("浏览")
         cmd_btn.setObjectName("tiny")
         cmd_btn.clicked.connect(lambda: self._pick_file(self.cmd))
+        self.cmd_btn = cmd_btn
         cmdrow = QHBoxLayout()
         cmdrow.setContentsMargins(0, 0, 0, 0)
         cmdrow.addWidget(self.cmd, 1)
@@ -208,7 +221,7 @@ class McpDialog(QDialog):
         cmdwrap.setLayout(cmdrow)
 
         self.args = QPlainTextEdit()
-        self.args.setPlaceholderText("一行一个参数，如\nmcp/browser_server.py\n--port\n9222")
+        self.args.setPlaceholderText("一行一个参数，如\n{shell}/mcp/browser_server.py\n--port\n9222")
         self.args.setFixedHeight(66)          # 一行脚本 + 两三个开关就够，再多是空着占地方
 
         self.cwd = QLineEdit()
@@ -216,6 +229,7 @@ class McpDialog(QDialog):
         cwd_btn = QPushButton("浏览")
         cwd_btn.setObjectName("tiny")
         cwd_btn.clicked.connect(lambda: self._pick_dir(self.cwd))
+        self.cwd_btn = cwd_btn
         cwdrow = QHBoxLayout()
         cwdrow.setContentsMargins(0, 0, 0, 0)
         cwdrow.addWidget(self.cwd, 1)
@@ -245,18 +259,32 @@ class McpDialog(QDialog):
         form.addRow("", self.enabled)
         right.addLayout(form)
 
+        # 谁提供的、能不能改：壳自带那台的命令/参数/工作目录是随壳发行的事实
+        # （跟着仓库走），不给改；真想改就是自己装一台。
+        orow = QHBoxLayout()
+        self.owner_hint = QLabel("")
+        self.owner_hint.setObjectName("muted")
+        self.owner_hint.setWordWrap(True)
+        self.factory_btn = QPushButton("重置为出厂")
+        self.factory_btn.setObjectName("tiny")
+        self.factory_btn.setToolTip("把命令/参数/工作目录恢复成随壳发行的样子（不动你的权限、超时、说明）")
+        self.factory_btn.clicked.connect(self._reset_factory)
+        orow.addWidget(self.factory_btn)
+        orow.addWidget(self.owner_hint, 1)
+        right.addLayout(orow)
+
         prow = QHBoxLayout()
         self.probe_btn = QPushButton("探测工具")
         self.probe_btn.setToolTip("真的启动一次，问它提供哪些工具——权限表按真实清单填")
         self.probe_btn.clicked.connect(self._start_probe)
         self.probe_hint = QLabel("")
         self.probe_hint.setObjectName("muted")
-        self.health_hint = QLabel("")
-        self.health_hint.setObjectName("muted")
-        self.health_hint.setToolTip("配了 health 的插头才有这一行：背后那个服务在不在")
+        self.deps_hint = QLabel("")
+        self.deps_hint.setObjectName("muted")
+        self.deps_hint.setToolTip("这台插头靠什么活着：装了哪个 app（看路径在不在）、背后哪个服务（看端口通不通）")
         prow.addWidget(self.probe_btn)
         prow.addWidget(self.probe_hint, 1)
-        prow.addWidget(self.health_hint)
+        prow.addWidget(self.deps_hint)
         right.addLayout(prow)
 
         self.table = QTableWidget(0, 3)
@@ -291,40 +319,113 @@ class McpDialog(QDialog):
 
     # ---------- 清单 ----------
 
+    def _owner(self, name: str) -> str:
+        """谁提供的。配置里没写的按形状现判一次（迁移会补上，这里兜底）。"""
+        spec = self.servers.get(name) or {}
+        o = str(spec.get("owner") or "").strip()
+        if o in mcpcfg.OWNERS:
+            return o
+        return "shell" if mcpcfg.looks_builtin(name, spec) else "user"
+
+    def _groups(self) -> list:
+        """分三堆：壳自带 / 我装的 / 示例。
+
+        分组不是装饰：壳自带那堆跟着仓库走、只能停用不能拔，跟「我装的」混在一起
+        看，用户会以为把 browser 删了世界就清净了——其实下次开机它还在（出厂表里写着）。
+        """
+        shell, user, sample = [], [], []
+        for name in sorted(self.servers):
+            spec = self.servers[name] or {}
+            if spec.get("sample"):
+                sample.append(name)
+            elif self._owner(name) == "shell":
+                shell.append(name)
+            else:
+                user.append(name)
+        out = []
+        for title, names in (("壳自带", shell), ("我装的", user), ("示例", sample)):
+            if names:
+                out.append((title, names))
+        return out
+
+    def names(self) -> list:
+        """清单里真有的插头名（分组标题不算）。外面要数台数走这条，别去数行。"""
+        out = []
+        for r in range(self.list.count()):
+            n = self.list.item(r).data(ROLE)
+            if n:
+                out.append(n)
+        return out
+
+    def _row_of(self, name: str) -> int:
+        for r in range(self.list.count()):
+            if self.list.item(r).data(ROLE) == name:
+                return r
+        return -1
+
+    def _item(self, name: str) -> QListWidgetItem:
+        return self.list.item(self._row_of(name))
+
     def _refresh_list(self, select: str = "") -> None:
         self.list.blockSignals(True)
         self.list.clear()
-        for name, spec in sorted(self.servers.items()):
-            # 开头那个点是「插着没插着」：实心 = 启用，空心 = 停用
-            dot = "○" if spec.get("enabled", True) is False else "●"
-            it = QListWidgetItem(f"{dot} {name}\n{mcpcfg.summary(spec)}")
-            it.setData(ROLE, name)
-            self.list.addItem(it)
+        for title, names in self._groups():
+            head = QListWidgetItem(f"{title}　{len(names)} 台")
+            head.setFlags(Qt.NoItemFlags)        # 选不中：它不是一台插头
+            head.setForeground(Qt.gray)
+            self.list.addItem(head)
+            for name in names:
+                spec = self.servers.get(name) or {}
+                self.list.addItem(self._row_item(name, spec))
         self.list.blockSignals(False)
         # 选中必须在信号恢复之后：setCurrentRow 要触发 _on_pick 才会载入右边详情。
         # 没指定就选第一台——打开页面右边空着，等于让人先自己点一下。
         if select:
-            for r in range(self.list.count()):
-                if self.list.item(r).data(ROLE) == select:
-                    self.list.setCurrentRow(r)
-                    break
+            r = self._row_of(select)
+            if r >= 0:
+                self.list.setCurrentRow(r)
         elif self.list.count() and self.list.currentRow() < 0:
-            self.list.setCurrentRow(0)
+            self._pick_first()
+
+    def _pick_first(self) -> None:
+        for r in range(self.list.count()):
+            if self.list.item(r).data(ROLE):
+                self.list.setCurrentRow(r)
+                return
+
+    def _row_item(self, name: str, spec: dict) -> QListWidgetItem:
+        # 开头那个点是「插着没插着」：实心 = 启用，空心 = 停用
+        dot = "○" if spec.get("enabled", True) is False else "●"
+        sub = mcpcfg.summary(spec)
+        if str(spec.get("command") or "").strip() == "{py}":
+            # 占位符本身对人没意义：{py} 就是「壳自带那个解释器」
+            sub = sub.replace("{py}", "壳自带 python", 1)
+        it = QListWidgetItem(f"{dot} {name}\n{sub}")
+        it.setData(ROLE, name)
+        # 悬停能看见它跑在哪儿：壳自带环境 / 某个 venv 的环境 / 外部解释器
+        it.setToolTip(f"{mcpcfg.OWNER_LABELS.get(self._owner(name), '')}"
+                      f" · 跑在 {mcpcfg.host_of(spec)}")
+        if spec.get("sample"):
+            it.setForeground(Qt.gray)            # 示例垫底淡着：能删，但不该抢眼
+        return it
 
     def _sync_item(self, name: str) -> None:
         """改完一台，左边那行的小字（命令 / 权限）跟着变。"""
-        for r in range(self.list.count()):
-            it = self.list.item(r)
-            if it.data(ROLE) == name:
-                spec = self.servers.get(name) or {}
-                dot = "○" if spec.get("enabled", True) is False else "●"
-                it.setText(f"{dot} {name}\n{mcpcfg.summary(spec)}")
-                return
+        r = self._row_of(name)
+        if r < 0:
+            return
+        # 只换文字、不换对象：换对象会把选中和滚动位置一起丢
+        fresh = self._row_item(name, self.servers.get(name) or {})
+        it = self.list.item(r)
+        it.setText(fresh.text())
+        it.setToolTip(fresh.toolTip())
 
     def _on_pick(self, cur, _prev) -> None:
         if cur is None:
             return
         name = cur.data(ROLE)
+        if not name:
+            return                                # 分组标题
         if name == self._cur:
             return
         self._stash()                          # 先把上一台的改动收进内存
@@ -334,6 +435,7 @@ class McpDialog(QDialog):
         spec = self.servers.get(name) or mcpcfg.default()
         self._cur = name
         self._dirty_guard = True
+        shell = self._owner(name) == "shell"
         self.name.setText(name)
         self.cmd.setText(str(spec.get("command") or ""))
         self.args.setPlainText("\n".join(str(a) for a in (spec.get("args") or [])))
@@ -342,6 +444,14 @@ class McpDialog(QDialog):
         for box in (self.name, self.cmd, self.cwd, self.desc):
             # 长文本 QLineEdit 会滚到末尾，一打开就只看见后半截，回行首
             box.setCursorPosition(0)
+        # 壳自带那台的路径类字段锁死：改了就成「这台机器»的配置，仓库换个位置就废。
+        # 名字也是——工具前缀 mcp__<name>__* 是外面的调用方认着的，改名等于换一套工具。
+        for w in (self.name, self.cmd, self.args, self.cwd):
+            w.setReadOnly(shell)
+        self.cmd_btn.setEnabled(not shell)
+        self.cwd_btn.setEnabled(not shell)
+        self.factory_btn.setVisible(shell)
+        self.owner_hint.setText(self._owner_text(name, shell))
         self.enabled.setChecked(spec.get("enabled", True) is not False)
         i = self.mode.findData(spec.get("mode") or "read")
         self.mode.setCurrentIndex(max(0, i))
@@ -351,16 +461,40 @@ class McpDialog(QDialog):
             self.timeout.setValue(120)
         self._fill_table(mcpcfg.tool_modes_table(spec, None))
         self.probe_hint.setText("（还没探测；探测一次才知道它有哪些工具）")
-        self._set_health("")                   # 上一台的灯别留在这一台上
+        self._set_deps([])                     # 上一台的灯别留在这一台上：探活要等探测
+        self._label_rm()
         self._dirty_guard = False
+
+    def _owner_text(self, name: str, shell: bool) -> str:
+        if not shell:
+            return "我装的：命令、参数随你改；不要了就拔掉"
+        return ("壳自带：跟着仓库走，命令/参数/名字都锁着（重置为出厂可恢复）；"
+                "不想要就停用，别拔——它在你机器上重新开机也还在")
+
+    def _label_rm(self) -> None:
+        """右下那个按钮对壳自带是开关，对我装的是拔掉。"""
+        name = self._cur
+        if name and self._owner(name) == "shell":
+            on = (self.servers.get(name) or {}).get("enabled", True) is not False
+            self.rm.setText("停用这台" if on else "启用这台")
+            self.rm.setToolTip("停用后它的工具立刻从工具列表里消失；配置留着，随时点回来")
+        else:
+            self.rm.setText("－ 拔掉")
+            self.rm.setToolTip("拔掉后它的工具立刻从工具列表里消失")
 
     def _edit_spec(self) -> dict:
         """按界面当前内容拼出 spec（不写盘、不改 servers）。"""
         spec = dict(self.servers.get(self._cur) or {})
-        spec["command"] = self.cmd.text().strip()
-        spec["args"] = [ln.strip() for ln in self.args.toPlainText().splitlines()
-                        if ln.strip()]
-        spec["cwd"] = self.cwd.text().strip()
+        if self._owner(self._cur) == "shell":
+            # 壳自带的命令/参数/工作目录是随壳发行的事实：界面上是只读的，
+            # 但真正保命的是这一句——写回时原样留着占位符，绝不把 {shell} 落成 D:\agent-shell
+            spec["command"] = str(spec.get("command") or "")
+            spec["args"] = list(spec.get("args") or [])
+        else:
+            spec["command"] = self.cmd.text().strip()
+            spec["args"] = [ln.strip() for ln in self.args.toPlainText().splitlines()
+                            if ln.strip()]
+            spec["cwd"] = self.cwd.text().strip()
         spec["desc"] = self.desc.text().strip()
         spec["enabled"] = self.enabled.isChecked()
         spec["mode"] = self.mode.currentData()
@@ -441,14 +575,14 @@ class McpDialog(QDialog):
         self._probe.done.connect(self._on_probe)
         self._probe.start()
 
-    def _on_probe(self, name: str, tools: list, err: str, health: str = "") -> None:
+    def _on_probe(self, name: str, tools: list, err: str, deps=()) -> None:
         # 探测是后台线程，回来时用户可能已经切到别的插头了——别把别人的表冲了。
         # 判据不能只看 _cur：改完名字还没保存时，界面上的名字和 _cur 本来就不一样，
         # 那台正是用户在看的那台，结果得填进去。
         if name not in (self._cur, self.name.text().strip()):
             return
         self.probe_btn.setEnabled(True)
-        self._set_health(health)
+        self._set_deps(deps)
         if err:
             self.probe_hint.setText(f"连不上：{err[:120]}")
             return
@@ -460,15 +594,51 @@ class McpDialog(QDialog):
         rows = [(n, keep.get(n, m), note) for n, m, note in rows]
         self._fill_table(rows)
 
-    def _set_health(self, text: str) -> None:
-        """背后那个服务在不在。没配 health 的插头这里一直是空的。"""
-        self.health_hint.setText(("● " + text) if text else "")
-        self.health_hint.setObjectName(
-            "healthOn" if text.endswith("在线") or "在线（" in text else "healthOff")
-        self.health_hint.style().unpolish(self.health_hint)
-        self.health_hint.style().polish(self.health_hint)
+    def _set_deps(self, rows) -> None:
+        """一台插头靠什么活着：`[(label, ok, 说明)]`。没配依赖的这台一直是空的。
+
+        路径类的缺了、服务没起，都只在这里说清，不拦挂载：工具照旧进表，
+        等真调用再报错，比让人对着一个「探测失败」猜原因强。
+        """
+        rows = list(rows or [])
+        self.deps_hint.setText("")
+        if not rows:
+            self.deps_hint.setObjectName("muted")
+            self._polish(self.deps_hint)
+            return
+        bits, allok = [], True
+        for label, ok, text in rows:
+            allok = allok and bool(ok)
+            bits.append(f"{label} {'在线' if ok else (text or '不在')}")
+        self.deps_hint.setText("● " + " · ".join(bits))
+        self.deps_hint.setObjectName("healthOn" if allok else "healthOff")
+        self._polish(self.deps_hint)
+
+    @staticmethod
+    def _polish(w) -> None:
+        w.style().unpolish(w)                 # 按 objectName 写的样式要重新算一遍
+        w.style().polish(w)
 
     # ---------- 增删保存 ----------
+
+    def _reset_factory(self) -> None:
+        """壳自带那台：把命令/参数恢复成随壳发行的样子（占位符写法）。
+
+        只动出厂表里那几样（命令、参数、owner、sample），权限/超时/说明是用户的选择，不碰。
+        """
+        name = self._cur
+        fac = mcpcfg.factory(name)
+        if not name or not fac:
+            return
+        spec = dict(self.servers.get(name) or {})
+        spec.update(fac)
+        if "cwd" not in fac:
+            spec.pop("cwd", None)             # 出厂没有工作目录：别留一条过期路径
+        self.servers[name] = spec
+        self.mcp_changed = True
+        self._load(name)
+        self._sync_item(name)
+        self.probe_hint.setText("（已恢复出厂路径，探测一次确认能起来）")
 
     def _add(self) -> None:
         self._stash()
@@ -508,6 +678,23 @@ class McpDialog(QDialog):
         if it is None:
             return
         name = it.data(ROLE)
+        if not name:
+            return                                # 分组标题
+        if self._owner(name) == "shell":
+            # 壳自带只能停用：出厂表里写着它，删掉下次开机自己回来，
+            # 那种「删了又回来」比不给删更让人困惑。
+            self._stash()
+            spec = dict(self.servers.get(name) or {})
+            spec["enabled"] = spec.get("enabled", True) is False
+            self.servers[name] = spec
+            self.mcp_changed = True
+            if self._cur == name:
+                self._load(name)
+            self._sync_item(name)
+            self._label_rm()
+            self.probe_hint.setText("（停用了：工具已经不在列表里，重新点「启用这台」就回来）"
+                                    if spec["enabled"] is False else "（又启用了）")
+            return
         ok = QMessageBox.question(self, "删掉这台？",
                                   f"「{name}」会从配置里移除，它的工具也不再出现。")
         if ok != QMessageBox.Yes:
@@ -516,8 +703,8 @@ class McpDialog(QDialog):
         self._cur = ""
         self.mcp_changed = True
         self._refresh_list()
-        if self.list.count():
-            self.list.setCurrentRow(0)        # 触发 _on_pick，顺手载入下一台
+        if self.names():
+            self._pick_first()                # 触发 _on_pick，顺手载入下一台
         else:
             self.table.setRowCount(0)
             self.name.clear()
@@ -537,6 +724,8 @@ class McpDialog(QDialog):
         self.launch.shutdown()
         # 改名要单独处理：键变了，还得防重名
         new = self.name.text().strip()
+        if self._cur and self._owner(self._cur) == "shell":
+            new = self._cur                    # 壳自带的名字锁着：工具前缀 mcp__<name>__* 是外面认着的
         if self._cur and new and new != self._cur:
             if new in self.servers:
                 self.name.setFocus()
