@@ -39,7 +39,7 @@ def main():
 
     print("— 手机端：PAGE 朗读接线 —")
     for anchor in ("speechSynthesis", "selSpeak", "selVoice", "selRate", "Speaker",
-                   "attachSpeak", "mdToPlain", "autoRead", "自动朗读新回复", "voiceName",
+                   "attachOps", "mdToPlain", "autoRead", "自动朗读新回复", "voiceName",
                    "voiceRate", "fillVoiceOptions", "_cantonese", "普通话优先"):
         ok(anchor in PAGE, f"PAGE 含 {anchor}")
     ok('localStorage.getItem("autoRead")' in PAGE, "自动朗读偏好存 localStorage")
@@ -57,9 +57,13 @@ def main():
     ok("appendChild" in PAGE, "音频节点插入文档避免游离元素限制")
     ok("vs[0] || null" in PAGE, "无普通话时兜底任意语音，先保证出声")
     ok('"busy"' in PAGE or "busy" in PAGE, "后端合成期按钮置忙碌态")
-    ok("离线合成中" in PAGE, "等待期提示离线合成中")
-    ok("attachSpeak(msgEl, currentBubble)" in PAGE, "done 后给实时气泡挂喇叭")
-    ok("attachSpeak(b, bub)" in PAGE, "历史助手气泡也挂喇叭")
+    # 合成等待期的文案：早期是「离线合成中」，手机端体验版把复制和朗读合成一排操作后
+    # 改成了按钮上的「⏳ 合成中」。这里钉的是"等待期有明说"，不是那句具体措辞。
+    ok("⏳ 合成中" in PAGE, "等待期提示按钮变成合成中")
+    # 喇叭的挂载点：早期是单独的 attachSpeak(msgEl, bubble)，现在合并进 attachOps——
+    # 一条消息一排操作（复制 + 朗读），live 消息与历史消息都从那一个函数进。
+    ok("attachOps(curMsg, curRaw" in PAGE, "done 后给实时气泡挂朗读")
+    ok("attachOps(wrap, m.content" in PAGE, "历史助手气泡也挂朗读")
     ok("Speaker.stop()" in PAGE, "发送/新会话/切会话时打断朗读")
     ok('id="selSpeak"' in PAGE, "抽屉里有朗读下拉")
 
