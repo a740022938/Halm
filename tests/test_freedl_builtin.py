@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 import sys
+import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -72,6 +73,18 @@ ok(mcpcfg.looks_builtin("freedl", spec), "形状上也认成壳自带")
 ok("mcp/freedl_server.py" in " ".join(spec.get("args") or []), "命令跑的是仓库里的转接层")
 ok(spec.get("args", [""])[0] == "{shell}/mcp/freedl_server.py", "路径用 {shell} 占位，换盘不废")
 ok(not spec.get("deps"), "不再挂「外部服务」那条依赖（服务由壳自己拉）")
+
+print("— 拉起锁（别重复起服务）—")
+lock_dir = tempfile.mkdtemp(prefix="freedl-lock-")
+fd.data_dir = lambda: lock_dir
+eq(fd._claim_start(), True, "第一下抢到锁")
+eq(fd._claim_start(), False, "同秒第二下抢不到（不重复拉进程）")
+fd._release_start()
+eq(fd._claim_start(), True, "释放后又能抢")
+old = time.time() - 600
+os.utime(fd._start_mark(), (old, old))
+eq(fd._claim_start(), True, "十分钟前的标记当过期，可以重抢")
+fd._release_start()
 
 print("— 已在跑就不重复拉 —")
 if fd.ping():

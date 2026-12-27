@@ -138,6 +138,41 @@ def ping(timeout=1.5):
         return None
 
 
+def _start_mark() -> str:
+    return os.path.join(data_dir(), ".starting")
+
+
+def _claim_start(fresh: float = 60.0) -> bool:
+    """抢「我正在拉起服务」的锁。抢不到说明别人刚起过，别重复拉。
+
+    为什么要有：壳重连插头时几个进程可能同时被唤醒，都探不到就都 Popen，
+    第二个抢不到端口还赖着不走（2026-12-28 真见过同秒起两个）。
+    锁就是一个 `O_EXCL` 建出来的文件，跨进程有效；超过 `fresh` 秒的标记当过期
+    （上次拉到一半崩了，不能永远挡住后面的）。
+    """
+    path = _start_mark()
+    try:
+        if time.time() - os.path.getmtime(path) < fresh:
+            return False
+        os.remove(path)          # 过期的锁：清掉重抢（上次拉到一半崩了，不能永远挡住后面）
+    except OSError:  # silent-ok: 没有标记文件正是常态，直接往下抢
+        pass
+    try:
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        return True
+    except FileExistsError:  # silent-ok: 抢不到锁不是失败，是给正在起的那个进程让路；ensure 会在这里等它，等不到会说明
+        return False
+    except OSError:  # silent-ok: 数据目录不可写就别设锁了，宁可多起一次也别起不来
+        return True
+
+
+def _release_start() -> None:
+    try:
+        os.remove(_start_mark())
+    except OSError:  # silent-ok: 标记删不掉只让下次多等一会儿，不影响服务本身
+        pass
+
+
 def ensure(timeout=40.0):
     """探活；没起就拉起来。返回 (ok, 一句说明)。
 
@@ -150,6 +185,15 @@ def ensure(timeout=40.0):
     """
     if ping():
         return True, ""
+    if not _claim_start():
+        # 别的进程正在起：等它，别重复拉（重复拉会多一个抢不到端口的僵尸进程）
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            time.sleep(0.35)
+            if ping():
+                return True, "有另一个进程正在起它，等到了"
+        return False, (f"有别的进程正在拉起服务，等了 {timeout:.0f} 秒没通。"
+                       f"端口 {PORT} 可能被占，看日志：{LOG}")
     if FREEDL:
         exe = os.path.join(FREEDL, "tools", "python", "python.exe")
         app_dir = os.path.join(FREEDL, "app")
@@ -165,6 +209,7 @@ def ensure(timeout=40.0):
         return False, (f"找不到解释器：{exe}\n"
                        f"如果 FreeDL 装在别处，设环境变量 FREEDL_HOME 指过去")
     if not os.path.isfile(os.path.join(app_dir, "server.py")):
+        _release_start()
         return False, f"找不到 {app_dir}\\server.py"
     kw = {}
     if os.name == "nt":
@@ -174,13 +219,16 @@ def ensure(timeout=40.0):
         subprocess.Popen([exe, "server.py", "--no-browser"], cwd=app_dir, env=env,
                          stdout=fh, stderr=fh, stdin=subprocess.DEVNULL, **kw)
     except Exception as e:                   # noqa: BLE001
+        _release_start()
         return False, f"拉不起来：{type(e).__name__}: {e}"
     t0 = time.time()
     while time.time() - t0 < timeout:
         time.sleep(0.35)
         if ping():
+            _release_start()
             log(f"FreeDL 已拉起（{time.time() - t0:.1f}s）")
             return True, f"服务本来是停的，已顺手拉起（{time.time() - t0:.1f} 秒）"
+    _release_start()
     return False, (f"拉起后 {timeout:.0f} 秒没探通。端口 {PORT} 可能被别的程序占了，"
                    f"或者它自己报错——看日志：{LOG}")
 
