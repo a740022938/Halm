@@ -1,7 +1,28 @@
 """Agent 循环：模型决策 → 调工具 → 回灌结果 → 继续。
 
-这里是整个程序唯一的控制流中枢。想改“怎么做任务”（并行工具、失败熔断、
-人工审批、子 Agent 分派），改这一个文件，界面不用动。
+这里是整个程序唯一的控制流中枢，但只剩骨架：`Agent` 自己只有 `__init__` /
+`stop` / `run` 三个方法，其余按职责拆在同一目录下的六件里，成员名一个没改，
+UI / 测试 / 脚本照旧 `agent._ask(...)`、`from core.agent import wire_message`：
+
+    core/agent_prompt.py   三套提示词模板、消息拼装、记忆与会话摘要（纯函数，无 self）
+    core/turn_prompt.py    TurnScaffold：一轮的 system / schemas / 历史预算装配
+    core/agent_tools.py    LoopToolsMixin   工具分批、单次执行、并发锁、密钥遮蔽
+    core/agent_state.py    StateMixin       会话落盘、断点续跑、影像口径、记忆候选
+    core/agent_dialog.py   DialogsMixin     人工审批 / 模型提问 / 目录授权三处挂起
+    core/agent_emit.py     EmitMixin        事件出口：产物卡、计划、进度、用量、回传图
+    core/agent_finish.py   FinishMixin      收尾交代、中止解锁、跑满兜底
+
+`run()` 按六段读，每段开头都有注释标着它管什么：
+
+    ①  起手清账    一轮的账本、能力档、界面底账归零
+    ②  定预算与分路 步数上限、寒暄闸、档位建议
+    ③  挂工具与提示词台 工具懒加载、记忆摘要、TurnScaffold 就位
+    ④  取历史与断点  历史裁 note、`_pickup()` 接上一轮、`can_see` 定稿
+    ⑤  主循环      compose → stream → 空回补 → 收尾自检 / 跑工具批 → 撞墙停 → 记账顺延
+    ⑥  跑满收尾与收口 补一句交代、`finally` 清回调与厂房锁
+
+要改「怎么做任务」先看它落在上面哪一件里，别往这个文件里加新东西——
+这里再长回去，这次拆分就白做了。拆分方案与验收口径见 `docs/施工方案-agent拆分.md`。
 """
 import threading
 import time
@@ -34,6 +55,13 @@ from .turn_prompt import TurnScaffold
 
 class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
             LoopToolsMixin):
+    """一轮任务的执行者：拿着配置与会话跑 `run()`，事件全从 `emit` 出去。
+
+    自身只留三件：`__init__`（装客户端 / 会话 / 几对挂起事件）、`stop()`
+    （外部叫停并叫醒所有等待流）、`run()`（主循环）。其余能力都来自下面
+    五个 mixin，分工见模块头部那张表。
+    """
+
     def __init__(self, cfg: dict, emit, session: Session = None):
         self.cfg = cfg
         self.emit = emit
