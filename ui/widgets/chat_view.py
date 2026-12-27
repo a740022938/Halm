@@ -262,11 +262,24 @@ class ReasoningBox(QWidget):
     思考内容不混进正文——它是给用户验收推理用的旁证，不是答案。
     """
 
+    _MAX_CHARS = 8000            # 体里最多留这么多字，超了掐头留尾
+    _FLUSH_MS = 60               # 流式片段合并成一批刷新的间隔
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._text = ""
+        self._total = 0              # 真收到多少字（标题按这个算，截断的不算丢）
+        self._dirty = False
         self._open = True
         self._used = False           # 有没有真收到内容（窗口没 show 时 isVisible 不可靠）
+
+        # 片流不能一片一次整段重排：setPlainText + 量高度都是按全文算的，
+        # 每片都做一遍是 O(n²)。思考一长（真机吐过几万字 JSON）就把 UI 线程
+        # 顶到 100%，窗口三分钟不响应。合并成 60ms 一批。
+        self._flush = QTimer(self)
+        self._flush.setSingleShot(True)
+        self._flush.setInterval(self._FLUSH_MS)
+        self._flush.timeout.connect(self._sync_body)
 
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 2)
@@ -291,9 +304,22 @@ class ReasoningBox(QWidget):
 
     def append(self, piece: str) -> None:
         self._text += piece
+        self._total += len(piece)
         self._used = True
+        if len(self._text) > self._MAX_CHARS:
+            # 思考是旁证不是正文：超长的只留尾部，免得越滚越慢
+            self._text = "…（前面省略若干字）\n" + self._text[-self._MAX_CHARS:]
         if not self.isVisible():
             self.show()
+        self._dirty = True
+        if not self._flush.isActive():
+            self._flush.start()
+
+    def _sync_body(self) -> None:
+        """把攒下的文字一次刷进浏览器（流式合并点，也是收笔时的落地点）。"""
+        if not self._dirty:
+            return
+        self._dirty = False
         self.body.setPlainText(self._text)
         self._fit()
         sb = self.body.verticalScrollBar()
@@ -309,21 +335,26 @@ class ReasoningBox(QWidget):
 
     def finish(self) -> None:
         """写完：字数不多就留着，长了自动收起，标题带上字数。"""
+        # 收笔先把攒着的最后一批文字落下去，不然尾巴会丢
+        self._flush.stop()
+        self._sync_body()
         # 黄点转灰：还在想的时候是「进行中」，想完了就是个折叠标题，
         # 没必要继续占着「黄=还在准备」这个意思。
         self.head.setProperty("state", "done")
         self.head.style().unpolish(self.head)
         self.head.style().polish(self.head)
-        self.set_open(len(self._text) < 220)
+        self.set_open(self._total < 220)
 
     def toggle(self) -> None:
         self.set_open(not self._open)
 
     def set_open(self, on: bool) -> None:
         self._open = bool(on)
+        self._flush.stop()
+        self._sync_body()
         self.body.setVisible(self._open)
         self.head.setText(
-            f"● 思考过程（{len(self._text)} 字）{'▾' if self._open else '▸'}")
+            f"● 思考过程（{self._total} 字）{'▾' if self._open else '▸'}")
 
 
 class QuestionCard(QWidget):
