@@ -66,10 +66,21 @@ _ERR_HINTS = (
     # 顺序有讲究：bilibili 那类"已删除或有地区限制"两个词会同时出现，
     # 这条要排在单独的 geo-restricted / may be deleted 前面，否则会被拆成半句
     ("deleted or geo-restricted", "视频可能已被删除，或有地区限制（需要挂代理）"),
+    # YouTube 的原话是「This video is unavailable」，比下面那条多一个 is。
+    # 2026-12-28 发现漏匹配：原文一路透到模型，模型把 unavailable 脑补成
+    # 「要求登录验证、去配 Cookie」，让用户白折腾。中文结论要先说清楚。
+    ("video is unavailable", "视频不可用：可能已删除、设为私享，或对本地区不可见"),
     ("video unavailable", "视频不可用：可能已删除、设为私享，或对本地区不可见"),
+    # 原话是「The uploader has not made this video available in your country」，
+    # 中间隔了别的词，所以只认后半截
+    ("available in your country", "该视频在你的地区不可用，需要挂对应地区的代理"),
+    ("has been removed", "视频已被删除"),
     ("geo-restricted", "该视频有地区限制，需要挂代理才能解析"),
     ("may be deleted", "视频可能已被删除，或设为私享"),
     ("private video", "这是私享视频，无法解析"),
+    # 年龄限制的原话是「Sign in to confirm your age」，同时含 sign in to confirm，
+    # 所以这条必须排在它前面，否则会被翻成泛泛的「要配 Cookie」。
+    ("confirm your age", "这是年龄限制视频，需要登录后才能解析（配 Cookie 来源即可）"),
     ("sign in to confirm", "该站点要求登录验证，请在设置里配置 Cookie 来源"),
     ("confirm you're not a bot", "站点判定为机器人，请在设置里配置 Cookie 来源"),
     ("members-only", "这是会员专享内容，需要配置 Cookie"),

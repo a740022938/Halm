@@ -284,6 +284,45 @@ ok(any(str(d.get("url") or "").endswith("/api/ping")
        for d in mcpcfg.deps_of(pre)), "预设自带探活")
 ok(any(d.get("kind") == "service" for d in mcpcfg.deps_of(pre)), "探活记成 service 依赖")
 
+print("— 报错翻译 —")
+# 2026-12-28：用户丢了个失效的 YouTube 链接，壳回「该站点要求登录验证，请配 Cookie」。
+# 查下来工具原话是英文 "This video is unavailable"，词表里只有 "video unavailable"
+# （少了 is），没命中就透原文，本地模型把 unavailable 脑补成「要登录」。
+# 这几条钉住：常见报错必须翻成中文，且不许在不该提 Cookie 的地方提 Cookie。
+_app = ROOT / "mcp" / "freedl" / "app"
+_keep = {k: os.environ.get(k) for k in ("FREEDL_DATA", "FREEDL_ROOT")}
+os.environ["FREEDL_DATA"] = tempfile.mkdtemp(prefix="freedl-hints-")
+os.environ.setdefault("FREEDL_ROOT", str(ROOT / "engines" / "freedl"))
+sys.path.insert(0, str(_app))
+_spec2 = importlib.util.spec_from_file_location("freedl_api", _app / "api.py")
+fa = importlib.util.module_from_spec(_spec2)
+_spec2.loader.exec_module(fa)
+
+
+def why(line: str) -> str:
+    return fa._parse_reason(line + "\n", "")
+
+
+w = why("ERROR: [youtube] 5hf04cCNOO0: This video is unavailable")
+ok("视频不可用" in w, "「This video is unavailable」翻成中文，别把英文原文透给模型")
+ok("Cookie" not in w, "这一条不许提 Cookie（模型会把 unavailable 脑补成要登录）")
+ok("年龄限制" in why("ERROR: [youtube] x: Sign in to confirm your age. "
+                     "This video may be inappropriate for some users"),
+   "年龄限制要排在「登录验证」前面，否则被翻成泛泛的要 Cookie")
+ok("登录验证" in why("ERROR: [youtube] x: Sign in to confirm you're not a bot"),
+   "机器人校验才翻成「要配 Cookie」")
+ok("私享" in why("ERROR: [youtube] x: Private video. Sign in if you've been granted access"),
+   "私享视频")
+ok("地区" in why("ERROR: [youtube] x: The uploader has not made this video "
+                "available in your country"), "地区限制")
+ok("怪报错" in why("ERROR: 某个没见过的怪报错"), "没命中词表就透原文")
+
+for _k, _v in _keep.items():                    # 环境还原，别污染后面几节
+    if _v is None:
+        os.environ.pop(_k, None)
+    else:
+        os.environ[_k] = _v
+
 print("— 样式 —")
 theme = (ROOT / "ui" / "theme.py").read_text(encoding="utf-8")
 ok("#healthOn" in theme and "#healthOff" in theme, "灯的两档颜色都在")
