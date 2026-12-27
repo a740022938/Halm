@@ -63,6 +63,11 @@ def fake_open(path):
     return True, ""
 
 
+def fake_fail(path):
+    opened.append(path)
+    return False, "文件已不在：这张图被清掉了"
+
+
 def dbl_click(w) -> None:
     """真机顺序：按下 → 双击事件 → 抬起。
 
@@ -100,6 +105,41 @@ QTest.mouseClick(dead, Qt.LeftButton)
 app.processEvents()
 ok(not opened, "空路径不喊系统看图")
 ok(dead.toolTip() == "（文件已不在）", f"占位图自己说明情况：{dead.toolTip()!r}")
+
+print("\n[4] 回传小图：打开失败要把原因写进 tooltip")
+artifacts.open_file = fake_fail
+opened.clear()
+bt = CV._BotThumb("")
+bt.path = str(tmp / "已经被清掉.png")      # 模拟附件文件早被清空
+bt.setToolTip("点开看原图")                # 干净起点：别拿构造时的占位文案冒充「写了原因」
+bt.resize(230, 150)
+dbl_click(bt)
+ok(len(opened) == 1, f"双击试着开了一次，实际 {len(opened)} 次")
+ok("文件已不在" in bt.toolTip(), f"失败原因落在 tooltip：{bt.toolTip()!r}")
+
+print("\n[5] 回传小图：打开成功时别把 tooltip 改坏")
+artifacts.open_file = fake_open
+opened.clear()
+bt2 = CV._BotThumb("")
+bt2.path = str(img)
+bt2.setToolTip("点开看原图")
+before = bt2.toolTip()
+dbl_click(bt2)
+ok(len(opened) == 1, "双击开了一次")
+ok(bt2.toolTip() == before, f"成功不动 tooltip：{bt2.toolTip()!r}")
+
+print("\n[6] 回传小图：双击顺手掐掉单击预览的定时器")
+bt3 = CV._BotThumb("")
+bt3.path = str(img)
+seen = []
+bt3.preview_requested.connect(lambda *a: seen.append(a))
+QTest.mousePress(bt3, Qt.LeftButton)          # 双击的第一下：定时器已经点着了
+QApplication.sendEvent(bt3, QMouseEvent(
+    QEvent.MouseButtonDblClick, QPointF(5, 5), QPointF(5, 5),
+    Qt.LeftButton, Qt.LeftButton, Qt.NoModifier))
+QTest.mouseRelease(bt3, Qt.LeftButton)
+QTest.qWait(CV._BotThumb._click_wait() + 80)
+ok(not seen, "双击之后不再补发预览（不会闪两次）")
 
 artifacts.open_file = REAL
 

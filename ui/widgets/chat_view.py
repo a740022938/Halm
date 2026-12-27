@@ -148,7 +148,9 @@ class _BotThumb(QLabel):
     def mouseDoubleClickEvent(self, event) -> None:
         if self.path and event.button() == Qt.LeftButton:
             self._click_timer.stop()          # 双击了：那一下别再把预览闪出来
-            artifacts.open_file(self.path)
+            ok, msg = artifacts.open_file(self.path)
+            if not ok:                        # 文件被清掉时不静默：把原因挂到 tooltip 上
+                self.setToolTip(msg)
             event.accept()
             return                            # 不转调：QWidget 默认实现会把它当又一次按下
         super().mouseDoubleClickEvent(event)
