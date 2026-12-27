@@ -20,6 +20,7 @@ _STATES = ("ok", "loading", "error", "down")
 class TopBar(QWidget):
     stopped = Signal()
     picked = Signal()          # 点了模型名：该弹「换模型」的菜单了
+    perf_clicked = Signal()    # 点了「性能」：该把资源监视窗叫出来了
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -55,6 +56,15 @@ class TopBar(QWidget):
         h.addWidget(self.step)
 
         h.addStretch(1)
+
+        # 性能：CPU / 内存 / 显卡 瞄一眼的入口。常驻（不像「停止」那样按需出现），
+        # 因为它不是状态，是「我想看看」的一个动作；也就一行 11px 的字，不占版面。
+        self.perf = QPushButton("性能")
+        self.perf.setObjectName("topPerf")
+        self.perf.setCursor(Qt.PointingHandCursor)
+        self.perf.setToolTip("本机负载：CPU / 内存 / 显卡（显存、占用、功耗），1.5 秒一采")
+        self.perf.clicked.connect(self.perf_clicked)
+        h.addWidget(self.perf)
 
         self.stop = QPushButton("停止")
         self.stop.setObjectName("topStop")

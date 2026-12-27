@@ -38,6 +38,7 @@ from ui.window.attach import AttachMixin
 from ui.window.common import CommonMixin
 from ui.window.events import EventsMixin
 from ui.window.modelmenu import ModelMenuMixin
+from ui.window.monitors import MonitorMixin
 from ui.window.notes import NoteMixin
 from ui.window.probes import ProbesMixin
 from ui.window.rightpane import RightPaneMixin
@@ -53,7 +54,7 @@ from ui.worker import AgentWorker
 
 
 class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
-                AbilityMixin,
+                AbilityMixin, MonitorMixin,
                 RightPaneMixin, ModelMenuMixin, SettingsMixin, SessionMixin,
                 RunnerMixin, AttachMixin, EventsMixin, QMainWindow):
     web_ready = Signal(bool, str)       # 本地搜索预热结果（ok, 说明）
@@ -238,6 +239,7 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         self.topbar = TopBar()
         self.topbar.stopped.connect(self._stop)
         self.topbar.picked.connect(self._model_menu)
+        self.topbar.perf_clicked.connect(self._open_monitor)
         outer.addWidget(self.topbar)
 
         split = QSplitter(Qt.Horizontal)

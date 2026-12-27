@@ -21,6 +21,9 @@ class TrayMixin:
         menu = QMenu()
         act_show = menu.addAction("显示主窗口")
         act_show.triggered.connect(self._show_from_tray)
+        # 主窗收进托盘时，性能窗也得能单独叫出来——它本来就是独立的一块。
+        act_perf = menu.addAction("性能监视")
+        act_perf.triggered.connect(self._open_monitor)
         act_quit = menu.addAction("退出")
         act_quit.triggered.connect(self._quit_app)
         self.tray.setContextMenu(menu)

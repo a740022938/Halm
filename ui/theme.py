@@ -471,6 +471,9 @@ QLabel#topStep {{ color:{c['muted']}; font-size:11px; background:transparent; }}
 QPushButton#topStop {{ background:{c['ghost_bg']}; color:{c['err_btn']}; border:none;
                        border-radius:5px; font-size:11px; padding:3px 9px; }}
 QPushButton#topStop:hover {{ background:{c['err_btn']}; color:#ffffff; }}
+QPushButton#topPerf {{ font-size:11px; background:transparent; border:none;
+                       color:{c['muted']}; padding:3px 7px; border-radius:5px; }}
+QPushButton#topPerf:hover {{ background:{c['ghost_bg']}; color:{c['accent']}; }}
 
 /* 这一轮的账：模型 · 在哪跑 · 首字 · 速度 · 出多少 · 用时。脚注，小一号 */
 QLabel#metricsLine {{ background:transparent; color:{c['muted']}; font-size:11px;
@@ -497,6 +500,21 @@ QLabel#qaResult {{ color:{c['accent']}; font-size:12px; background:transparent; 
 QFrame#toolCard {{ background:{c['card_bg']}; border:1px solid {c['card_border']};
                   border-radius:8px; }}
 QScrollArea {{ border:none; background:transparent; }}
+
+/* 性能监视（独立小窗）：一行一指标，左名 - 中值 - 右细条。
+   条只做「眼睛能扫到的粗刻度」，精确数字在中间那列，所以条很矮、无文字。
+   过载（hot）转 warn 色——不是报错，只是「它在满载」这件事要一眼看见。 */
+QWidget#monitorWin {{ background:{c['panel']}; }}
+QLabel#monTitle {{ font-size:13px; font-weight:600; background:transparent; }}
+QLabel#monHint {{ color:{c['muted']}; font-size:11px; background:transparent; }}
+QLabel#monCard {{ color:{c['ghost_fg']}; font-size:11px; background:transparent; }}
+QLabel#monKey {{ color:{c['muted']}; font-size:12px; background:transparent; }}
+QLabel#monVal {{ color:{c['fg']}; font-size:12px; background:transparent; }}
+QLabel#monVal[hot="true"] {{ color:{c['warn']}; }}
+QProgressBar#meter {{ background:{c['ghost_bg']}; border:none; border-radius:3px; }}
+QProgressBar#meter::chunk {{ background:{c['accent']}; border-radius:3px; }}
+QProgressBar#meter[hot="true"]::chunk {{ background:{c['warn']}; }}
+
 QStatusBar {{ background:{c['bg']}; }}
 QStatusBar::item {{ border:none; }}
 
