@@ -14,6 +14,7 @@ from ...readers import size_text
 from .. import registry
 from ..registry import resolve, tool
 from ... import config
+from ...logging import problem
 
 BACKUP_ROOT = config.ROOT / "data" / "backups"
 MAX_BACKUPS = 100                      # 保留最近多少个备份批次
@@ -23,7 +24,9 @@ MAX_BACKUP_SIZE = 50 * 1024 * 1024     # 超过 50MB 不备份，免得卡住
 def _prune(keep: int = MAX_BACKUPS) -> None:
     try:
         dirs = sorted(p for p in BACKUP_ROOT.iterdir() if p.is_dir())
-    except OSError:
+    except OSError as e:
+        # 清理旧批次失败不做也行，但备份目录会悄悄长成一摊，得能查到原因。
+        problem("core.tools.builtin.fs._prune", e)
         return
     for d in dirs[:-keep]:
         shutil.rmtree(d, ignore_errors=True)

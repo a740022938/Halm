@@ -29,6 +29,44 @@ def log(message: str) -> None:
         f.write(f"[{time.strftime('%H:%M:%S')}] {message}\n")
 
 
+_RECENT: list[tuple[float, str, str]] = []
+_RECENT_KEEP = 50
+
+
+def problem(where: str, exc: object) -> None:
+    """记一条「本该办成、实际没办成」的内部故障：一条进日志，同时留一份在内存里。
+
+    用在兜底路径上（读配置文件、删临时记录、杀进程、存会话）。这些位置为什么不能
+    raise：抛出去会把上层一整个动作带塌，本来只是「这一小步没成」。
+
+    为什么也不能 `except: pass`——#218 的教训：`stop()` 里静默 `return False`，
+    端口没放、服务还活着，界面上却写着「已关闭」，事后无任何痕迹可查。折中是
+    **调用方照旧降级，但这件事留下名字**：`[problem] core.searxng.stop —— ...`
+    一行进当天日志，内存里留最近 50 条给自检和测试看。
+
+    where 用「模块.函数」的点分名，别写中文句子——日志要能 grep。
+    """
+    detail = exc if isinstance(exc, str) else f"{type(exc).__name__}: {exc}"
+    detail = " ".join(str(detail).split())[:300] or "-"
+    _RECENT.append((time.time(), where, detail))
+    del _RECENT[:-_RECENT_KEEP]
+    try:
+        log(f"[problem] {where} —— {detail}")
+    except OSError:
+        pass          # 连日志都写不成就算了，别在兜底路径上再抛一次
+
+
+def recent_problems(limit: int = 20) -> list[dict]:
+    """最近的内部故障（新的在后）。给测试、自检、排障用。"""
+    items = _RECENT[-max(1, int(limit)):]
+    return [{"time": t, "where": w, "detail": d} for t, w, d in items]
+
+
+def clear_problems() -> None:
+    """清空内存里的那份（测试之间要互相隔离）。日志文件不动。"""
+    _RECENT.clear()
+
+
 def log_exec(name: str, ok: bool, kind: str, elapsed: float,
              out_len: int, cached: bool, args: dict | None = None) -> None:
     """工具执行账本：一行结构化记录，落当天日志（测试期随 AGENT_LOG_DIR 改道）。

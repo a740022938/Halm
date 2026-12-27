@@ -197,7 +197,14 @@ def lazy_groups(cfg: dict, name: str = None):
 def _read(path: Path) -> dict:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except FileNotFoundError:
+        return {}                    # 没这个文件是常态（第一次跑、没写过 defaults）
+    except Exception as e:           # noqa: BLE001
+        # 配置文件坏了不能把壳带塌，但**也不能静悄悄当没配过**：整份 providers/key
+        # 会退回默认，界面上只是「模型连不上」，根因在这行日志里。
+        # 这里延迟导入：logging 模块加载时要 import 本模块。
+        from .logging import problem
+        problem(f"core.config._read[{path.name}]", e)
         return {}
 
 

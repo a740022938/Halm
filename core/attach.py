@@ -13,6 +13,8 @@ import hashlib
 import re
 from pathlib import Path
 
+from .logging import problem
+
 PREFIX = "att://"
 
 MIME = {
@@ -130,7 +132,9 @@ def size_of(att_id: str) -> int:
     p = path_of(att_id)
     try:
         return p.stat().st_size if p and p.is_file() else 0
-    except OSError:
+    except OSError as e:
+        # 界面上会显成 0B；分不清「空文件」还是「读不到」，留个痕。
+        problem(f"core.attach.size_of[{att_id[:8]}]", e)
         return 0
 
 

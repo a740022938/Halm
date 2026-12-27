@@ -19,6 +19,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from .logging import problem
+
 DEFAULT_URL = "http://127.0.0.1:8888"
 STATE: dict = {"tried": None, "ok": None, "why": ""}   # 本进程只尝试拉起一次
 
@@ -179,5 +181,7 @@ def stop(cfg: dict = None) -> bool:
                                capture_output=True, timeout=10)
                 killed = True
         return killed
-    except Exception:                                       # noqa: BLE001
+    except Exception as e:                                  # noqa: BLE001
+        # #218 的老坑：这里静默 False，界面写「已停」而进程还在。现在至少留痕。
+        problem("core.searxng.stop", e)
         return False

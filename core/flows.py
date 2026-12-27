@@ -242,7 +242,9 @@ def _crime_scene() -> str:
         im.save(buf, "PNG")
         aid = attach.save_bytes(buf.getvalue(), ".png")
         return f"[[attach:att://{aid}]]"
-    except Exception:                                    # noqa: BLE001
+    except Exception as e:                               # noqa: BLE001
+        # 出错现场截图是自愈与排障的唯一线索；吞掉就等于「出错时什么都看不见」。
+        logmod.problem("core.flows._crime_scene", e)
         return ""
 
 

@@ -218,7 +218,7 @@ class _Session:
         execproc.kill_tree(p.pid)
         try:
             p.wait(timeout=3)
-        except Exception:                      # noqa: BLE001
+        except Exception:                      # silent-ok: 已经杀树了，这一步只是顺手收尸
             pass
         execproc.close_job(job)
 

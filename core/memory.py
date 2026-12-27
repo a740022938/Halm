@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 from . import config
+from .logging import problem
 
 PATH: Path = config.ROOT / "data" / "memory.md"
 BACKUP_DIR: Path = config.ROOT / "data" / "memory.bak"
@@ -42,7 +43,8 @@ def _read() -> list[tuple[str, list[tuple[str, str]]]]:
         return []
     try:
         text = PATH.read_text(encoding="utf-8")
-    except OSError:
+    except OSError as e:
+        problem("core.memory._read", e)
         return []
     out: list[tuple[str, list[tuple[str, str]]]] = []
     cur = None
@@ -297,7 +299,9 @@ def _backup() -> str:
         for f in olds[:-KEEP_BACKUPS]:
             f.unlink(missing_ok=True)
         return str(dst)
-    except OSError:
+    except OSError as e:
+        # 备份是「删改记忆前的手刹」：手刹没拉上而界面上不提，用户以为还有退路。
+        problem("core.memory._backup", e)
         return ""
 
 

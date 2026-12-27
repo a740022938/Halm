@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 
 from . import config, memory
+from .logging import problem
 
 # 测试期间（回归脚本设了 AGENT_LOG_DIR）候选账一起改道，不然跑一趟回归，
 # 真机 data\pending.md 里攒一串 mock 会话的假候选。
@@ -46,7 +47,8 @@ def _read() -> list[dict]:
         return []
     try:
         text = PATH.read_text(encoding="utf-8")
-    except OSError:
+    except OSError as e:
+        problem("core.pending._read", e)
         return []
     out: list[dict] = []
     for raw in text.splitlines():
@@ -102,7 +104,10 @@ def add(items: list[str], sid: str = "") -> int:
             items_all = items_all[-MAX_ITEMS:]
         _write(items_all)
         return added
-    except OSError:
+    except OSError as e:
+        # 写不进去只影响「下次开工还看得见候选」，不该带塌收口；但账悄悄少一条，
+        # 排障时得知道是盘没写成而不是没摆过。
+        problem("core.pending.add", e)
         return 0
 
 
@@ -133,7 +138,8 @@ def consume(text: str) -> int:
         if dropped:
             _write(kept)
         return dropped
-    except OSError:
+    except OSError as e:
+        problem("core.pending.consume", e)
         return 0
 
 

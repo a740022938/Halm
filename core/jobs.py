@@ -24,6 +24,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import config, desktop, execenv, execproc, flows, logging as logmod, probes
+from .logging import problem
 from .tools import registry
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -59,7 +60,9 @@ def load() -> list[dict]:
         return []
     try:
         data = json.loads(FILE.read_text(encoding="utf-8"))
-    except Exception:                                    # noqa: BLE001
+    except Exception as e:                               # noqa: BLE001
+        # 文件坏了当空会让「任务面板」整片消失，得能查到是坏在哪一行。
+        problem("core.jobs.load", e)
         return []
     return data if isinstance(data, list) else []
 
@@ -100,8 +103,9 @@ def push_pending(kind: str, title: str, text: str, jid: str = "") -> None:
             PENDING_FILE.write_text(
                 json.dumps(items[-PENDING_KEEP:], ensure_ascii=False, indent=1),
                 encoding="utf-8")
-        except Exception:                                # noqa: BLE001
-            pass
+        except Exception as e:                           # noqa: BLE001
+            # 这条是「跑完了」的唯一凭据：写不进去，下一轮就永远不知道活干完了。
+            problem("core.jobs.push_pending", e)
 
 
 def take_pending() -> list[dict]:
@@ -133,7 +137,9 @@ def tail(path, lines: int = 20, max_bytes: int = 65536) -> str:
                 fh.readline()
             raw = fh.read()
         text = raw.decode("utf-8", "replace")
-    except Exception:                                    # noqa: BLE001
+    except Exception as e:                               # noqa: BLE001
+        # 任务失败时给模型看的「最后几十行」全靠它；读不出就当空，会让人以为没输出。
+        problem("core.jobs.tail", f"{p.name} {type(e).__name__}: {e}")
         return ""
     rows = text.splitlines()
     return "\n".join(rows[-max(1, int(lines)):])
@@ -811,14 +817,14 @@ class Scheduler:
                     execproc.kill_tree(p.pid)
                     try:
                         p.wait(timeout=5)
-                    except Exception:                    # noqa: BLE001
+                    except Exception:                # silent-ok: 已按树杀透，收回执等不到也照原样报超时
                         pass
                     err = f"跑超时了（{timeout} 秒），已经掐掉"
                     code = -1
                 finally:
                     execproc.close_job(job)
         except _Skip:
-            pass
+            pass                       # silent-ok: 「到点但条件没满足，这轮跳过」是设计
         except FileNotFoundError as e:
             err = f"起不来：{e}"
         except Exception as e:                           # noqa: BLE001
@@ -828,7 +834,7 @@ class Scheduler:
         try:
             # 只读尾巴：日志可能是几十 MB（装大软件、压视频），整份读进来纯属浪费
             tail_text_ = tail(logp, 200)[-TEXT_KEEP:]
-        except Exception:                                # noqa: BLE001
+        except Exception:                                # silent-ok: tail 自己会把读不出的原因写进日志
             pass
 
         ok = (code == 0) and not err

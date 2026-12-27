@@ -24,6 +24,8 @@ import tempfile
 import threading
 from pathlib import Path
 
+from .logging import problem
+
 # 语言优先级：中文优先（我们主要读中文资料），再退英文
 LANG_ORDER = ("zh-Hans-CN", "zh-Hans", "en-US")
 
@@ -305,7 +307,9 @@ def ocr_boxes(path) -> list[dict]:
     try:
         _, scale = _prepare_ex(src, tmp)
         raw = _in_new_loop(_recognize_boxes(tmp))
-    except Exception:                            # noqa: BLE001  认不出就当没看见
+    except Exception as e:                       # noqa: BLE001
+        # 「认不出就当没看见」会让自愈按「这页没这行字」处理，得能查到是引擎炸了。
+        problem("core.ocr.ocr_boxes", e)
         return []
     finally:
         try:

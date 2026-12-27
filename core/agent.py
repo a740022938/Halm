@@ -25,7 +25,7 @@ from . import (artifacts, attach, config, context, discover, events, handoff,
                jobs, journal, memory, nudge, ocr, pending, presets, projects, route,
                secret, smalltalk, store, summary, toolnames, tools, verify, watchdog)
 from .client import LLMClient
-from .logging import log, log_exec
+from .logging import log, log_exec, problem
 from .session import Session
 from .tools import registry as treg
 from .tools import dispatch
@@ -1006,7 +1006,9 @@ class Agent:
             _job_tide[0] = True
             try:
                 return jobs_brief(jobs.take_pending())
-            except Exception:                            # noqa: BLE001
+            except Exception as e:                       # noqa: BLE001
+                # 后台活跑完的结论就在这里交给模型；吞掉等于「活干完了没人知道」。
+                problem("core.agent.job_notes", e)
                 return ""
 
         def compose() -> list:
@@ -1679,7 +1681,9 @@ class Agent:
         try:
             p = tools.resolve(raw)
             size = p.stat().st_size
-        except Exception:                     # noqa: BLE001
+        except Exception as e:                # noqa: BLE001
+            # 这一处决定「这一轮的产出要不要挂成卡片」；静默 return 就是卡片凭空不见。
+            problem("core.agent._emit_artifact", e)
             return
         if not p.is_file():
             return

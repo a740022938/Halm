@@ -392,7 +392,9 @@ class State:
         """
         try:
             self.downloads.mkdir(parents=True, exist_ok=True)
-        except Exception:                        # noqa: BLE001
+        except Exception as e:                   # noqa: BLE001
+            # 目录建不出来，下面两段都会把文件丢回用户的「下载」夹——得留个名字。
+            log("下载目录建不出来：", e)
             return False
         path = str(self.downloads)
         try:
@@ -1360,7 +1362,7 @@ def t_download(selector: str = "", text: str = "", wait: int = 30) -> str:
             ".txt", ".csv", ".json", ".md", ".log", ".html", ".htm", ".xml"):
         try:
             head = "\n--- 开头 ---\n" + path.read_text("utf-8", "replace")[:600]
-        except Exception:                      # noqa: BLE001
+        except Exception:                      # silent-ok: 预览头是加分项，读不出就不给，文件本身已落盘
             pass
     return (f"下载好了：{path.name}（{_human_size(size)}）\n"
             f"路径：{path}\n（要读全文用 read_file；目录里还有别的就调 downloads 看）{head}")

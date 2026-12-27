@@ -15,6 +15,7 @@ import time
 from typing import Callable
 
 from core import config, context, events, store
+from core.logging import problem
 
 
 class RemoteAgent:
@@ -59,8 +60,9 @@ class RemoteAgent:
             return
         try:
             store.save(s)
-        except Exception:
-            pass
+        except Exception as e:                    # noqa: BLE001
+            # 手机上聊的一整轮存不下，用户下次进来只看到旧对话，会以为「丢了」。
+            problem("core.phone.remote._save_session", e)
 
     # ── 事件 ──────────────────────────────────────────────────
 

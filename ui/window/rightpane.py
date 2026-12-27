@@ -144,7 +144,7 @@ class RightPaneMixin:
         """
         try:
             sizes = self.split.sizes()
-        except RuntimeError:
+        except RuntimeError:          # silent-ok: 窗口已经在拆了，双击排到队的这一枪不用打
             return
         if len(sizes) < 3:
             return
@@ -177,7 +177,7 @@ class RightPaneMixin:
     def _apply_plan_fit(self) -> None:
         try:
             avail = self.plan_view.viewport().width()
-        except RuntimeError:          # 窗口已经关了，排到队的这一枪不用打
+        except RuntimeError:          # silent-ok: 窗口已经关了，排到队的这一枪不用打
             return
         if avail <= 0:
             return

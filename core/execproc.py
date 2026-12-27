@@ -9,6 +9,7 @@ import subprocess
 from ctypes import wintypes
 
 from . import config
+from .logging import problem
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
@@ -65,7 +66,10 @@ def kill_tree(pid: int) -> bool:
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         return r.returncode == 0
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as e:
+        # 返回 False 是给调用方降级用的（「可能已经没了」），但杀没杀透要有痕迹：
+        # 静默 False 会让上层以为收尾完成，进程树还挂在那儿。
+        problem("core.execproc.kill_tree", f"pid={pid} {type(e).__name__}: {e}")
         return False
 
 

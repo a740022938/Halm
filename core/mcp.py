@@ -24,6 +24,8 @@ import threading
 import time
 from pathlib import Path
 
+from .logging import problem
+
 PROTOCOL = "2025-06-18"
 CLIENT_INFO = {"name": "agent-shell", "version": "0.1"}
 DEFAULT_CALL_TIMEOUT = 120
@@ -311,7 +313,10 @@ def _save_image(item: dict) -> str:
             return ""
         from . import attach
         return attach.save_bytes(data, ext)
-    except Exception:
+    except Exception as e:                     # noqa: BLE001
+        # 存不下不该让整轮崩，但也不能当没发生过：界面上凭空少一张图，
+        # 事后只有这一行能说明它去哪了。
+        problem("core.mcp._save_image", e)
         return ""
 
 

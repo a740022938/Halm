@@ -235,7 +235,7 @@ def _run_verify(cmd: str, timeout: int = 60) -> tuple[int, str]:
             execproc.kill_tree(p.pid)
             try:
                 p.wait(timeout=5)
-            except Exception:                    # noqa: BLE001
+            except Exception:                    # silent-ok: 已超时并杀树，收尸等不到也照原样报超时
                 pass
             return -1, f"超时（{timeout}s）"
         out = (out_b or b"").decode("utf-8", "replace").strip().replace("\r\n", "\n")

@@ -165,7 +165,7 @@ def send(m: EmailMessage, cfg: dict | None, timeout: float = 30.0) -> str:
         finally:
             try:
                 srv.quit()
-            except Exception:                       # noqa: BLE001
+            except Exception:                       # silent-ok: 信已经发出去了，QUIT 没握上手不算失败
                 pass
     except smtplib.SMTPAuthenticationError:
         return ("登录被拒：授权码不对，或者这家邮箱要单独开 SMTP 服务（网页版设置里开启后重新生成授权码）。")

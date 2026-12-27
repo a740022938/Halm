@@ -510,7 +510,7 @@ def set_value(window: str, name: str, text: str, replace: bool = True):
                 what = f"填了「{text[:24]}」" if text else "清空了"
                 return (True, f"往「{label}」{what}（程序化填字、没动键盘）"
                         + _fg_note(before, False), (cx, cy))
-        except Exception:                             # noqa: BLE001
+        except Exception:                             # silent-ok: 控件不支持 ValuePattern 就回退真敲键盘，这是设计
             pass                                      # 不支持 ValuePattern 就真敲
 
     hw = desktop.find_window(window)

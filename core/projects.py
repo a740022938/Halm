@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 from . import config
+from .logging import problem
 
 PATH: Path = config.ROOT / "data" / "projects.md"
 
@@ -59,7 +60,8 @@ def _read() -> list[dict]:
         return []
     try:
         text = PATH.read_text(encoding="utf-8")
-    except OSError:
+    except OSError as e:
+        problem("core.projects._read", e)
         return []
 
     out: list[dict] = []
