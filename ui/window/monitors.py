@@ -62,6 +62,18 @@ class MonitorMixin:
         from PySide6.QtCore import QPoint
         return QPoint(x, y)
 
+    # ---------- 收口 ----------
+
+    def _hide_monitor(self) -> None:
+        """壳收进托盘 / 退出时把监视窗一并收掉。
+
+        它是独立顶窗，不挂在主窗的显隐上；主窗一 hide，它会孤零零留在桌面上，
+        timer 还在跑——「不开就不采」这条就破了。这里跟着收。
+        """
+        win = getattr(self, "_monitor", None)
+        if win is not None and win.isVisible():
+            win.hide()
+
     # ---------- 记位置 ----------
 
     def _monitor_moved(self) -> None:
@@ -80,7 +92,7 @@ class MonitorMixin:
             return
         try:
             p = win.pos()
-        except RuntimeError:
+        except RuntimeError:      # silent-ok: 窗口已经在拆（关壳时的兜底调用），没位置可记
             return
         pos = [int(p.x()), int(p.y())]
         ui = self.cfg.setdefault("ui", {})

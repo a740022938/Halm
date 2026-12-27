@@ -642,6 +642,7 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
                 return
             if choice == "tray":
                 event.ignore()
+                self._hide_monitor()          # 监视窗跟着走，别留在桌面上空转
                 self.hide()
                 return
             self._quitting = True
@@ -649,6 +650,10 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         if getattr(self, "_width_timer", None):
             self._width_timer.stop()
         self._remember_width()
+        if getattr(self, "_monitor_pos_timer", None):
+            self._monitor_pos_timer.stop()
+        self._remember_monitor_pos()
+        self._hide_monitor()
         if getattr(self, "scheduler", None):
             self.scheduler.stop()
         if self._busy():

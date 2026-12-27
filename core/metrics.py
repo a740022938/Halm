@@ -71,12 +71,12 @@ class _Nvml:
         except OSError:
             try:
                 dll = ctypes.WinDLL("nvml.dll")      # 驱动把 System32 放进 PATH 时也能这样载
-            except OSError as e:
+            except OSError as e:      # silent-ok: 原因记进 _NVML.err，面板照原话显示
                 self.err = f"系统里没有 nvml.dll（没装 NVIDIA 驱动？）：{e}"
                 return None
         try:
             r = dll.nvmlInit_v2()
-        except AttributeError as e:
+        except AttributeError as e:   # silent-ok: 同上，落 _NVML.err
             self.err = f"nvml.dll 里没有 nvmlInit_v2：{e}"
             return None
         if r != 0:
@@ -138,7 +138,7 @@ def _gpu_nvml() -> dict | None:
         if dll.nvmlDeviceGetTemperature(h, 0, ctypes.byref(deg)) == _NVML_OK:
             out["temp_c"] = int(deg.value)
         return out
-    except Exception as e:                       # noqa: BLE001
+    except Exception as e:      # noqa: BLE001  silent-ok: 落 _NVML.err，面板显示原因
         _NVML.err = f"nvml 读卡时出错：{type(e).__name__}: {e}"
         return None
 
@@ -152,7 +152,7 @@ def _gpu_smi() -> dict | None:
              "--format=csv,noheader,nounits"],
             capture_output=True, text=True, timeout=6,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    except (OSError, subprocess.SubprocessError) as e:
+    except (OSError, subprocess.SubprocessError) as e:   # silent-ok: 落 _NVML.err
         if not _NVML.err:
             _NVML.err = f"nvidia-smi 也起不来：{e}"
         return None
@@ -167,10 +167,10 @@ def _gpu_smi() -> dict | None:
         try:
             out["power_w"] = float(parts[4])
             out["power_limit_w"] = float(parts[5])
-        except (IndexError, ValueError):
+        except (IndexError, ValueError):   # silent-ok: 显卡不报功耗就留 None，面板写「这张卡不报功耗」
             pass
         return out
-    except (IndexError, ValueError):
+    except (IndexError, ValueError):   # silent-ok: 解析不出来就当没卡，面板显示「—」+原因
         return None
 
 

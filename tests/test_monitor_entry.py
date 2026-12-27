@@ -79,6 +79,15 @@ def main() -> int:
     win.hide()
     chk("收起后不再采样", not win._timer.isActive())
 
+    print("— 壳进托盘时监视窗一起收 —")
+    win.show()
+    app.processEvents()
+    chk("先摆出来", win.isVisible())
+    w._hide_monitor()
+    app.processEvents()
+    chk("壳收起时监视窗跟着藏", not win.isVisible())
+    chk("藏起来也停采", not win._timer.isActive())
+
     w.close()
     print()
     print(f"{PASS} 通过 / {FAIL} 失败")
