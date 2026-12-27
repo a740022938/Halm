@@ -33,6 +33,8 @@ ZH = {
     "media_probe": "媒体信息",
     "video_frames": "抽帧",
     "audio_text": "转写",
+    "listen": "听我说",
+    "listen_devices": "看麦克风",
     "tts_speak": "配音",
     "convert_media": "格式转换",
     "desk_step": "动手",

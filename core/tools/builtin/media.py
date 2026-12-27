@@ -13,7 +13,7 @@ import re
 import time
 from pathlib import Path
 
-from ... import artifacts, asr, config, convert, tts as tts_engine
+from ... import artifacts, asr, config, convert, mic, tts as tts_engine
 from ... import media as _m
 from ...readers import size_text
 from .. import registry
@@ -223,6 +223,84 @@ def audio_text(path: str, start: str = "", end: str = "", limit: int = AUDIO_LIM
     if res.get("noise"):
         body += f"\n（另有 {res['noise']} 段是纯音乐 / 环境音，没算进来）"
     return head + "\n" + body + "\n（识别结果，可能有个别错字）"
+
+
+# ── 语音输入：麦克风 → 文字（人不用打字，说完就走）────────────────────
+
+@tool(
+    "listen",
+    "用**麦克风听一段**，把你说的话转成文字（本机 SenseVoice，离线）。"
+    "先说一句「我来听」，再调这条；说完停顿一秒就自动收手，不用手动停。"
+    "一直没人说话会自己放弃（六秒），不会干等；最多听 max_seconds 秒，到点截断。"
+    "录进来的音频不当产物留着，认完就删——只有文字回来。",
+    {
+        "type": "object",
+        "properties": {
+            "max_seconds": {"type": "integer",
+                            "description": "最多听多少秒，默认 20（上限 120）"},
+            "device": {"type": "integer",
+                       "description": "录音设备序号，可省（默认系统的）；不确定先调 listen_devices 看"},
+        },
+    },
+    group="av",
+    mode="read",
+)
+def listen(max_seconds: int = 20, device: int = -1) -> str:
+    err = mic.available()
+    if err:
+        return err
+    err = asr.available()
+    if err:
+        return err
+    dev = device if device is not None and device >= 0 else None
+    res = mic.record(max_seconds=max_seconds, device=dev)
+    if res["reason"] == "error":
+        return res.get("error") or "录音失败（没拿到麦克风）"
+    # 静音也要先讲清「是没听到人说话」，别掉进「没落成文件」里——两者原因完全不同
+    if res["reason"] == "silent":
+        return (f"听了 {res['seconds']:.1f} 秒，一直没听到人说话"
+                "（麦克风没收到声音：确认没静音、没被别的程序占着，或者先调 listen_devices 换个设备）")
+    if not res.get("path"):
+        return res.get("error") or "录到了，但没落成文件（麦克风这轮没给数据）"
+    wav = Path(res["path"])
+    try:
+        try:
+            out = asr.text_of_wav(wav)
+        except RuntimeError as e:
+            return f"录到了 {res['seconds']:.1f} 秒，但转写失败：{e}"
+        head = (f"[麦克风 {res['seconds']:.1f} 秒 · 说话 {res['speech']:.1f} 秒"
+                + ("· 到点截断" if res["reason"] == "capped" else "")
+                + f" · 耗时 {out['took']:.1f}s · SenseVoice]")
+        if not out["text"].strip():
+            return head + "\n没认出人话（可能只是环境噪声）"
+        body = out["text"]
+        if out.get("noise"):
+            body += f"\n（另有 {out['noise']} 段是纯音乐 / 环境音，没算进来）"
+        return head + "\n" + body + "\n（识别结果，可能有个别错字）"
+    finally:
+        wav.unlink(missing_ok=True)
+
+
+@tool(
+    "listen_devices",
+    "列出这台机器有哪些录音设备（麦克风），带序号——listen 挑不到音源时用它。",
+    {"type": "object", "properties": {}},
+    group="av",
+    mode="read",
+)
+def listen_devices() -> str:
+    err = mic.available()
+    if err:
+        return err
+    devs = mic.inputs()
+    if not devs:
+        return "没列出任何录音设备（可能麦克风没插 / 被系统禁用，或者声卡驱动没起来）。"
+    lines = [f"[录音设备 {len(devs)} 个]"]
+    for d in devs:
+        default = ""
+        lines.append(f"  #{d['index']}  {d['name']}（{d['channels']} 声道{default}）")
+    lines.append("要给 listen 指定就传 device=#后面的数字。不带就跟着系统默认走。")
+    return "\n".join(lines)
 
 
 # ── 语音合成：文字 → 配音 wav（对称于上面的 audio_text 转写）──────────────
