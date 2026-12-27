@@ -186,7 +186,8 @@ chk("壳自带的说明写着能停不能拔", "停用" in d4.owner_hint.text(),
 chk("名字锁着", d4.name.isReadOnly())
 chk("命令/参数/工作目录都锁着",
     d4.cmd.isReadOnly() and d4.args.isReadOnly() and d4.cwd.isReadOnly())
-chk("浏览按钮关着", not d4.cmd_btn.isEnabled() and not d4.cwd_btn.isEnabled())
+chk("浏览按钮收起来了（留着能点等于骗人点）",
+    not d4.cmd_btn.isVisibleTo(d4) and not d4.cwd_btn.isVisibleTo(d4))
 chk("有重置为出厂", d4.factory_btn.isVisibleTo(d4))
 chk("按钮是停用不是拔", d4.rm.text() == "停用这台", d4.rm.text())
 

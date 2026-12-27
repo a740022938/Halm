@@ -222,7 +222,7 @@ class McpDialog(QDialog):
 
         self.args = QPlainTextEdit()
         self.args.setPlaceholderText("一行一个参数，如\n{shell}/mcp/browser_server.py\n--port\n9222")
-        self.args.setFixedHeight(66)          # 一行脚本 + 两三个开关就够，再多是空着占地方
+        self.args.setFixedHeight(78)          # 脚本 + 两三个开关（browser 预设就是三行），再多是空着占地方
 
         self.cwd = QLineEdit()
         self.cwd.setPlaceholderText("可选：server 的工作目录")
@@ -406,7 +406,12 @@ class McpDialog(QDialog):
         it.setToolTip(f"{mcpcfg.OWNER_LABELS.get(self._owner(name), '')}"
                       f" · 跑在 {mcpcfg.host_of(spec)}")
         if spec.get("sample"):
-            it.setForeground(Qt.gray)            # 示例垫底淡着：能删，但不该抢眼
+            # 示例垫底淡着：能删，但不该抢眼。颜色在 QSS 里会被 ::item 的 color 盖掉，
+            # 所以再斜一下——斜体 QSS 不管，一定看得出来
+            it.setForeground(Qt.gray)
+            f = it.font()
+            f.setItalic(True)
+            it.setFont(f)
         return it
 
     def _sync_item(self, name: str) -> None:
@@ -448,8 +453,11 @@ class McpDialog(QDialog):
         # 名字也是——工具前缀 mcp__<name>__* 是外面的调用方认着的，改名等于换一套工具。
         for w in (self.name, self.cmd, self.args, self.cwd):
             w.setReadOnly(shell)
+        # 锁着的字段旁边留一个能点的「浏览」等于骗人点：直接收起来
         self.cmd_btn.setEnabled(not shell)
+        self.cmd_btn.setVisible(not shell)
         self.cwd_btn.setEnabled(not shell)
+        self.cwd_btn.setVisible(not shell)
         self.factory_btn.setVisible(shell)
         self.owner_hint.setText(self._owner_text(name, shell))
         self.enabled.setChecked(spec.get("enabled", True) is not False)
