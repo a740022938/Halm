@@ -314,7 +314,10 @@ function Get-ForegroundProcName {
 # 锁屏/登录界面：合成点击在这种状态下必然被拒，跟代码无关
 $lockNames = @("LockApp", "LogonUI", "WindowsSecurity")
 # 这几条要点真窗口，失败时先按上面两条判一次再定它红不红
-$foregroundSensitive = @("test_see.py", "test_approval.py")
+# （test_desk 也在这个名单里：它点的是自己建的窗口，必须自己在最上面——
+#  批量跑到它那儿时若正好有别的窗口抢了前台，点下去命中的是人家的窗口。
+#  置顶只保「建窗那一刻」，管不住两秒之后被抢，所以按环境抖动处理一次）
+$foregroundSensitive = @("test_see.py", "test_approval.py", "test_desk.py")
 
 foreach ($f in $files) {
     $out = & $py -X utf8 $f.FullName 2>&1
