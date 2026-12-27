@@ -316,6 +316,7 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         self.sidebar.mcp_manage.connect(self._mcp_manage)
         self.sidebar.session_selected.connect(self._switch_session)
         self.sidebar.session_delete.connect(self._delete_session)
+        self.sidebar.session_export.connect(self._export_session)
         self.sidebar.autonomous_new.connect(self._start_autonomous)
         return self.sidebar
 

@@ -146,6 +146,41 @@ def load(sid: str) -> Session:
     return Session.from_dict(d)
 
 
+_BAD_NAME = re.compile(r'[\\/:*?"<>|\r\n\t]+')
+
+
+def to_markdown(s: Session) -> str:
+    """把一个会话摊平成 Markdown：导出、贴给别人、丢进 git 都用得着。
+
+    只写对话本身（用户说了什么、Agent 答了什么），工具调用不入档——跟存盘口径一致，
+    否则导出来的东西一半是 `list_dir` 的回执。
+    """
+    title = (s.title or "未命名对话").strip()
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(s.updated or time.time()))
+    lines = [f"# {title}", "", f"> 共 {len(s.messages)} 条消息 · 最后更新 {when}", ""]
+    for m in s.messages:
+        text = (m.get("content") or "").strip()
+        if not text:
+            continue
+        who = "你" if m.get("role") == "user" else "Agent Shell"
+        lines += [f"## {who}", "", text, ""]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def export_md(sid: str, folder) -> Path:
+    """导出一场会话到 `folder`，文件名带上标题和时间，返回落点。
+
+    同名不覆盖：时间戳到分钟，同一分钟内导两次会得到同一个名字——
+    这是有意的（重复点两下不该多出一堆文件）。
+    """
+    s = load(sid)
+    name = _BAD_NAME.sub("_", (s.title or "未命名").strip())[:40].strip(" ._") or "未命名"
+    dst = Path(folder) / f"对话-{name}-{time.strftime('%Y%m%d-%H%M')}.md"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text(to_markdown(s), encoding="utf-8")
+    return dst
+
+
 def save(s: Session) -> Path:
     s.updated = time.time()
     if not s.title:

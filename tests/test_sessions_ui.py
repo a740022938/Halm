@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox  # noqa: E402
 
 from core import config, store  # noqa: E402
 from core.session import Session  # noqa: E402
@@ -70,7 +70,36 @@ def main():
     w._send_text("新一轮问话", [])
     check("新一轮开工清掉上一轮错误标记", w._last_error == "", repr(w._last_error))
 
-    # 删掉当前会话（确认框直接按"是"）
+    # 右键「导出为 .md」：信号接上了、文件真落了、界面给了回执
+    print("\n[导出] 侧栏右键 → 一份 .md")
+    from core.tools import registry as tools
+    from ui.widgets import chat_view as CV
+
+    real_work = tools.WORK_DIR
+    tools.WORK_DIR = tmp / "work"
+    try:
+        w._switch_session(b.id)
+        before = len(w.chat.findChildren(CV.ArtifactCard))
+        w.sidebar.session_export.emit(b.id)          # 走真信号：验的是接线，不是方法本身
+        app.processEvents()
+        made = list((tmp / "work").glob("对话-*.md"))
+        check("信号接到主窗口并落了文件", len(made) == 1, [p.name for p in made])
+        check("落在工作目录", made and made[0].parent == (tmp / "work").resolve(),
+              str(made[0].parent) if made else "")
+        check("内容含这场的话", made and "会话乙的问题" in made[0].read_text(encoding="utf-8"),
+              made[0].name if made else "")
+        check("界面多了一张产物卡", len(w.chat.findChildren(CV.ArtifactCard)) == before + 1,
+              f"{before} → {len(w.chat.findChildren(CV.ArtifactCard))}")
+        check("界面给了回执", any("对话已导出" in lb.text()
+                                  for lb in w.chat.findChildren(QLabel)),
+              "")
+        check("导出的是当前这场（先落盘再导）",
+              made and "会话乙的问题" in made[0].read_text(encoding="utf-8"))
+    finally:
+        tools.WORK_DIR = real_work
+    w._switch_session(a.id)                  # 回到甲：下面那段「删当前会话」的前提
+
+    print("\n[删除] 删掉当前会话")
     QMessageBox.question = staticmethod(lambda *args, **kwargs: QMessageBox.Yes)
     w._delete_session(a.id)
     check("删除后只剩乙 + 一个新的空会话",
@@ -90,3 +119,5 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
+

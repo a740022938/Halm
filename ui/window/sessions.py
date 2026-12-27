@@ -6,6 +6,7 @@ data\\artifacts\\<会话id> 这个专用目录，目录外的文件一个不碰�
 from PySide6.QtWidgets import QMessageBox
 
 from core import artifacts, store
+from core.tools import registry as tools
 
 from ui.window.controls import _human_size
 
@@ -106,6 +107,25 @@ class SessionMixin:
         self._ctx = {}
         self._refresh_sidebar()
         self._refresh_status()
+
+    def _export_session(self, sid: str) -> None:
+        """把一场会话导出成 .md，落在工作目录里。
+
+        导出的是**存档里的那份**，不是屏幕上的这份：当前这场先落盘再导，
+        否则刚发的最后一句还在内存里，导出来会少一截。
+        """
+        if not sid:
+            return
+        if sid == self.ctl.session_id():
+            self._save_session()
+        try:
+            dst = store.export_md(sid, tools.WORK_DIR)
+        except Exception as e:                      # noqa: BLE001
+            self.chat.append_error(f"导出失败：{type(e).__name__}: {e}")
+            return
+        size = dst.stat().st_size if dst.exists() else 0
+        self.chat.append_artifact(str(dst), dst.name, size, "")
+        self.chat.append_notice(f"对话已导出：{dst.name}（{_human_size(size)}）", ok=True)
 
     def _delete_session(self, sid: str) -> None:
         if self._busy() or not sid:

@@ -30,6 +30,7 @@ class Sidebar(QFrame):
     mcp_manage = Signal()
     session_selected = Signal(str)
     session_delete = Signal(str)
+    session_export = Signal(str)
     autonomous_new = Signal()
 
     def __init__(self, parent=None):
@@ -123,7 +124,11 @@ class Sidebar(QFrame):
             return
         sid = it.data(Qt.UserRole)
         menu = QMenu(self)
+        act_export = menu.addAction("导出为 .md")
+        menu.addSeparator()
         act_del = menu.addAction("删除这个会话")
         act = menu.exec(self.list.viewport().mapToGlobal(pos))
-        if act is act_del:
+        if act is act_export:
+            self.session_export.emit(sid)
+        elif act is act_del:
             self.session_delete.emit(sid)
