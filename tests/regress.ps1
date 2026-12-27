@@ -112,6 +112,21 @@ foreach ($port in @(7897, 7890, 10808, 8889)) {
 $proxyEnv = @($env:HTTP_PROXY, $env:HTTPS_PROXY, $env:ALL_PROXY) |
     Where-Object { $_ -and "$_".Trim() } | Select-Object -First 1
 
+# TUN 型代理（Clash Meta / mihomo / WireGuard）：端口不一定在听、系统代理也可能是关的，
+# 但流量照样被隧道接走——上面四个端口和三个环境变量全都探不到它。
+# 实测 2026-12-27：Meta Tunnel 在、7897 没听、ProxyEnable=0，test_proxy 的
+# 「https 兜底用同一个活端点」被隧道接成活端点、test_offline 的 .invalid 回 502，
+# 两条假红，而自检说「未在听、无代理环境变量」——最伤的就是这种「红得不明不白」。
+$tunCards = @()
+try {
+    $tunCards = @(Get-NetAdapter -ErrorAction Stop |
+        Where-Object {
+            $_.Status -eq "Up" -and
+            ("$($_.Name) $($_.InterfaceDescription)" -match "TUN|Tunnel|TAP|Clash|mihomo|Meta|WireGuard")
+        } |
+        ForEach-Object { $_.Name })
+} catch { }
+
 if ($proxyHit) {
     $envNotes += "本机代理：$proxyHit"
     $skip["test_proxy.py"] = "本机有代理在听（$proxyHit），它把 7897 当「死代理」样本，会被真代理接走"
@@ -120,11 +135,19 @@ if ($proxyHit) {
     $envNotes += "代理环境变量：$proxyEnv"
     $skip["test_proxy.py"] = "HTTP(S)_PROXY 已设置（$proxyEnv），代理探活结论不可信"
     $skip["test_offline.py"] = "HTTP(S)_PROXY 已设置（$proxyEnv），「断网」现场被代理接管"
+} elseif ($tunCards.Count -gt 0) {
+    $envNotes += "本机代理：无端口在听、无代理环境变量，但有 TUN 虚拟网卡 $($tunCards -join '、')"
+    $tunNote = "TUN 虚拟网卡在（$($tunCards -join '、')）"
+    $skip["test_proxy.py"] = "$tunNote，它把「死端口」接成活端点，代理探活结论不可信"
+    $skip["test_offline.py"] = "$tunNote，.invalid 域名被隧道接走、回 502 而不是 DNS 失败"
 } else {
-    $envNotes += "本机代理：未在听、无代理环境变量"
+    $envNotes += "本机代理：未在听、无代理环境变量、无 TUN 网卡"
 }
 
 # 2) 前台抢焦点的东西：全屏窗口，或已知的播放器/音乐软件在跑
+# 名字判据先摆出来：下面判断前台窗口是谁时就要用它，放到后面会因为「变量还没定义」
+# 变成空模式——`-match $null` 对任何进程都为真，等于把每条都当播放器（踩过）。
+$playerRe = "player|music|hifi|spotify|foobar|potplayer|vlc|mpv|kugou|kwmusic|cloudmusic|qqmusic"
 $winApiOk = $true
 try {
     if (-not ("WinApi" -as [type])) {
@@ -160,7 +183,11 @@ if ($winApiOk) {
                 [void][WinApi]::GetWindowThreadProcessId($h, [ref]$fgPid)
                 $fgProc = (Get-Process -Id $fgPid -ErrorAction SilentlyContinue).ProcessName
                 if ($sw -gt 0 -and $sh -gt 0 -and $w -ge $sw * 0.95 -and $hh -ge $sh * 0.95) {
-                    $fgNote = "前台全屏窗口：$fgProc"
+                    $fgNote = "前台：全屏窗口 $fgProc"
+                } elseif ($fgProc -and $fgProc -match $playerRe) {
+                    # 播放器不一定铺满全屏（这台机上 hifiplayer 就是窗口化的），
+                    # 但它压在最上面时，test_see / test_desk / test_approval 一样抢不到台上
+                    $fgNote = "前台：播放器 $fgProc"
                 }
             }
         }
@@ -172,18 +199,24 @@ $playerNames = @(
     "PotPlayerMini64", "PotPlayerMini", "vlc", "foobar2000", "Music.UI", "Spotify",
     "wmplayer", "mpc-hc64", "mpv"
 )
+# 名单式探测的毛病是**总会漏一个**：2026-12-27 这台机上跑的是 `hifiplayer-app`，
+# 不在上面任何一条里，于是自检说「无播放器」，test_see / test_desk 两条照跑、
+# 两条假红。所以上面那条 $playerRe 宽判据要一起用（不写 "audio"——`audiodg`
+# 是系统常驻，那样等于这几条测试永远跳过）。
 $players = @(Get-Process -ErrorAction SilentlyContinue |
-    Where-Object { $playerNames -contains $_.ProcessName } |
+    Where-Object { ($playerNames -contains $_.ProcessName) -or ($_.ProcessName -match $playerRe) } |
     Select-Object -ExpandProperty ProcessName -Unique)
 
 if ($fgNote) {
     $envNotes += $fgNote
     $skip["test_see.py"] = "$fgNote 盖着，真窗口点击会被系统拒（有失败样本 work\see-fail.txt）"
     $skip["test_approval.py"] = "$fgNote 盖着，确认弹窗抢不到焦点，会等到超时"
+    $skip["test_desk.py"] = "$fgNote 盖着，它那条「点在自己窗口上、被点前台」抢不回前台"
 } elseif ($players.Count -gt 0) {
-    $envNotes += "播放器在跑：$($players -join '、')"
+    $envNotes += "前台：播放器在跑（$($players -join '、')）"
     $skip["test_see.py"] = "播放器在跑（$($players -join '、')），它的窗口会盖住测试台、点击被拒"
     $skip["test_approval.py"] = "播放器在跑（$($players -join '、')），弹窗抢不到焦点"
+    $skip["test_desk.py"] = "播放器在跑（$($players -join '、')），它盖住测试台，「点自己窗口」拿不回前台"
 } else {
     $envNotes += "前台：无全屏窗口、无播放器"
 }
