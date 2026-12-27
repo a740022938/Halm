@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from typing import Callable
 
 from core import config, context, events, store
@@ -29,6 +30,11 @@ class RemoteAgent:
         self._buffer: list[dict] = []
         self._thread: threading.Thread | None = None
         self._agent = self._build_agent(cfg)
+        # 自治长程任务：手机端自己一套 Runtime，跑在手机自己这个 agent 上，
+        # 不碰桌面主窗的会话与视图（两边各有各的账，互不打断）。
+        self._rt = None
+        self._auto_thread: threading.Thread | None = None
+        self._auto_waiting = False     # 停在 awaiting：等人在手机上确认验收标准
 
     def _build_agent(self, cfg: dict):
         from core.agent import Agent
@@ -83,7 +89,8 @@ class RemoteAgent:
 
     @property
     def busy(self) -> bool:
-        return self._busy
+        # awaiting 也算忙：验收标准没确认，任务还挂在那儿，别让人误以为是空闲会话
+        return self._busy or self._auto_waiting
 
     def history(self) -> list:
         return self._agent.session.messages
@@ -95,6 +102,8 @@ class RemoteAgent:
         images = list(images or [])
         if not text and not images:
             raise ValueError("说点什么再发")
+        if self._auto_waiting:
+            raise RuntimeError("自治任务在等你确认验收标准，先确认或停掉再聊")
         if self._busy:
             raise RuntimeError("这一轮还没说完，等它说完再发")
         self._agent.add_user(text, images or None)
@@ -125,7 +134,173 @@ class RemoteAgent:
         self._agent.resolve_grant(call_id, bool(allow))
 
     def stop(self) -> None:
+        # 正在跑自治任务时，停止按钮停的是这条任务（置终态 + 发 TASK_DONE 收口），
+        # 不是普通一轮对话。
+        if self._rt and self._rt.task and self._auto_live():
+            self.auto_stop()
+            return
         self._agent.stop()
+
+    # ── 自治长程任务（手机端自己一套：账同一份目录，执行流独立）────
+
+    def _auto_live(self) -> bool:
+        from core.autonomous import task as auto_task
+        t = self._rt.task if self._rt else None
+        return bool(t) and t.get("state") not in auto_task.TERMINAL
+
+    @staticmethod
+    def _auto_view(task) -> dict | None:
+        if not task:
+            return None
+        res = task.get("result") or {}
+        return {
+            "id": task.get("id") or "",
+            "title": task.get("title") or "",
+            "goal": task.get("goal") or "",
+            "state": task.get("state") or "",
+            "round": task.get("round", 0),
+            "rework": task.get("rework", 0),
+            "acceptance": task.get("acceptance") or [],
+            "accepted": bool(task.get("accepted")),
+            "summary": res.get("summary") or "",
+            "artifacts": task.get("artifacts") or [],
+            "updated": task.get("updated") or 0,
+        }
+
+    def auto_snapshot(self) -> dict:
+        """当前任务 + 未完成任务 + 最近几条终态，给手机端抽屉用。"""
+        from core.autonomous import task as auto_task
+        recent = [m for m in auto_task.list_meta(limit=30)
+                  if m["state"] in auto_task.TERMINAL][:8]
+        return {
+            "current": self._auto_view(self._rt.task if self._rt else None),
+            "active": auto_task.list_active(limit=50),
+            "recent": recent,
+            "busy": self.busy,
+            "waiting": self._auto_waiting,
+        }
+
+    def auto_start(self, goal: str) -> dict:
+        """手机上开一条自治任务：新会话 + 新 Runtime，后台线程推进。"""
+        goal = (goal or "").strip()
+        if not goal:
+            raise ValueError("目标不能空着")
+        if self.busy:
+            raise RuntimeError("手上有活没跑完，等它收工再开新任务")
+        from core.autonomous.runtime import Runtime
+        from core.session import Session
+
+        self._save_session()
+        sess = Session()
+        sess.mode = "autonomous"
+        self._agent.use_session(sess)
+        self._buffer.clear()
+        self._rt = Runtime(self._agent, self._on_event)
+        task = self._rt.start(goal, sess.id)
+        self._spawn_auto()
+        return self._auto_view(task)
+
+    def auto_resume(self, tid: str) -> dict:
+        """接着推进一条未完成任务（不重发初始目标，从断点续）。"""
+        tid = str(tid or "").strip()
+        if not tid:
+            raise ValueError("没给任务编号")
+        if self.busy:
+            raise RuntimeError("手上有活没跑完，等它收工再恢复")
+        from core.autonomous import task as auto_task
+        from core.autonomous.runtime import Runtime
+        from core.session import Session
+
+        try:
+            saved = auto_task.load(tid)        # 坏账 / 编号不对在这里抛
+        except ValueError:
+            raise
+        except OSError:
+            raise ValueError("找不到这条任务账（可能已经被删了）")
+        sess = None
+        sid = saved.get("session_id") or ""
+        if sid:
+            try:
+                sess = store.load(sid)
+            except Exception:                  # noqa: BLE001  会话丢了就开新的兜底
+                sess = None
+        self._save_session()
+        self._agent.use_session(sess or Session())
+        self._buffer.clear()
+        self._rt = Runtime(self._agent, self._on_event)
+        task = self._rt.load(tid)
+        chk = self._rt.resume_check or {}
+        self._spawn_auto()
+        return {
+            **self._auto_view(task),
+            "resume_check": {
+                "present": len(chk.get("present") or []),
+                "missing": len(chk.get("missing") or []),
+            },
+        }
+
+    def auto_confirm(self, acceptance: list = None) -> dict:
+        """确认（或改）验收标准后继续推进。"""
+        if not self._rt or not self._rt.task:
+            raise RuntimeError("没有在等的任务")
+        from core.autonomous import task as auto_task
+        if self._rt.task.get("state") != auto_task.AWAITING:
+            raise RuntimeError("这条任务现在不在等验收标准")
+        acc = acceptance if acceptance is not None else (
+            self._rt.task.get("acceptance") or [])
+        acc = [a for a in acc if isinstance(a, dict)]
+        if not acc:
+            # 空判据等于「没有验收标准」，跑起来必然回炉到触顶——先拦住交人补。
+            raise ValueError("至少要给一条验收判据：一条命令，或一个产物路径")
+        self._rt.confirm_acceptance(acc)
+        self._auto_waiting = False
+        self._spawn_auto()
+        return self._auto_view(self._rt.task)
+
+    def auto_stop(self) -> None:
+        if not self._rt:
+            return
+        try:
+            self._rt.stop()
+        finally:
+            self._auto_waiting = False
+
+    def _spawn_auto(self) -> None:
+        if self._auto_thread and self._auto_thread.is_alive():
+            # 刚停在 awaiting 的线程可能还在收尾：等一下，别让确认后推不动
+            if self._auto_thread is not threading.current_thread():
+                self._auto_thread.join(timeout=1.0)
+            if self._auto_thread.is_alive():
+                return
+        self._busy = True
+        self._auto_thread = threading.Thread(
+            target=self._auto_loop, daemon=True, name="phone-auto")
+        self._auto_thread.start()
+
+    def _auto_loop(self) -> None:
+        """等价桌面 AutonomousWorker：推状态机，awaiting / 终态就退出循环。"""
+        from core.autonomous import task as auto_task
+        try:
+            while True:
+                t = self._rt.task if self._rt else None
+                if not t or t["state"] in auto_task.TERMINAL:
+                    break
+                if t["state"] == auto_task.AWAITING:
+                    self._auto_waiting = True
+                    break
+                self._rt.advance()
+                t = self._rt.task
+                if t["state"] in auto_task.TERMINAL:
+                    break
+                if t["state"] == auto_task.AWAITING:
+                    self._auto_waiting = True
+                    break
+                time.sleep(float(self._rt.pause_seconds))
+        except Exception as e:                 # noqa: BLE001  别让线程静默死掉
+            self._on_event({"type": events.ERROR, "message": f"自治线程异常：{e}"})
+        finally:
+            self._busy = False
+            self._save_session()
 
     # ── 会话持久化（对齐桌面 data/sessions 同一份库）────────────
 

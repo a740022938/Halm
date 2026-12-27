@@ -123,6 +123,9 @@ def main():
     check("首页 200 且含标题", r.status == 200 and "Agent 手机端" in html, str(r.status))
     for mark in ("task_phase", "acceptance", "guard", "task_done", "chipTask", "renderTaskDone"):
         check(f"首页含自治任务渲染钩子 {mark}", mark in html, mark)
+    for mark in ('id="autoSheet"', "refreshAuto", "renderAutoCur", "AUTO_TERMINAL",
+                 'id="autoBtn"', "/api/auto/start", "/api/auto/resume"):
+        check(f"首页含自治任务入口钩子 {mark}", mark in html, mark)
 
     # 状态接口
     r = _get(base, "/api/state", token)
@@ -370,6 +373,94 @@ def main():
         check("回传图文件回传 200 且字节一致",
               r.status == 200 and r.read() == png, str(r.status))
     check("不认的附件 id 被拒", ps._register_att("ffffffffffffffff") is None)
+
+    # ── 自治任务：入口路由与产物脱敏（打桩，不真跑模型）──
+    print("2e. 自治任务入口")
+    r = _get(base, "/api/auto", token)
+    snap = json.loads(r.read().decode("utf-8"))
+    check("自治快照有 current/active/recent",
+          "current" in snap and "active" in snap and "recent" in snap, str(snap))
+    check("当前无任务时 current 为空", snap["current"] is None, str(snap["current"]))
+
+    st, j = _post_body("/api/auto/start", {"goal": "  "})
+    check("空目标被拒 400", st == 400, str((st, j)))
+
+    calls = {}
+
+    def _fake_start(goal):
+        calls["start"] = goal
+        return {"id": "a20260101-000000-abcd", "title": "打桩任务", "goal": goal,
+                "state": "planning", "round": 0, "rework": 0, "acceptance": [],
+                "accepted": False, "summary": "", "artifacts": [], "updated": 0}
+
+    def _fake_resume(tid):
+        calls["resume"] = tid
+        if tid != "a20260101-000000-abcd":
+            raise ValueError("找不到这条任务账（可能已经被删了）")
+        return {"id": tid, "title": "打桩任务", "goal": "g", "state": "running",
+                "round": 2, "rework": 0, "acceptance": [], "accepted": True,
+                "summary": "", "artifacts": [], "updated": 0}
+
+    def _fake_confirm(acc):
+        calls["confirm"] = acc
+        raise RuntimeError("这条任务现在不在等验收标准")
+
+    real_start, real_resume, real_confirm = (remote.auto_start, remote.auto_resume,
+                                             remote.auto_confirm)
+    remote.auto_start, remote.auto_resume, remote.auto_confirm = (
+        _fake_start, _fake_resume, _fake_confirm)
+    try:
+        st, j = _post_body("/api/auto/start", {"goal": "把 out.png 生出来"})
+        check("开任务 200 且目标递到位",
+              st == 200 and j.get("ok") and calls.get("start") == "把 out.png 生出来",
+              str((st, j)))
+
+        st, j = _post_body("/api/auto/resume", {"tid": "a20260101-000000-abcd"})
+        check("续跑 200 且带 tid",
+              st == 200 and j.get("ok") and calls.get("resume") == "a20260101-000000-abcd",
+              str((st, j)))
+
+        st, j = _post_body("/api/auto/resume", {"tid": "a20200101-000000-zzzz"})
+        check("续跑不存在的账 400 带原因",
+              st == 400 and "找不到" in str(j.get("error")), str((st, j)))
+
+        st, j = _post_body("/api/auto/confirm", {"acceptance": []})
+        check("确认不在等待态回 409", st == 409, str((st, j)))
+    finally:
+        remote.auto_start, remote.auto_resume, remote.auto_confirm = (
+            real_start, real_resume, real_confirm)
+
+    st, j = _post_body("/api/auto/stop", {})
+    check("停止（无任务）幂等 200", st == 200 and j.get("ok"), str((st, j)))
+
+    # 空判据不许确认：否则一定会回炉到触顶（真机上就是这么暴露的）
+    class _FakeRt:
+        task = {"id": "a1", "state": "awaiting", "acceptance": []}
+
+        def confirm_acceptance(self, acc):     # 不该被调到
+            raise AssertionError("空判据不该进 confirm_acceptance")
+
+        def stop(self):
+            pass
+
+    remote._rt = _FakeRt()
+    try:
+        try:
+            remote.auto_confirm([])
+            check("空判据被拒", False)
+        except ValueError as e:
+            check("空判据被拒", "至少" in str(e), str(e))
+    finally:
+        remote._rt = None
+
+    view = ps._wrap_auto({"id": "x", "title": "t", "state": "done",
+                          "artifacts": [{"path": str(art), "name": "out.png",
+                                         "kind": "image", "size": len(png)}]})
+    check("自治视图产物换 file token",
+          bool(view["artifacts"]) and bool(view["artifacts"][0].get("file"))
+          and "path" not in view["artifacts"][0], str(view))
+    check("自治视图不下发绝对路径",
+          str(art) not in json.dumps(view, ensure_ascii=False), str(view))
 
     # SSE：订阅后事件回流
     print("3. SSE 事件回流")

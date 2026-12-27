@@ -258,6 +258,31 @@ PAGE = r"""<!DOCTYPE html>
     border-radius: 10px; padding: 10px 12px; font-size: 14px; font-family: inherit; }
   .pick button.on { border-color: var(--me); color: var(--me); background: var(--chip); }
 
+  /* 自治任务抽屉 */
+  .drawer textarea { width: 100%; min-height: 64px; max-height: 26vh; font-size: 14px; }
+  .auto-card { border: 1px solid var(--me); border-radius: 12px; padding: 10px 12px;
+    display: flex; flex-direction: column; gap: 8px; background: var(--chip); }
+  .auto-card .ac-head { display: flex; align-items: center; gap: 8px; font-size: 14px; min-width: 0; }
+  .auto-card .ac-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .auto-card .stamp { flex: 0 0 auto; font-size: 11px; border-radius: 999px; padding: 1px 8px;
+    border: 1px solid var(--line); color: var(--sub); }
+  .auto-card .stamp.ok { color: var(--ok); border-color: var(--ok); }
+  .auto-card .stamp.bad { color: var(--warn); border-color: var(--warn); }
+  .auto-card .ac-meta { font-size: 12px; color: var(--sub); }
+  .auto-card .row { display: flex; gap: 8px; }
+  .auto-card .row button { flex: 1; }
+  .auto-acc { display: flex; flex-direction: column; gap: 4px; }
+  .auto-acc .ar { display: flex; gap: 6px; font-size: 12px; line-height: 1.45; }
+  .auto-acc .ar .ix { flex: 0 0 auto; color: var(--sub); }
+  .auto-card .auto-lab { font-size: 12px; color: var(--sub); display: flex; flex-direction: column; gap: 4px; }
+  .auto-item { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+    display: flex; gap: 10px; align-items: center; }
+  .auto-item.cur { border-color: var(--me); background: var(--chip); }
+  .auto-item .ai-main { flex: 1; min-width: 0; }
+  .auto-item .ai-t { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .auto-item .ai-s { font-size: 12px; color: var(--sub); margin-top: 2px; }
+  .auto-item .ai-go { flex: 0 0 auto; font-size: 12px; padding: 6px 10px; }
+
   #toast { position: fixed; left: 50%; bottom: 96px; transform: translate(-50%, 12px); z-index: 30;
     background: rgba(20,24,32,.92); color: #fff; font-size: 13px; padding: 8px 14px; border-radius: 999px;
     opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s; }
@@ -271,6 +296,7 @@ PAGE = r"""<!DOCTYPE html>
       <button class="title" id="titleBtn"><span id="sessTitle">Agent 手机端</span></button>
       <div class="status"><span class="dot" id="dot"></span><span id="stat">连接中…</span></div>
       <div class="hact">
+        <button id="autoBtn" class="icon-btn" title="自治任务">🤖</button>
         <button id="sessionsBtn" class="icon-btn" title="会话">☰</button>
         <button id="gear" class="icon-btn" title="设置">⚙</button>
       </div>
@@ -278,7 +304,7 @@ PAGE = r"""<!DOCTYPE html>
     <div class="chips">
       <button class="chip" id="chipModel" title="切换模型">模型</button>
       <button class="chip ghost" id="chipThink" title="切换思考">思考 自动</button>
-      <span class="chip ghost" id="chipTask" style="display:none">任务</span>
+      <button class="chip ghost" id="chipTask" style="display:none" title="自治任务">任务</button>
       <span class="chip ghost" id="chipCtx" style="display:none">上下文</span>
       <span class="chip ghost" id="chipPerf" style="display:none">速度</span>
     </div>
@@ -301,6 +327,19 @@ PAGE = r"""<!DOCTYPE html>
     <div class="head"><h3>切换模型</h3><button class="close" id="closeModel">×</button></div>
     <div class="meta" id="modelMeta"></div>
     <div class="pick" id="modelPick"></div>
+  </div>
+
+  <div class="drawer" id="autoSheet">
+    <div class="head"><h3>自治任务</h3><button class="close" id="closeAuto" title="关闭">×</button></div>
+    <div id="autoCur"></div>
+    <div class="sect">开新任务</div>
+    <textarea id="autoGoal" rows="3" placeholder="要它独立做完什么？写清产物、怎么算过，越具体越省来回"></textarea>
+    <div class="row"><button class="act primary" id="autoGo">开始跑</button></div>
+    <div class="sect" id="autoActTitle" style="display:none">未完成 · 可续跑</div>
+    <div class="sess-list" id="autoAct"></div>
+    <div class="sect" id="autoHisTitle" style="display:none">最近结束</div>
+    <div class="sess-list" id="autoHis"></div>
+    <div class="note-err" id="autoErr"></div>
   </div>
 
   <div class="drawer" id="settings">
@@ -413,6 +452,10 @@ const selThink = $("selThink"), selSpeak = $("selSpeak"), selVoice = $("selVoice
 const selRate = $("selRate"), selMode = $("selMode");
 const voiceDiag = $("voiceDiag"), setMeta = $("setMeta"), setErr = $("setErr");
 const btnSave = $("btnSave"), btnCancel = $("btnCancel"), newSessionBtn = $("newSession");
+const autoBtn = $("autoBtn"), autoSheet = $("autoSheet"), closeAuto = $("closeAuto");
+const autoCur = $("autoCur"), autoGoal = $("autoGoal"), autoGo = $("autoGo");
+const autoAct = $("autoAct"), autoHis = $("autoHis"), autoErr = $("autoErr");
+const autoActTitle = $("autoActTitle"), autoHisTitle = $("autoHisTitle");
 
 let busy = false;
 let curRaw = "";          // 本轮回复的原文（增量拼）
@@ -1200,10 +1243,23 @@ function handle(ev) {
     }
     case "plan":
     case "task_plan": renderPlan(ev); break;
-    case "task_phase": renderPhase(ev); break;
-    case "acceptance": renderAcceptance(ev); break;
+    case "task_phase": {
+      renderPhase(ev);
+      if (autoSheet.classList.contains("open")) refreshAuto(true);
+      if (ev.state === "awaiting") toast("任务在等你确认验收标准（点 🤖）");
+      break;
+    }
+    case "acceptance":
+      renderAcceptance(ev);
+      if (autoSheet.classList.contains("open")) refreshAuto(true);
+      break;
     case "guard": renderGuard(ev); break;
-    case "task_done": renderTaskDone(ev); break;
+    case "task_done": {
+      renderTaskDone(ev);
+      refreshAuto(true);
+      setBusy(false);
+      break;
+    }
     case "question": renderQuestion(ev); break;
     case "approval": renderApproval(ev); break;
     case "grant": renderGrant(ev); break;
@@ -1460,7 +1516,7 @@ stopBtn.onclick = async () => {
 };
 
 // ── 抽屉 ──────────────────────────────────────────────
-const DRAWERS = [settingsBox, sessionsBox, modelSheet];
+const DRAWERS = [settingsBox, sessionsBox, modelSheet, autoSheet];
 function toggleDrawer(box, open) {
   const on = open == null ? !box.classList.contains("open") : open;
   DRAWERS.forEach(b => b.classList.remove("open"));
@@ -1478,6 +1534,155 @@ mask.onclick = () => {
 closeBtn.onclick = () => toggleDrawer(settingsBox, false);
 closeSessionsBtn.onclick = () => toggleDrawer(sessionsBox, false);
 let lastSessions = [];
+
+// ── 自治任务：抽屉里发起 / 续跑 / 确认验收 ──────────────
+const AUTO_TERMINAL = new Set(["done", "blocked", "stopped", "failed"]);
+let autoSnap = null;
+let autoBusy = false;
+
+function renderAutoCur(t) {
+  autoCur.innerHTML = "";
+  if (!t || !t.id) return;
+  const [text, cls] = taskLabel(t.state);
+  const bits = [];
+  if (t.round) bits.push("第 " + t.round + " 轮");
+  if (t.rework) bits.push("回炉 " + t.rework);
+  if (t.updated) bits.push(fmtTime(t.updated));
+  const box = document.createElement("div");
+  box.className = "auto-card";
+  let html = `<div class="ac-head"><b>${esc(t.title || t.goal || "任务")}</b>` +
+    `<span class="stamp ${cls === "ok" ? "ok" : (cls === "warn" ? "bad" : "")}">${esc(text)}</span></div>` +
+    (bits.length ? `<div class="ac-meta">${esc(bits.join(" · "))}</div>` : "");
+  if (t.state === "awaiting") {
+    const acc = t.acceptance || [];
+    const preCmd = acc.filter(a => a.kind === "exit_code" || a.kind === "tests")
+      .map(a => a.cmd || "").filter(Boolean).join("\n");
+    const preFiles = acc.filter(a => a.kind === "file" || a.kind === "build_exe")
+      .map(a => a.path || "").filter(Boolean).join("\n");
+    html += `<div class="ac-meta">验收怎么算过（至少一条，回炉沿用不放宽）：</div>` +
+      `<label class="auto-lab">命令（tests，留空不设）` +
+      `<input id="accCmd" autocomplete="off" value="${esc(preCmd || "python -m pytest -q")}"></label>` +
+      `<label class="auto-lab">产物路径（file，一行一个）` +
+      `<textarea id="accFiles" rows="2" placeholder="D:\\agent-work\\out.png">${esc(preFiles)}</textarea></label>`;
+  }
+  box.innerHTML = html;
+  const row = document.createElement("div");
+  row.className = "row";
+  if (t.state === "awaiting") {
+    const ok = document.createElement("button");
+    ok.className = "act primary";
+    ok.textContent = "确认，开始执行";
+    ok.onclick = () => {
+      const cmdEl = box.querySelector("#accCmd");
+      const fileEl = box.querySelector("#accFiles");
+      const cmd = ((cmdEl && cmdEl.value) || "").trim();
+      const files = ((fileEl && fileEl.value) || "").split(/\r?\n/)
+        .map(s => s.trim()).filter(Boolean);
+      const accept = [];
+      if (cmd) accept.push({ kind: "tests", cmd, timeout: 120, note: "手机端确认的验收命令" });
+      files.forEach(p => accept.push({ kind: "file", path: p }));
+      if (!accept.length) { toast("至少填一条：命令或产物路径"); return; }
+      autoCall("/api/auto/confirm", { acceptance: accept }, "已确认，开始执行");
+    };
+    row.appendChild(ok);
+  }
+  if (!AUTO_TERMINAL.has(t.state)) {
+    const stop = document.createElement("button");
+    stop.className = "act";
+    stop.textContent = "停掉";
+    stop.onclick = () => autoCall("/api/auto/stop", {}, "已停");
+    row.appendChild(stop);
+  }
+  if (row.children.length) box.appendChild(row);
+  autoCur.appendChild(box);
+}
+
+function renderAutoList(box, titleEl, list, cur, resumable) {
+  box.innerHTML = "";
+  titleEl.style.display = (list && list.length) ? "" : "none";
+  (list || []).forEach(m => {
+    const [text] = taskLabel(m.state);
+    const item = document.createElement("div");
+    item.className = "auto-item" + (cur && cur.id === m.id ? " cur" : "");
+    const bits = [text];
+    if (m.round) bits.push("第 " + m.round + " 轮");
+    if (m.rework) bits.push("回炉 " + m.rework);
+    if (m.updated) bits.push(fmtTime(m.updated));
+    const main = document.createElement("div");
+    main.className = "ai-main";
+    main.innerHTML = `<div class="ai-t">${esc(m.title || m.goal || "任务")}</div>` +
+      `<div class="ai-s">${esc(bits.join(" · "))}</div>`;
+    item.appendChild(main);
+    if (resumable) {
+      const go = document.createElement("button");
+      go.className = "act ai-go";
+      go.textContent = "接着跑";
+      go.onclick = () => {
+        if (!confirm("从断点接着推进这条任务？不会重发初始目标。")) return;
+        autoCall("/api/auto/resume", { tid: m.id }, "已接着跑");
+      };
+      item.appendChild(go);
+    }
+    box.appendChild(item);
+  });
+}
+
+async function refreshAuto(silent) {
+  const q = TOKEN ? "?token=" + encodeURIComponent(TOKEN) : "";
+  try {
+    const r = await fetch("/api/auto" + q);
+    if (r.status === 401) return null;
+    autoSnap = await r.json();
+  } catch (_) { return null; }
+  const cur = autoSnap.current;
+  renderAutoCur(cur);
+  const active = (autoSnap.active || []).filter(m => !cur || m.id !== cur.id);
+  renderAutoList(autoAct, autoActTitle, active, cur, true);
+  renderAutoList(autoHis, autoHisTitle, autoSnap.recent || [], cur, false);
+  if (cur && cur.id) paintTaskChip(cur.state);
+  const live = !!(cur && cur.id && !AUTO_TERMINAL.has(cur.state));
+  if (live) { autoBusy = true; setBusy(true); }
+  else if (autoBusy) { autoBusy = false; setBusy(false); }
+  if (!silent) autoErr.textContent = "";
+  return autoSnap;
+}
+
+async function autoCall(path, body, okMsg) {
+  autoErr.textContent = "";
+  const r = await postJSON(path, body || {});
+  const j = await r.json().catch(() => ({}));
+  if (j.ok) {
+    if (okMsg) toast(okMsg);
+    await refreshAuto(true);
+  } else {
+    autoErr.textContent = j.error || "没成功";
+    toast(j.error || "没成功");
+  }
+  return j;
+}
+
+autoBtn.onclick = async () => {
+  if (autoSheet.classList.contains("open")) { toggleDrawer(autoSheet, false); return; }
+  await refreshAuto(true);
+  toggleDrawer(autoSheet, true);
+};
+chipTask.onclick = () => autoBtn.onclick();
+closeAuto.onclick = () => toggleDrawer(autoSheet, false);
+autoGo.onclick = async () => {
+  const goal = autoGoal.value.trim();
+  if (!goal) { autoErr.textContent = "先写清要它干什么"; return; }
+  autoGo.disabled = true;
+  const j = await autoCall("/api/auto/start", { goal }, "已开跑");
+  autoGo.disabled = false;
+  if (j && j.ok) {
+    autoGoal.value = "";
+    toggleDrawer(autoSheet, false);
+    addDiv("note", "🤖 自治任务已开跑，过程实时推到这里");
+    autoBusy = true;
+    setBusy(true);
+    scrollEnd();
+  }
+};
 
 // 模型快切
 chipModel.onclick = () => {
@@ -1590,7 +1795,7 @@ function connect() {
     statEl.textContent = "连接断开，重连中…";
   };
 }
-loadState().then(connect);
+loadState().then(() => { refreshAuto(true); connect(); });
 </script>
 </body>
 </html>

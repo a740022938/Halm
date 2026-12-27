@@ -187,6 +187,24 @@ class PhoneServer:
             out.append(m)
         return out
 
+    def _wrap_auto(self, task):
+        """自治任务视图里的产物路径换成文件 token（与 task_done 事件同口径）。"""
+        if not isinstance(task, dict):
+            return task
+        out = dict(task)
+        arts = []
+        for a in task.get("artifacts") or []:
+            if not isinstance(a, dict):
+                continue
+            tok = self._register_file(a.get("path"))
+            if not tok:
+                continue
+            arts.append({"name": a.get("name") or Path(str(a.get("path"))).name,
+                         "kind": a.get("kind") or "file",
+                         "size": a.get("size"), "file": tok})
+        out["artifacts"] = arts
+        return out
+
     # ── 生命周期 ──────────────────────────────────────────────
 
     def start(self) -> None:
@@ -297,6 +315,10 @@ class _Handler(BaseHTTPRequestHandler):
             })
         elif path == "/api/sessions":
             self._json({"sessions": self._phone().remote.list_sessions()})
+        elif path == "/api/auto":
+            snap = self._phone().remote.auto_snapshot()
+            snap["current"] = self._phone()._wrap_auto(snap.get("current"))
+            self._json(snap)
         elif path == "/qr":
             self._qr()
         elif path.startswith("/file/"):
@@ -518,6 +540,43 @@ class _Handler(BaseHTTPRequestHandler):
                 self._json({"ok": False, "error": str(e)}, 400)
             except RuntimeError as e:
                 self._json({"ok": False, "error": str(e)}, 409)
+            return
+
+        # ── 自治长程任务 ──────────────────────────────────────
+        if path == "/api/auto/start":
+            try:
+                task = remote.auto_start(str(body.get("goal", "")))
+                self._json({"ok": True, "task": self._phone()._wrap_auto(task)})
+            except ValueError as e:
+                self._json({"ok": False, "error": str(e)}, 400)
+            except RuntimeError as e:
+                self._json({"ok": False, "error": str(e)}, 409)
+            return
+
+        if path == "/api/auto/resume":
+            try:
+                task = remote.auto_resume(str(body.get("tid", "")))
+                self._json({"ok": True, "task": self._phone()._wrap_auto(task)})
+            except ValueError as e:
+                self._json({"ok": False, "error": str(e)}, 400)
+            except RuntimeError as e:
+                self._json({"ok": False, "error": str(e)}, 409)
+            return
+
+        if path == "/api/auto/confirm":
+            try:
+                acc = body.get("acceptance")
+                task = remote.auto_confirm(acc if isinstance(acc, list) else None)
+                self._json({"ok": True, "task": self._phone()._wrap_auto(task)})
+            except ValueError as e:
+                self._json({"ok": False, "error": str(e)}, 400)
+            except RuntimeError as e:
+                self._json({"ok": False, "error": str(e)}, 409)
+            return
+
+        if path == "/api/auto/stop":
+            remote.auto_stop()
+            self._json({"ok": True})
             return
 
         self._json({"error": "not found"}, 404)
