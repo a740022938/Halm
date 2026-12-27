@@ -49,6 +49,11 @@ _STATE_COLOR = {
     taskmod.FAILED: "err",
 }
 
+# 概览右列的最小宽：靠右对齐的数值列一旦被按 0 宽算过，整列就一个字都不画。
+# 给它一个地板，宽度再紧也留得住数字（与性能监视窗的 VAL_MIN_W 同一个思路）。
+_VAL_MIN_W = 72
+_PLAN_COUNT_MIN_W = 48
+
 # 计划行：状态 → (右侧文案, 主题色键, 圆点符号)。doing 圆点里填步骤序号。
 _PLAN_META = {
     "done":  ("已完成", "ok",     "✓"),
@@ -323,6 +328,7 @@ class ObserverWindow(QDialog):
         self._step_fail = 0
         self._token_total = 0
         self._model = ""
+        self._usage_src = None
         self._t0 = time.monotonic()
         self._filter = "all"
 
@@ -394,6 +400,7 @@ class ObserverWindow(QDialog):
         scroll.setFrameShape(QScrollArea.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         host = QWidget()
+        self._ov_host = host
         self._ov = QVBoxLayout(host)
         self._ov.setContentsMargins(2, 2, 2, 2)
         self._ov.setSpacing(4)
@@ -412,6 +419,7 @@ class ObserverWindow(QDialog):
             lab.setObjectName("muted")
             val = QLabel("—")
             val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            val.setMinimumWidth(_VAL_MIN_W)
             row.addWidget(lab)
             row.addStretch(1)
             row.addWidget(val)
@@ -424,6 +432,7 @@ class ObserverWindow(QDialog):
         plan_title.setObjectName("sideTitle")
         self._plan_count = QLabel("0 步")
         self._plan_count.setObjectName("planCount")
+        self._plan_count.setMinimumWidth(_PLAN_COUNT_MIN_W)
         plan_head.addWidget(plan_title)
         plan_head.addStretch(1)
         plan_head.addWidget(self._plan_count)
@@ -454,6 +463,15 @@ class ObserverWindow(QDialog):
 
     def set_model(self, name: str) -> None:
         self._model = name or ""
+        self._refresh_overview()
+
+    def set_usage_source(self, fn) -> None:
+        """给一个「随时能读当前累计 token」的函数。
+
+        概览的秒表每秒读它一次，Token 总消耗就不用等一轮流结束的 USAGE
+        事件才跳一下；USAGE 到了照样收（两边都推进度，取大的那个，不重复加）。
+        """
+        self._usage_src = fn
         self._refresh_overview()
 
     def set_title(self, text: str) -> None:
@@ -591,12 +609,29 @@ class ObserverWindow(QDialog):
         self._metrics["steps"].setText(
             f"{total}（成{self._step_ok}败{self._step_fail}）")
         self._metrics["model"].setText(self._model or "—")
-        self._metrics["token"].setText(f"{self._token_total:,}")
+        self._sync_tokens()
         elapsed = int(time.monotonic() - self._t0)
         self._metrics["elapsed"].setText(f"{elapsed // 60}:{elapsed % 60:02d}")
         # 秒表顺带刷新当前块头耗时（已收口块 _span 定稿，不会被带动）
         if self._cur is not None:
             self._cur._paint_head()
+
+    def _sync_tokens(self) -> None:
+        """Token 总消耗：先跟自己记的账比，能从会话读到的更大就追上去。
+
+        流式里每拿到一段用量，会话的 usage 就在涨；秒表每秒过一遍这里，
+        数字就是实时跳的。块头的 tok 也跟着补差额，两边不打架。
+        """
+        if self._usage_src is not None:
+            try:
+                live = int((self._usage_src() or {}).get("total") or 0)
+            except Exception:    # noqa: BLE001  # silent-ok: 读不到就沿用事件账，概览不该为它停
+                live = 0
+            if live > self._token_total:
+                if self._cur is not None:
+                    self._cur.add_tokens(live - self._token_total)
+                self._token_total = live
+        self._metrics["token"].setText(f"{self._token_total:,}")
 
     def _on_filter(self, _idx: int) -> None:
         self._filter = self.filter_box.currentData()
@@ -644,6 +679,14 @@ class ObserverWindow(QDialog):
         self.task_title.setText("")
         self._metrics["round"].setText("—")
         self._metrics["rework"].setText("—")
+        self._refresh_overview()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        # 这个窗是「X 只隐藏、下次复用」的常驻实例。隐藏期间左栏可能被按
+        # 0 宽算过一轮，再显示时靠右对齐的数值列会整列一个字都不画（只剩
+        # 左边的标签）。窗口真出来后强制把左栏布局重排一遍，数字就回来。
+        QTimer.singleShot(0, self._ov.activate)
         self._refresh_overview()
 
     def closeEvent(self, event) -> None:

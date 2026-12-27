@@ -197,6 +197,8 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
             self.observer = ObserverWindow(self)
         act = self._active()
         self.observer.set_model(config.short_model(act.get("model") or ""))
+        # 概览的 Token 总消耗每秒跟会话的实时用量刷一次，不等流结束的 USAGE
+        self.observer.set_usage_source(self.ctl.session_usage)
         task = self.ctl.runtime_task()
         self.observer.set_title((task or {}).get("title") or "")
         self.observer.show()

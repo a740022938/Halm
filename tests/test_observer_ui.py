@@ -236,6 +236,30 @@ def main():
                                    "round": 1, "rework": 0, "note": "x"})
     ok(len(hc.observer._blocks) == 0, "普通聊天会话不喂观察窗")
 
+    # 复用实例再显示时，右列数值不能整列消失（真机上出过的 bug）
+    ok(all(lb.minimumWidth() >= 72 for lb in w._metrics.values()),
+       "六个概览值都有最小宽，宽度再紧也留得住数字")
+    ok(w._plan_count.minimumWidth() >= 48, "计划步数有最小宽")
+    ok(hasattr(w, "showEvent"), "观察窗有 showEvent（显示时强制重排左栏）")
+
+    # Token 实时刷新：源里涨了，秒表这一过就追上（不必等 USAGE 事件）
+    live = {"total": 1000}
+    w2 = ObserverWindow()
+    w2.set_usage_source(lambda: live)
+    ok(w2._metrics["token"].text() == "1,000", "接上用量源后 Token 就地显示")
+    live["total"] = 4200
+    w2._refresh_overview()
+    ok(w2._metrics["token"].text() == "4,200", "用量源涨了，概览 Token 跟着涨")
+    live["total"] = 300
+    w2._refresh_overview()
+    ok(w2._metrics["token"].text() == "4,200", "用量源变小不倒扣（只追大不回头）")
+    ok(w2._clock.interval() == 1000, "概览秒表 1 秒一刷（Token 也就 1 秒一跳）")
+    # 源抛异常不该把概览带崩
+    w2.set_usage_source(lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+    w2._refresh_overview()
+    ok(w2._metrics["token"].text() == "4,200", "用量源报错时沿用已有账，不崩")
+    w2.close()
+
     w.close()
     print(f"\n观察窗测试 {PASS + FAIL}/{PASS + FAIL}，"
           f"通过 {PASS}，失败 {FAIL}")
