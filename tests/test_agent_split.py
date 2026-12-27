@@ -31,6 +31,7 @@ from core.agent_dialog import DialogsMixin  # noqa: E402
 from core.agent_emit import EmitMixin  # noqa: E402
 from core.agent_finish import FinishMixin  # noqa: E402
 from core.agent_state import StateMixin  # noqa: E402
+from core.agent_tools import LoopToolsMixin  # noqa: E402
 
 MIXIN_METHODS = {
     DialogsMixin: ["_ask", "resolve_approval", "_ask_user", "resolve_answer",
@@ -42,6 +43,8 @@ MIXIN_METHODS = {
                  "_ratio_key", "_reconcile_vision", "thinking_on", "add_user",
                  "reset", "_memory_candidates"],
     FinishMixin: ["_finish", "_abort", "_close_turn", "_wall_stop", "_limit_wrap"],
+    LoopToolsMixin: ["_guard", "_par_ok", "_batches", "_run_group", "_exec_one",
+                     "_hide_secrets", "_trace_tool", "_call_key"],
 }
 
 print("mixin 组成")
@@ -49,7 +52,7 @@ mro = A.Agent.__mro__
 for m in MIXIN_METHODS:
     ok(m in mro, f"{m.__name__} 在 Agent 的 MRO 里")
 
-print("33 个方法各就各位")
+print("41 个方法各就各位")
 for m, names in MIXIN_METHODS.items():
     missing = [n for n in names if not hasattr(m, n)]
     ok(not missing, f"{m.__name__} 的 {len(names)} 个方法齐" + (f"，缺 {missing}" if missing else ""))
@@ -59,8 +62,14 @@ own = {n for n in A.Agent.__dict__ if not n.startswith("__")}
 dup = sorted(own & {n for names in MIXIN_METHODS.values() for n in names})
 ok(not dup, f"Agent 自己没重复定义已搬走的方法（多出 {dup}）" if dup else "Agent 自己没重复定义已搬走的方法")
 
+# 循环骨架只该剩这三样：构造、一轮、停
+ok(own == {"run", "stop"} and "__init__" in A.Agent.__dict__,
+   f"Agent 自己只剩 __init__ / run / stop（实际 {sorted(own)}）")
+
 total = sum(len(v) for v in MIXIN_METHODS.values())
-ok(total == 33, f"搬走的正好 33 个（数到 {total}）")
+ok(total == 41, f"搬走的正好 41 个（数到 {total}）")
+ok(A.Agent.MAX_PAR == 4 and "MAX_PAR" in LoopToolsMixin.__dict__,
+   "MAX_PAR 跟着 _batches 走（Agent.MAX_PAR 靠继承仍是 4）")
 
 print("agent_prompt 是纯函数区")
 src = (ROOT / "core" / "agent_prompt.py").read_text(encoding="utf-8")
@@ -72,7 +81,8 @@ ok("ClassDef" not in kinds, "里面没有类（只有函数与常量）")
 ok("global " not in src and "nonlocal " not in src, "没有 global / nonlocal（不共享可变状态）")
 
 print("不成环")
-for f in ("agent_prompt", "agent_dialog", "agent_emit", "agent_state", "agent_finish"):
+for f in ("agent_prompt", "agent_dialog", "agent_emit", "agent_state",
+          "agent_finish", "agent_tools"):
     p = ROOT / "core" / f"{f}.py"
     hits = []
     for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
