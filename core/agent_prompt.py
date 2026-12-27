@@ -19,7 +19,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from . import attach, config, memory, ocr, pending, presets, projects, store
+from . import abilities, attach, config, memory, ocr, pending, presets, projects, store
 from .tools import registry as treg
 
 def jobs_brief(ev: list) -> str:
@@ -431,12 +431,18 @@ def _groups_for(cfg: dict, session) -> set:
 
     认场景炸了就退回基础组——工具挂少一件还能 enable_group 揽回来，
     挂不上（抛异常）就是整轮没法动手，两害取其轻。
+
+    底栏那五颗能力开关（core/abilities.py）压在这里：人按开的组并进来，
+    并从厂房锁里摘掉——猜的场景不该盖掉人明说的话。
     """
+    on = getattr(session, "abilities", None)
     try:
         text = presets.ask_text(getattr(session, "messages", []))
         groups, names = presets.pick(text, cfg)
         # 厂房锁：酿酒场景这一轮锁掉文件/命令/代码组，只留车间接口（人话工具）。
-        treg.set_deny(presets.lock_for(names))
+        # 人手动开着的组不算锁——先合并，再交给 registry。
+        groups, deny = abilities.apply(groups, presets.lock_for(names), on)
+        treg.set_deny(deny)
         return groups                        # None = 配置里关了懒加载，全量下发
     except Exception:                              # noqa: BLE001
         treg.set_deny(())

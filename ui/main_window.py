@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QScrollArea, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from core import config, jobs, mcpcfg, searxng, store, tools
+from core import abilities, config, jobs, mcpcfg, searxng, store, tools
 from core.agent import Agent
 from core.phone import PhoneServer, netutil
 from core.session import Session
@@ -33,6 +33,7 @@ from ui.window.controls import (
     ACCESS_ITEMS, MAX_W, MIN_CENTER_W, RIGHT_INIT, RIGHT_W, THINK_ITEMS,
     _Composer, _ComposerBox, _ColBox, _FitScroll, _tiny,
 )
+from ui.window.abilitybar import AbilityMixin
 from ui.window.attach import AttachMixin
 from ui.window.common import CommonMixin
 from ui.window.events import EventsMixin
@@ -52,6 +53,7 @@ from ui.worker import AgentWorker
 
 
 class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
+                AbilityMixin,
                 RightPaneMixin, ModelMenuMixin, SettingsMixin, SessionMixin,
                 RunnerMixin, AttachMixin, EventsMixin, QMainWindow):
     web_ready = Signal(bool, str)       # 本地搜索预热结果（ok, 说明）
@@ -453,6 +455,23 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         self.access_box.currentIndexChanged.connect(self._on_access_changed)
         h.addWidget(self.access_box)
 
+        # 能力胶囊：人明说要哪套工具（core/abilities.py）。
+        # 和上面两个下拉同一种药丸长相，点亮只换字和浅底。
+        # 高度不写死——取旁边下拉的 sizeHint，DPI 缩放到 150% 也跟得上。
+        self.ability_chips = {}
+        for cap in abilities.items():
+            b = QPushButton(cap["name"])
+            b.setObjectName("abilityChip")
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setToolTip(cap["hint"] + "\n点一下按开，再点一下关掉；下一轮生效")
+            b.clicked.connect(lambda on, k=cap["key"]: self._on_ability(k, on))
+            h.addWidget(b)
+            self.ability_chips[cap["key"]] = b
+        ref_h = self.think_box.sizeHint().height()
+        for b in self.ability_chips.values():
+            b.setFixedHeight(ref_h)
+
         h.addStretch(1)
 
         # 唯一的常驻提示位。平时空着，有事才亮一个黄点加一句话。
@@ -463,6 +482,7 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         h.addWidget(self.composer_hint)
 
         self._sync_bar()        # 启动时 apply_config 跑在 bar 建出来之前，这里补一次
+        self._sync_abilities()  # 记住的能力开关（会话里存着）按回来，别让按钮假装全关
         return bar
 
     # ---------- 控制条 ----------

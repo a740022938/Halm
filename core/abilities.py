@@ -1,0 +1,116 @@
+"""底栏那五颗能力开关：人明说要哪套工具，压过场景锁。
+
+为什么要有这一层：场景识别（`core/presets.py`）是**猜**。说一句「看一眼精酿啤酒那锅」，
+这一轮就被认成虚拟酿酒车间，文件组整轮锁死；于是模型手上真的没有 `read_file`，
+它说「这一轮没有办法读这个 PDF」是实话，但用户看到的是「连个 PDF 都读不了」。
+
+这五颗是**人按下去的**，优先级必须高于猜：
+
+- 开着的组并进这一轮的工具组；
+- 同时从厂房锁（`registry.DENY_GROUPS`）里摘掉——人开的就是人的许可。
+
+猜错的代价从此只剩「多挂了一组工具」，不再是「这活儿干不了」。
+
+合并规则只写在这里一处：界面（`ui/main_window.py`）问它要标签和状态，
+装配层（`core/agent_prompt.py::_groups_for`）问它要合并结果，
+提示词（`core/turn_prompt.py::locked_text`）问它「这轮人开了什么」。
+三边各写一套「谁压谁」，迟早会有两边说的不一样。
+"""
+
+# (key, 底栏上的字, 组, 一句话说明)
+# 组名和 registry 里的 `Tool.group` 完全一致；`mcp:` 开头的是插头那台给的。
+CAPS = (
+    {"key": "docs", "name": "文档助手", "groups": ("fs", "doc"),
+     "hint": "读写文件、PDF / Word / Excel、批量改名"},
+    {"key": "browser", "name": "浏览器自动化", "groups": ("mcp:browser",),
+     "hint": "开浏览器登录、抓页面、填表"},
+    {"key": "desktop", "name": "操作电脑", "groups": ("desktop", "ui"),
+     "hint": "截图、鼠标键盘、认控件点名点"},
+    {"key": "media", "name": "画图/视频", "groups": ("image", "av", "mcp:media"),
+     "hint": "制图、图片处理、抽帧转码、配音"},
+    {"key": "freedl", "name": "FreeDL下载", "groups": ("mcp:freedl",),
+     "hint": "视频 / 音频直链下载"},
+)
+
+_ORDER = {c["key"]: i for i, c in enumerate(CAPS)}
+
+
+def items() -> list:
+    """按底栏上的顺序给出全部能力（浅拷贝，调用方改它不会污染定义）。"""
+    return [dict(c) for c in CAPS]
+
+
+def keys() -> tuple:
+    return tuple(c["key"] for c in CAPS)
+
+
+def by_key(key: str):
+    for c in CAPS:
+        if c["key"] == key:
+            return dict(c)
+    return None
+
+
+def label(key: str) -> str:
+    c = by_key(key)
+    return c["name"] if c else str(key)
+
+
+def groups_of(key: str) -> tuple:
+    c = by_key(key)
+    return tuple(c["groups"]) if c else ()
+
+
+def normalize(keys_) -> list:
+    """洗一遍存档里的开关：去掉不认识的和重复的，顺手排回底栏顺序。
+
+    会话文件是用户能看见也能手改的东西（导出过一份 md 就知道），
+    旧版本留下的键、手抖写进去的字符串，都不该让界面上长出第六颗按钮。
+    """
+    out = []
+    for k in keys_ or ():
+        k = str(k or "").strip()
+        if k in _ORDER and k not in out:
+            out.append(k)
+    return sorted(out, key=lambda k: _ORDER[k])
+
+
+def opened(keys_) -> set:
+    """这些开关对应到哪些组（开着的组）。"""
+    out = set()
+    for k in normalize(keys_):
+        out.update(groups_of(k))
+    return out
+
+
+def available(group: str) -> bool:
+    """这一组在注册表里有没有工具。
+
+    没有就是那台插头没配（或没起来注册），按钮点亮了也调不到一件东西——
+    界面要照着这个说实话，而不是让用户点开一片空。
+    """
+    from .tools import registry as treg
+
+    return group in treg.groups()
+
+
+def dead_groups(keys_) -> dict:
+    """{能力 key: [注册表里没有的组]}，只报有问题的那些。"""
+    out = {}
+    for k in normalize(keys_):
+        miss = [g for g in groups_of(k) if not available(g)]
+        if miss:
+            out[k] = miss
+    return out
+
+
+def apply(groups, deny, keys_):
+    """把「人开的」并进本轮工具组，并从厂房锁里摘掉。
+
+    `groups=None` 表示配置里把懒加载关了（全量下发），那时不动 groups，只摘锁。
+    返回 (groups, deny) 两个新对象，不改入参。
+    """
+    on = opened(keys_)
+    if groups is not None:
+        groups = set(groups) | on
+    return groups, set(deny or ()) - on

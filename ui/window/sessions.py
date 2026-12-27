@@ -53,7 +53,9 @@ class SessionMixin:
 
     def _save_session(self) -> None:
         s = self.ctl.session
-        if s.is_empty and not s.title:
+        # 空会话照旧不落盘，除非里面按开了能力开关——那种「刚开壳就把文档助手按开、
+        # 一句话还没说就关掉重开」的情形，不存就等于白按。
+        if s.is_empty and not s.title and not getattr(s, "abilities", None):
             return
         try:
             store.save(s)
@@ -106,6 +108,7 @@ class SessionMixin:
         self._save_session()
         self.ctl.new_session()
         self._reset_view()
+        self._sync_abilities()      # 新会话默认全关，按钮跟着回到灰
         self._refresh_sidebar()
         self._refresh_status()
 
@@ -125,6 +128,7 @@ class SessionMixin:
         self._reset_preview()
         self._reset_input_drafts()
         self._ctx = {}
+        self._sync_abilities()      # 这一场当时按开着哪些能力，按钮要跟着回去
         self._refresh_sidebar()
         self._refresh_status()
 

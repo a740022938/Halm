@@ -16,7 +16,7 @@
 """
 import json
 
-from . import artifacts, context, events, jobs, journal, summary, tools, toolnames
+from . import abilities, artifacts, context, events, jobs, journal, summary, tools, toolnames
 from .agent_prompt import (SMALL_TMPL, SYSTEM_CHAT_TMPL, SYSTEM_TMPL, _local_identity,
                            jobs_brief, wire_message)
 from .logging import log, problem
@@ -69,25 +69,33 @@ class TurnScaffold:
         return "\n".join(lines)
 
     def locked_text(self) -> str:
-        """厂房锁：这一轮明说了没有文件/命令/代码工具，省得它硬试。
+        """厂房锁 + 人手动开着的能力。
 
-        实测不加这段，模型会凭习惯连调 list_dir 三次，撞三次 PermissionError
-        然后被看门狗硬停，一句正经话都没答上来。
+        锁这段不加，模型会凭习惯连调 list_dir 三次，撞三次 PermissionError
+        然后被看门狗硬停，一句正经话都没答上来（实测）。
+
+        「人开着什么」也得一起说：底栏按开的组是真能用的，不提一句，
+        它明明手里有 read_file，照旧会告诉用户「这一轮没法读这个文件」。
         """
+        out = []
+        opened = abilities.opened(getattr(self.session, "abilities", None))
+        if opened:
+            out += ["", "## 老板这轮手动开着的能力（重要）",
+                    "- 这几组**是能用的**（老板在底栏按开的，压过场景锁）："
+                    + "、".join(toolnames.group(g) for g in sorted(opened)),
+                    "- 该用就用，别再说「这一轮没法读文件 / 没法开浏览器 / 没这组工具」。"]
         denied = treg.deny_groups()
         if not denied:
-            return ""
-        return "\n".join([
-            "",
-            "## 这一轮厂房上锁（重要）",
-            f"- 工具权限里 {', '.join(sorted(denied))} 这几组**这一轮是关着的**："
-            "文件、命令行、代码、文档、桌面、流程、定时任务一个都没有。",
-            "- 别去调它们，也别想用 enable_group 把它们揽回来——锁是场景级的，揽不动。"
-            "调了只会拿到 PermissionError，白烧步数。",
-            "- 车间里的事只用 beer 插头那套人话工具（看锅、看该测什么、看能不能出厂、"
-            "提申请单、建配方草稿）。手上确实没有的能力，直接说「这个得老板单独开一轮」，"
-            "**先把用户问的事用现有工具答完**，别卡在工具上。",
-        ])
+            return "\n".join(out)
+        out += ["", "## 这一轮厂房上锁（重要）",
+                f"- 工具权限里 {', '.join(sorted(denied))} 这几组**这一轮是关着的**："
+                + "、".join(toolnames.group(g) for g in sorted(denied)) + "，一件都没有。",
+                "- 别去调它们，也别想用 enable_group 把它们揽回来——锁是场景级的，揽不动。"
+                "调了只会拿到 PermissionError，白烧步数。",
+                "- 车间里的事只用 beer 插头那套人话工具（看锅、看该测什么、看能不能出厂、"
+                "提申请单、建配方草稿）。手上确实没有的能力，直接说「这个得老板在底栏把对应能力按开」，"
+                "**先把用户问的事用现有工具答完**，别卡在工具上。"]
+        return "\n".join(out)
 
     def open_text(self, open_) -> str:
         """上一轮跑满停下的地方，接上。只挂提示词，不进历史——它是一次性前情。"""

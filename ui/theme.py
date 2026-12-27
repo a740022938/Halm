@@ -376,6 +376,25 @@ QPushButton#chip:checked {{ background:{c['accent']}; color:#ffffff;
                             border-color:{c['accent']}; }}
 QPushButton#chip:checked:hover {{ background:{c['accent_hover']};
                                   border-color:{c['accent_hover']}; }}
+/* 底栏能力胶囊（文档助手 / 浏览器自动化 / 操作电脑 / 画图视频 / FreeDL下载）：
+   和「思考·自动」「标准」同一副药丸长相，点亮**只换字和浅底**，不填实心蓝——
+   实心蓝在这套界面里固定是「主操作 / 正在做」的语义（发送钮、批准按钮、
+   计划里 doing 的那行），五颗一起实心会把输入区整片压过去。 */
+QPushButton#abilityChip {{ background:transparent; color:{c['muted']};
+    border:1px solid {c['border']}; border-radius:13px;
+    padding:5px 10px; font-size:12px; }}
+QPushButton#abilityChip:hover {{ border-color:{c['accent']}; color:{c['accent']}; }}
+QPushButton#abilityChip:checked {{ background:{c['accent_soft']}; color:{c['accent']};
+    border-color:{c['accent']}; }}
+QPushButton#abilityChip:checked:hover {{ background:{c['ghost_hover']};
+    color:{c['accent_hover']}; border-color:{c['accent_hover']}; }}
+/* dead = 这组工具根本不在注册表里（那台插头没配）：点亮也调不到一件东西，
+   所以画虚线、不上色。点了会在提示位说清楚是哪台。 */
+QPushButton#abilityChip[dead="true"], QPushButton#abilityChip[dead="true"]:checked {{
+    background:transparent; color:{c['muted']};
+    border:1px dashed {c['border']}; }}
+QPushButton#abilityChip[dead="true"]:hover {{ border-color:{c['warn']};
+    color:{c['warn']}; border-style:dashed; }}
 /* 三个下拉共用一种「药丸」长相：
    accessBox = 权限，thinkBox = 思考三态，modeBox = 观察窗那个过滤框。
    以前权限和思考都叫 modeBox（谁也没用上 accessBox 那条），观察窗的过滤框

@@ -15,6 +15,10 @@ LIGHT = {
     "accent": "#2b6fff",
     "accent_hover": "#1f5fe0",
     "accent_disabled": "#b9c6dd",
+    # 底栏能力胶囊点亮时的底：比页面底深一点点的一层蓝。
+    # 不用 accent 铺满——实心蓝在这套界面里固定表示「主操作 / 正在做」
+    # （发送钮、批准按钮、计划里 doing 的那行），五颗一起实心会把输入区压过去。
+    "accent_soft": "#e7efff",
     "ghost_bg": "#eef1f6",
     "ghost_fg": "#4a5262",
     "ghost_hover": "#e2e7ef",
@@ -70,6 +74,8 @@ DARK = {
     "accent": "#4c8dff",
     "accent_hover": "#6ba1ff",
     "accent_disabled": "#3a4250",
+    # 浅底蓝在深色下要压住不要发光：比 panel 亮一档、比 ghost_bg 更冷一点
+    "accent_soft": "#243149",
     "ghost_bg": "#2a2d33",
     "ghost_fg": "#c3c8d2",
     "ghost_hover": "#34383f",
