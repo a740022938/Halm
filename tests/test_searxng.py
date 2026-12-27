@@ -110,5 +110,59 @@ try:
 except Exception as e:                                                # noqa: BLE001
     ok(False, f"真跑 wmic 失败：{type(e).__name__}: {e}")
 
+print("\n[5] wmic 被系统裁掉时，退 PowerShell CIM 也得停得掉")
+calls.clear()
+
+
+def fake_run_cim(cmd, **kw):
+    """wmic 一句都答不出（Win11 24H2 起它默认不在），CIM 那条答得出来。"""
+    calls.append((tuple(cmd), kw))
+    name = str(cmd[0]).lower()
+    if name.endswith("wmic"):
+        return SimpleNamespace(stdout="")                     # 被裁掉：空输出
+    if name.endswith("powershell"):
+        return SimpleNamespace(stdout='23456\tD:\\tools\\searxng\\run.py --port 8888\r\n')
+    return SimpleNamespace(stdout="", returncode=0)
+
+
+searxng.subprocess.run = fake_run_cim
+try:
+    killed = searxng.stop()
+finally:
+    searxng.subprocess.run = REAL_RUN
+
+ok(killed is True, f"wmic 空手而归时 CIM 补上，照样杀掉（返回 {killed}）")
+tk = [cmd for cmd, kw in calls if str(cmd[0]).lower().endswith("taskkill")]
+ok(tk == [("taskkill", "/PID", "23456", "/F")], f"CIM 报的 pid 被用上（{tk}）")
+cim_kw = next((kw for cmd, kw in calls if str(cmd[0]).lower().endswith("powershell")), {})
+ok(cim_kw.get("encoding") == "utf-8" and cim_kw.get("errors") == "replace",
+   f"CIM 那条也带编码兜底（{cim_kw.get('encoding')}/{cim_kw.get('errors')}）")
+
+print("\n[6] 两条都空手（没在跑）：返回 False，不乱杀")
+calls.clear()
+
+
+def fake_run_empty(cmd, **kw):
+    calls.append((tuple(cmd), kw))
+    return SimpleNamespace(stdout="", returncode=0)
+
+
+searxng.subprocess.run = fake_run_empty
+try:
+    killed = searxng.stop()
+finally:
+    searxng.subprocess.run = REAL_RUN
+ok(killed is False, "两条路都没命中就返回 False")
+ok(not [c for c, _ in calls if str(c[0]).lower().endswith("taskkill")], "一次 taskkill 都没发")
+
+print("\n[7] 真机：这台机的 _py_procs() 能列出真进程（含 pid）")
+real = searxng._py_procs()
+ok(isinstance(real, dict), f"_py_procs 返回 dict（{type(real).__name__}）")
+ok(all(p.isdigit() for p in real), "键都是数字 pid")
+ok(any("python" in v.lower() for v in real.values()) or not real,
+   f"至少认出了 python 命令行（共 {len(real)} 个进程）")
+print("     认出：", list(real.items())[:2])
+
 print(f"\n{'=' * 46}\n通过 {PASS} / 失败 {FAIL}\n{'=' * 46}")
 sys.exit(1 if FAIL else 0)
+

@@ -124,28 +124,60 @@ def ensure(cfg: dict = None) -> dict:
     return {"ok": False, "started": False, "why": STATE["why"]}
 
 
+_WMIC = ["wmic", "process", "where", "name='python.exe'", "get", "ProcessId,CommandLine"]
+_CIM = ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+        "Get-CimInstance Win32_Process -Filter \"name='python.exe'\" | "
+        "ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }"]
+
+
+def _run(args: list) -> str:
+    """跑一条列进程的命令，拿回文本。
+
+    `text=True` 的默认是 utf-8 **严格**解，而这两个工具的输出都是控制台代码页
+    （中文系统 = GBK）。命令行里带一个中文，读线程就抛 UnicodeDecodeError，
+    `run()` 不抛异常、把 stdout 留成 None，随后 splitlines() 撞 AttributeError。
+    所以这里明写 encoding/errors —— 跟 system.py / shell.py 对齐（见 #218）。
+    """
+    return subprocess.run(args, capture_output=True, text=True, timeout=15,
+                          encoding="utf-8", errors="replace").stdout or ""
+
+
+def _py_procs() -> dict:
+    """{pid: 命令行}。先问 wmic，问不出来再走 PowerShell CIM。
+
+    为什么要两条：wmic 从 Win11 24H2 起被微软默认从系统里移除（要手动装回「WMIC」
+    可选功能），只剩它的机器会越来越少；但 CIM 得起一个 PowerShell，慢一秒左右。
+    先快后慢：wmic 能答就用它，答不出（不存在 / 被裁掉）再退 CIM，别让「停不掉」
+    这种静默失败换个原因又回来一次。
+    """
+    procs = {}
+    for line in _run(_WMIC).splitlines():
+        line = line.strip()
+        if not line or "processid" in line.lower():
+            continue
+        pid = line.split()[-1]                    # wmic 的形状是「命令行…… pid」
+        if pid.isdigit():
+            procs[pid] = line
+    if procs:
+        return procs
+    for line in _run(_CIM).splitlines():          # CIM 那条自己排版成「pid<TAB>命令行」
+        pid, _, cmd = line.strip().partition("\t")
+        if pid.isdigit() and cmd.strip():
+            procs[pid] = cmd
+    return procs
+
+
 def stop(cfg: dict = None) -> bool:
     """把本机这个实例停掉（只认 cmdline 里带 searxng 的 python 进程）。"""
     try:
-        if sys.platform == "win32":
-            # text=True 默认按 utf-8 **严格**解，而 wmic 的输出是控制台代码页（中文系统 = GBK）。
-            # 命令行里带一个中文（用户目录就叫「卷王」）读线程就抛 UnicodeDecodeError，
-            # run() 不抛异常、把 stdout 留成 None，随后 splitlines() 撞 AttributeError，
-            # 被下面的 except 吞掉 → searxng 停不掉且一声不响。跟 system.py / shell.py 对齐。
-            out = subprocess.run(
-                ["wmic", "process", "where", "name='python.exe'", "get", "ProcessId,CommandLine"],
-                capture_output=True, text=True, timeout=15,
-                encoding="utf-8", errors="replace",
-            ).stdout or ""            # 读线程真死了会留 None，这里兜一下，别让下面炸
-            killed = False
-            for line in out.splitlines():
-                if "searxng" in line.lower() and "run.py" in line:
-                    pid = line.strip().split()[-1]
-                    if pid.isdigit():
-                        subprocess.run(["taskkill", "/PID", pid, "/F"],
-                                       capture_output=True, timeout=10)
-                        killed = True
-            return killed
-        return False
+        if sys.platform != "win32":
+            return False
+        killed = False
+        for pid, cmdline in _py_procs().items():
+            if "searxng" in cmdline.lower() and "run.py" in cmdline:
+                subprocess.run(["taskkill", "/PID", pid, "/F"],
+                               capture_output=True, timeout=10)
+                killed = True
+        return killed
     except Exception:                                       # noqa: BLE001
         return False
