@@ -76,8 +76,11 @@ def main():
           '$skip["test_restore_live.py"]' in src and "连不上" in src, "")
 
     print("\n[守则] 失败后的两条兜底分支不许被删（它们只在出事时才走，平时看不见）")
-    check("要点真窗口的脚本被登记了", re.search(
-        r'\$foregroundSensitive\s*=\s*@\("test_see\.py",\s*"test_approval\.py"\)', src) is not None, "")
+    # 名单里必须有这三条：它们都点真窗口，前台被抢就会误红（desk 是 2026-12-27 加的，
+    # 它点自己建的窗口、靠置顶保命，管不住两秒之后被别的窗口抢走）
+    check("要点真窗口的脚本被登记了", all(
+        f'"{n}"' in src for n in ("test_see.py", "test_approval.py", "test_desk.py"))
+        and "$foregroundSensitive" in src, "")
     check("有一条「重跑一次」", "RETRY" in src and "重跑仍红" in src, "")
     check("锁屏时记环境、不记红", "LockApp" in src and "SUSP" in src and "锁屏" in src, "")
     check("结论行会把重跑/锁屏说出来", "第一次红重跑绿" in src and "锁屏中跳过" in src, "")
