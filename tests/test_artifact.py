@@ -77,7 +77,7 @@ def bare_agent():
 # 注意必须改 registry.WORK_DIR：core.tools 的 WORK_DIR 是 __getattr__ 代理，
 # 往它身上赋值只会盖住代理，registry 里的真值一动不动（踩过）。
 tmp_root = Path(tempfile.mkdtemp(prefix="artroot_"))
-from core.tools import registry                                        # noqa: E402
+from core.tools._framework import registry                                        # noqa: E402
 
 registry.WORK_DIR = tmp_root
 tmp = tmp_root / "_art_test"

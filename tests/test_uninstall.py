@@ -374,7 +374,7 @@ def main() -> int:
     print("\n[8] 工具层：HKLM 目标要当面说清，验收里要摘掉")
     from core.infra import config as cfgmod
     from core import tools as tools_mod
-    from core.tools.loader import load_builtin
+    from core.tools._framework.loader import load_builtin
     load_builtin()
     tools_mod.configure({"work_dir": str(tmp), "provider": "local",
                          "access": "full"})

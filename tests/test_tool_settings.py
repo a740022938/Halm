@@ -16,7 +16,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from core import toolnames, tools  # noqa: E402
-from core.tools.loader import load_builtin  # noqa: E402
+from core.tools._framework.loader import load_builtin  # noqa: E402
 
 load_builtin()
 app = QApplication.instance() or QApplication([])

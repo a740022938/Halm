@@ -10,7 +10,7 @@ import time
 
 from core.infra import events
 from core.infra.logging import log
-from core.tools import registry as treg
+from core.tools._framework import registry as treg
 
 
 class DialogsMixin:

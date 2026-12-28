@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core.tools import registry  # noqa: E402
+from core.tools._framework import registry  # noqa: E402
 from core.tools.builtin.search import grep, _parse_globs  # noqa: E402
 
 PASS = 0

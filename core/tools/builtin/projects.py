@@ -6,7 +6,7 @@
 开工时当前工作目录命中的那张卡已经自动带上，load_project 是给「翻别的项目卡」用的。
 """
 from core import projects
-from core.tools.registry import tool
+from core.tools._framework.registry import tool
 
 _FIELDS_SCHEMA = {
     "stack": {"type": "string", "description": "技术栈 / 依赖，如 Python 3.13、PySide6、纯标准库内核"},

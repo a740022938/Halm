@@ -13,11 +13,12 @@ from pathlib import Path
 from core.infra import config
 
 _LOADED: set = set()
+_TOOLS_DIR = Path(__file__).resolve().parent.parent   # core/tools —— 本文件在 _framework/ 下，包根要上跳一层
 
 
 def load_builtin() -> list:
     errors = []
-    pkg_dir = Path(__file__).resolve().parent / "builtin"
+    pkg_dir = _TOOLS_DIR / "builtin"
     for f in sorted(pkg_dir.glob("*.py")):
         if f.name.startswith("_"):
             continue

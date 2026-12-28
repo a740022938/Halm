@@ -32,8 +32,8 @@ from core.infra import config, events, journal
 from core.client import LLMClient
 from core.infra.logging import log
 from core.session import Session
-from core.tools import registry as treg
-from core.tools import dispatch
+from core.tools._framework import registry as treg
+from core.tools._framework import dispatch
 
 # 提示词模板、消息拼装、记忆/会话摘要——搬家到 agent_prompt（纯函数，不碰 self）。
 # 这里保留同名 re-export：测试与脚本一直 `from core.agent import wire_message`，

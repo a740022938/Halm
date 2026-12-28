@@ -11,8 +11,8 @@ from pathlib import Path
 
 from core.readers import dispatch as read_any
 from core.readers import size_text
-from core.tools import registry
-from core.tools.registry import resolve, resolve_write, tool
+from core.tools._framework import registry
+from core.tools._framework.registry import resolve, resolve_write, tool
 from core.infra import config
 from core.infra.logging import problem
 

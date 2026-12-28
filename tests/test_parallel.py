@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core import agent as agt                                     # noqa: E402
 from core import tools as tls                                     # noqa: E402
-from core.tools import registry as treg                           # noqa: E402
+from core.tools._framework import registry as treg                           # noqa: E402
 
 tls.load_all()                    # 不装工具，下面那张「谁被标了可并发」的表就是空的
 

@@ -26,7 +26,7 @@ from pathlib import Path
 from core import desktop, execenv, execproc, flows, probes
 from core.infra import config, logging as logmod
 from core.infra.logging import problem
-from core.tools import registry
+from core.tools._framework import registry
 
 ROOT = Path(__file__).resolve().parents[1]
 # 测试期间（回归脚本设了 AGENT_LOG_DIR）任务账和跑批产物也一起改道，

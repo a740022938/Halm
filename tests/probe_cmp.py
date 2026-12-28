@@ -57,7 +57,7 @@ def main():
     from core import agent as agent_mod
     from core.infra import events as ev
     from core.session import Session
-    from core.tools import loader, registry
+    from core.tools._framework import loader, registry
 
     loader.load_all()
 

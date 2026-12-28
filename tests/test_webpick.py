@@ -108,8 +108,8 @@ finally:
 
 # ---- 5. 工具表里得有这个参数 ----
 print("— 工具签名 —")
-from core.tools import registry as treg                     # noqa: E402
-from core.tools.loader import load_builtin                  # noqa: E402
+from core.tools._framework import registry as treg                     # noqa: E402
+from core.tools._framework.loader import load_builtin                  # noqa: E402
 
 load_builtin()
 tool = treg.REGISTRY.get("fetch_page")

@@ -20,8 +20,8 @@ from pathlib import Path
 
 from core import execenv, execproc
 from core.infra import config
-from core.tools import registry
-from core.tools.registry import tool
+from core.tools._framework import registry
+from core.tools._framework.registry import tool
 
 MARK = "__DOUBAO_SHELL_END__"
 MAX_OUT = config.exec_cfg("max_out", 6000)

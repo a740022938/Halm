@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QMessageBox
 
 from core import artifacts, personas
 from core.infra import store
-from core.tools import registry as tools
+from core.tools._framework import registry as tools
 
 from ui.window.controls import _human_size
 

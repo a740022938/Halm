@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from core import uninstall
-from core.tools.registry import tool
+from core.tools._framework.registry import tool
 
 
 @tool(

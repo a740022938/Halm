@@ -26,7 +26,7 @@ from PySide6.QtWidgets import QApplication, QLabel            # noqa: E402
 from core import download as dl                              # noqa: E402
 from core import toolnames
 from core.infra import events
-from core.tools import registry                              # noqa: E402
+from core.tools._framework import registry                              # noqa: E402
 from ui.main_window import MainWindow                        # noqa: E402
 
 PASS = FAIL = 0
@@ -115,7 +115,7 @@ print("\n[6] 工具登记：中文名、能不能被模型看见、参数齐不�
 ok(toolnames.label("download_file").strip().endswith("下文件"),
    f"中文名是「下文件」，实际 {toolnames.label('download_file')!r}")
 
-from core.tools import loader                                # noqa: E402
+from core.tools._framework import loader                                # noqa: E402
 
 loader.load_all()
 schema = [s for s in registry.schemas()

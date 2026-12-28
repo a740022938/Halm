@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 from core import tools
 from core.infra import config
-from core.tools import registry as treg  # noqa: E402
+from core.tools._framework import registry as treg  # noqa: E402
 
 checks = []
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from core.tools import registry
+from core.tools._framework import registry
 
 EVIDENCE_LINES = 30
 

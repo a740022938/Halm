@@ -20,7 +20,7 @@ from pathlib import Path
 
 from core import execenv
 from core.infra import config
-from core.tools.registry import resolve, tool
+from core.tools._framework.registry import resolve, tool
 
 MAX_OUT = 6000
 TIMEOUT = 60

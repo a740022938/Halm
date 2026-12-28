@@ -14,7 +14,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from core.readers import size_text
-from core.tools.registry import resolve, tool
+from core.tools._framework.registry import resolve, tool
 from core.tools.builtin import fs as _fs
 from core.tools.builtin.office import _num
 

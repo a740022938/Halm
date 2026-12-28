@@ -11,8 +11,8 @@
     权限（ACCESS）    挡住了不给用，报错时说明该升到哪一档
 """
 from core import toolnames
-from core.tools import registry
-from core.tools.registry import tool
+from core.tools._framework import registry
+from core.tools._framework.registry import tool
 
 PARAMS = {
     "type": "object",

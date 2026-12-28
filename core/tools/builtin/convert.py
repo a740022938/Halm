@@ -7,7 +7,7 @@
 from core import convert as _c
 from core import media as _m
 from core.readers import size_text
-from core.tools.registry import resolve, tool
+from core.tools._framework.registry import resolve, tool
 
 
 def _pct(before: int, after: int) -> str:

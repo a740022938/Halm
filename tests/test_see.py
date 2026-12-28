@@ -173,7 +173,7 @@ def test_live():
         app.processEvents()
         time.sleep(0.05)
 
-    from core.tools import registry, loader
+    from core.tools._framework import registry, loader
     loader.load_all()
     registry.set_access("full")
 

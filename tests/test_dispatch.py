@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core.tools import dispatch, errors, registry    # noqa: E402
+from core.tools._framework import dispatch, errors, registry    # noqa: E402
 
 OK = 0
 BAD = 0

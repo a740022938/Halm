@@ -23,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from core.tools import registry                               # noqa: E402
+from core.tools._framework import registry                               # noqa: E402
 from core.tools.builtin import git as gtool                   # noqa: E402
 
 PASS = FAIL = 0

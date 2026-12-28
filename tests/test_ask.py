@@ -102,7 +102,7 @@ def main():
     checks.append(("结果带用户选择", bool(res) and "A. 先备份" in res[0]["output"]))
     checks.append(("答案回灌到模型", bool(res) and "用户选择了" in res[0]["output"]))
     checks.append(("轮次走完", events.DONE in types))
-    from core.tools import registry as treg
+    from core.tools._framework import registry as treg
     checks.append(("没留悬挂回调", treg.ASK_HANDLER is None))
 
     # 选项容错：模型常把 options 写成字符串数组
@@ -143,7 +143,7 @@ def main():
     checks.append(("结果按首选自行决策",
                    bool(res2) and "自行决策" in res2[0]["output"]))
     checks.append(("自治轮次走完", events.DONE in types2))
-    from core.tools import registry as treg2
+    from core.tools._framework import registry as treg2
     checks.append(("自治没留悬挂回调", treg2.ASK_HANDLER is None))
     srv.shutdown()
 

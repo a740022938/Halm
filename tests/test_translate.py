@@ -54,7 +54,7 @@ def boom_model(cfg, lang, user_text, timeout=180.0):
 
 def main():
     from core import translate
-    from core.tools import loader, registry
+    from core.tools._framework import loader, registry
     from core.toolnames import ZH
 
     loader.load_builtin()

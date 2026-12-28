@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 
 from core.infra.logging import log_dir
-from core.tools import registry
+from core.tools._framework import registry
 
 MAX_ITEMS = 500                 # 一次最多动这么多，防手滑
 # 日志/撤销账不再写死 data/logs：走 logging.log_dir()，测试期间指到临时目录

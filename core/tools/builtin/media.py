@@ -17,8 +17,8 @@ from core import artifacts, asr, convert, mic, tts as tts_engine
 from core.infra import config
 from core import media as _m
 from core.readers import size_text
-from core.tools import registry
-from core.tools.registry import resolve, tool
+from core.tools._framework import registry
+from core.tools._framework.registry import resolve, tool
 
 FRAME_W = 768          # 帧的长边。再大模型也看不细，只是白占上下文
 MAX_FRAMES = 12

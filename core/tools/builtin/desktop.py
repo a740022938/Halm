@@ -17,8 +17,8 @@ import time
 from pathlib import Path
 
 from core import attach, desktop, flows, uia
-from core.tools import registry
-from core.tools.registry import tool
+from core.tools._framework import registry
+from core.tools._framework.registry import tool
 
 # 最近一次截图的原点（虚拟桌面上的坐标）和放大倍数。
 # 多屏时图上坐标要加这个偏移才能落到真屏幕；用 region 截小块时会放大 2 倍，

@@ -22,7 +22,7 @@ from core import tools
 from core.infra import config, events
 from core.agent import Agent  # noqa: E402
 from core.session import Session  # noqa: E402
-from core.tools import registry  # noqa: E402
+from core.tools._framework import registry  # noqa: E402
 
 checks = []
 

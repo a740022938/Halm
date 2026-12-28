@@ -21,7 +21,7 @@ from core.infra import events, journal
 from core.agent.prompt import (SMALL_TMPL, SYSTEM_CHAT_TMPL, SYSTEM_TMPL, _local_identity,
                            jobs_brief, wire_message)
 from core.infra.logging import log, problem
-from core.tools import registry as treg
+from core.tools._framework import registry as treg
 
 
 class TurnScaffold:

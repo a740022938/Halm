@@ -33,7 +33,7 @@ def check(name, cond, detail=""):
 
 def main():
     from core import desktop, ocr
-    from core.tools import loader, registry
+    from core.tools._framework import loader, registry
     from core.toolnames import ZH
 
     loader.load_builtin()

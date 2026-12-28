@@ -9,7 +9,7 @@ sys.path.insert(0, str(ROOT))
 from core import tools
 from core.infra import config, events
 from core.agent import Agent  # noqa: E402
-from core.tools import registry  # noqa: E402
+from core.tools._framework import registry  # noqa: E402
 
 ORIGINAL = "第一条：会读文件\n第二条：会写文件\n第三条：边界不出沙箱\n"
 

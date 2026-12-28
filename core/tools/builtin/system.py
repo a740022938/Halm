@@ -20,8 +20,8 @@ import sys
 import time
 from datetime import datetime
 
-from core.tools import registry
-from core.tools.registry import tool
+from core.tools._framework import registry
+from core.tools._framework.registry import tool
 
 # 显卡类在注册表里的固定路径（Display 适配器类 GUID）
 _GPU_CLASS = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"

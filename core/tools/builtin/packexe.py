@@ -19,8 +19,8 @@ from pathlib import Path
 
 from core.infra import config
 from core.readers import size_text
-from core.tools import registry
-from core.tools.registry import resolve, tool
+from core.tools._framework import registry
+from core.tools._framework.registry import resolve, tool
 
 _seq = itertools.count(1)
 MAX_TIMEOUT = 600

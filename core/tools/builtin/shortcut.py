@@ -5,7 +5,7 @@
 """
 
 from core import shortcut
-from core.tools.registry import resolve, tool
+from core.tools._framework.registry import resolve, tool
 
 
 @tool(

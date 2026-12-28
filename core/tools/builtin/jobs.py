@@ -16,7 +16,7 @@ import re
 import time
 
 from core import jobs
-from core.tools.registry import tool
+from core.tools._framework.registry import tool
 
 # 非画面信号：跟 core/probes.py 的类型一一对应。
 SIGNALS = (

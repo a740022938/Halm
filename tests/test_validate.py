@@ -5,8 +5,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core.tools import registry as treg  # noqa: E402
-from core.tools.validate import validate  # noqa: E402
+from core.tools._framework import registry as treg  # noqa: E402
+from core.tools._framework.validate import validate  # noqa: E402
 
 ok = 0
 fail = 0

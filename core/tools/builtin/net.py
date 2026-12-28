@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from core import net
-from core.tools.registry import tool
+from core.tools._framework.registry import tool
 
 MAX_SHOW = 3000          # 正文给模型看的上限字数，剩下的说「还有多少字」
 

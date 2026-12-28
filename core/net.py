@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 
 from core import attach
-from core.tools import registry
+from core.tools._framework import registry
 
 MAX_BODY = 4 * 1024 * 1024          # 最多读 4MB，再多就不要了
 TIMEOUT_DEFAULT = 30

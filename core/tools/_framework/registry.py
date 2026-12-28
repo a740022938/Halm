@@ -14,7 +14,7 @@ import os
 import re
 from pathlib import Path
 
-from core.tools.validate import validate
+from core.tools._framework.validate import validate
 
 REGISTRY: dict = {}
 WORK_DIR = Path.cwd()
@@ -169,7 +169,7 @@ def configure(cfg: dict) -> None:
     ACCESS = a if a in ALLOWED_MODES else "standard"
     # 调度层（超时 / 缓存 / 重试）跟着同一份配置走；延迟导入避免循环依赖。
     try:
-        from core.tools import dispatch
+        from core.tools._framework import dispatch
         dispatch.configure(cfg)
     except Exception:                    # noqa: BLE001
         pass

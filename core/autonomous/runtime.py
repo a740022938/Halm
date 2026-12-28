@@ -19,7 +19,7 @@ from pathlib import Path
 
 from core import memory, projects
 from core.infra import config, events
-from core.tools import registry as treg
+from core.tools._framework import registry as treg
 from core.autonomous import critic, guard, task as taskmod
 from core.autonomous.guard import Guard
 

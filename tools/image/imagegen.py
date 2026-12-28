@@ -23,8 +23,8 @@ if str(ROOT) not in sys.path:
 
 from core import attach, execproc
 from core.infra import config
-from core.tools import registry  # noqa: E402
-from core.tools.registry import report, resolve, tool  # noqa: E402
+from core.tools._framework import registry  # noqa: E402
+from core.tools._framework.registry import report, resolve, tool  # noqa: E402
 
 SD_ROOT = Path(r"D:\AI-Models\sd-shell")
 SD_PY = SD_ROOT / "venv" / "Scripts" / "python.exe"

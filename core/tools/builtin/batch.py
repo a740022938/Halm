@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from core import batch as batch_mod
-from core.tools.registry import tool
+from core.tools._framework.registry import tool
 
 
 @tool(

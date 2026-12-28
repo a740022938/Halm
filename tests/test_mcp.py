@@ -249,7 +249,7 @@ chk("停用 server 没注册任何工具",
 chk("好 server 工具正常在册",
     any(t.meta.get("server") == "ok2" for t in tools.REGISTRY.values()))
 
-from core.tools import dispatch  # noqa: E402
+from core.tools._framework import dispatch  # noqa: E402
 res = dispatch.run("mcp__broken__echo", {"text": "x"})
 chk("缺失 server 上的工具调用结构化失败、不抛崩",
     res["ok"] is False and bool(res["output"]), (res["ok"], res["output"][:60]))

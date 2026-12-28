@@ -6,7 +6,7 @@ PLAN 事件发给界面，然后把 text 部分当普通工具结果回灌给模
 """
 import json
 
-from core.tools.registry import tool
+from core.tools._framework.registry import tool
 
 STATES = ("todo", "doing", "done", "skip")
 MAX_STEPS = 12

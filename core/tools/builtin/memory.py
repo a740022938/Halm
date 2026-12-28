@@ -5,7 +5,7 @@ recall 是给「想找更早某条细节」用的。
 """
 from core import memory as mem
 from core import pending
-from core.tools.registry import tool
+from core.tools._framework.registry import tool
 
 
 @tool(

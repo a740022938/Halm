@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 
 from core import flows
-from core.tools.registry import tool
+from core.tools._framework.registry import tool
 
 
 @tool(

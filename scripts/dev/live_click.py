@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from core.tools import loader, registry  # noqa: E402
+from core.tools._framework import loader, registry  # noqa: E402
 
 cfg = json.loads((ROOT / "config" / "config.json").read_text(encoding="utf-8"))
 registry.configure(cfg)

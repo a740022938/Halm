@@ -28,7 +28,7 @@ from core import presets, tools
 from core.infra import config, events
 from core.agent import Agent  # noqa: E402
 from core.session import Session  # noqa: E402
-from core.tools import registry as treg  # noqa: E402
+from core.tools._framework import registry as treg  # noqa: E402
 
 WANT = "场景档也打得进"
 checks = []

@@ -7,7 +7,7 @@ http_request 去拖模型权重，那 4MB 截断会把它坑得莫名其妙。
 from __future__ import annotations
 
 from core import download as dl
-from core.tools.registry import report, resolve, tool
+from core.tools._framework.registry import report, resolve, tool
 
 
 @tool(

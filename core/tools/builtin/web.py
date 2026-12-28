@@ -10,8 +10,8 @@ import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 
-from core.tools import registry
-from core.tools.registry import tool
+from core.tools._framework import registry
+from core.tools._framework.registry import tool
 
 DEFAULT_URL = "http://127.0.0.1:8888"
 DEFAULT_COUNT = 6

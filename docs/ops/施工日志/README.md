@@ -22,7 +22,8 @@
 | S7b-5 | 权限四件套迁出全局（D01-C，显式传参） | 未开始 | | | |
 | S7c-1 | 目录树对齐第一步：import 绝对化（255 处/96 文件）+ L1 归位 `core/infra/`（6 模块） | 已完成（165/165 全绿） | 12-29 05:10 | 12-29 05:52 | [S7c-1-目录树对齐](S7c-1-目录树对齐-import绝对化与infra归位.md) |
 | S7c-2 | `core/agent/` 同名包化（8 件：loop/prompt/turn_prompt/tools/state/dialog/emit/finish） | 已完成（165/165 全绿） | 12-29 06:05 | 12-29 06:52 | [S7c-2-agent包化](S7c-2-agent包化.md) |
-| S7c-3 | `core/tools/_framework/` 下沉 + 85 个工具按域分目录 | 未开始 | | | |
+| S7c-3a | `core/tools/_framework/` 五件套下沉（registry/dispatch/validate/errors/loader） | 已完成（166/166 全绿） | 12-29 07:10 | 12-29 07:38 | [S7c-3a-框架层下沉](S7c-3a-框架层下沉.md) |
+| S7c-3b | 85 个工具按域分目录（`core/tools/<domain>/`，`builtin` 只做聚合） | 未开始 | | | |
 | S7c-4 | `ui/` 拆 shell / views / widgets / dialogs / theme | 未开始 | | | |
 | S7c-5 | `core/phone/` 三拆（server / remote / static） | 未开始 | | | |
 | S7c-6 | `mcp/` 每个 server 补 `manifest.json` | 未开始 | | | |

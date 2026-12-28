@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from core.tools import registry  # noqa: E402
+from core.tools._framework import registry  # noqa: E402
 
 # 出图工具已挪到 tools/image/ 插件位（进程内薄封装），按 loader 同样的方式加载它。
 _plugin = ROOT / "tools" / "image" / "imagegen.py"

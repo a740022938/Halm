@@ -192,7 +192,7 @@ def main() -> int:
 
         print("== 5c. cwd 起前围栏 ==")
         # 越界 cwd 不起进程、按失败写账；合法 cwd（工作目录内）照常跑。
-        from core.tools import registry as reg  # noqa: E402
+        from core.tools._framework import registry as reg  # noqa: E402
         out_dir = str(ROOT)  # 工程根在例外根内，合法
         outside = "C:\\Windows\\Temp\\__no_such_dir__"
         obad = jobs.add("run", cmd=f'"{PY}" -c "print(1)"',

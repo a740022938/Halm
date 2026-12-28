@@ -7,6 +7,10 @@
 搬出来是为了让 `agent.py` 的 `run()` 只看得见「这一步要跑哪几个工具」，
 不必和审批、打码、并行度混在一起读。
 
+注：本文件与 `core/tools/` 同名但完全不同层——函数级工具的定义、注册、
+校验、执行在 `core/tools/_framework/` 与 `core/tools/<domain>/`，
+这里只是编排侧的「调用接缝」（谁去喊、怎么记账）。
+
 **不变量**（改动前请先看 `docs/施工方案-agent拆分.md` 刀 3）：
 `treg.ASK_HANDLER` / `treg.PROGRESS` 的赋值留在 `run()` 的 try 里，不搬进来。
 
@@ -21,8 +25,8 @@ from core import artifacts, handoff, nudge, secret, tools, verify, watchdog
 from core.infra import events
 from core.agent.prompt import ATTACH_RE, _ui_args
 from core.infra.logging import log, log_exec
-from core.tools import dispatch
-from core.tools import registry as treg
+from core.tools._framework import dispatch
+from core.tools._framework import registry as treg
 
 
 class LoopToolsMixin:

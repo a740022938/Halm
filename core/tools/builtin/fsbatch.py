@@ -10,7 +10,7 @@ from pathlib import Path
 
 from core import artifacts, fsbatch
 from core.infra import config
-from core.tools.registry import tool
+from core.tools._framework.registry import tool
 
 
 def _state_mark(state: str) -> str:

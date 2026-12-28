@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from core import tools
 from core.infra import config
-from core.tools import registry as treg  # noqa: E402
+from core.tools._framework import registry as treg  # noqa: E402
 
 # 别动用户真正的 config.json
 _tmp = Path(tempfile.mkdtemp(prefix="agent-cfg-"))

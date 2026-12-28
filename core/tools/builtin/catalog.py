@@ -10,8 +10,8 @@
 的中文名和你在设置页看到的一致，两边对得上账。
 """
 from core import toolnames
-from core.tools import registry
-from core.tools.registry import tool
+from core.tools._framework import registry
+from core.tools._framework.registry import tool
 
 BRIEF = 26          # 每行描述的字数上限：全量列出来也不能把上下文吃穿
 

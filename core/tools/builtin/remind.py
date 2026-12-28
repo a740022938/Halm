@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timedelta
 
 from core import jobs
-from core.tools.registry import tool
+from core.tools._framework.registry import tool
 
 
 def _parse_when(at: str, in_minutes: int, daily: str) -> dict:

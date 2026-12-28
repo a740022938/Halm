@@ -73,7 +73,7 @@ def main():
 
     # 右键「导出为 .md」：信号接上了、文件真落了、界面给了回执
     print("\n[导出] 侧栏右键 → 一份 .md")
-    from core.tools import registry as tools
+    from core.tools._framework import registry as tools
     from ui.widgets import chat_view as CV
 
     real_work = tools.WORK_DIR

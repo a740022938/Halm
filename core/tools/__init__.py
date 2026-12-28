@@ -2,8 +2,8 @@
 
 上层只用这里的名字，不直接碰 registry / loader 内部。
 """
-from core.tools.loader import load_all, load_builtin, load_user_tools
-from core.tools.registry import (Tool, call, configure, groups, is_inside, register_remote,
+from core.tools._framework.loader import load_all, load_builtin, load_user_tools
+from core.tools._framework.registry import (Tool, call, configure, groups, is_inside, register_remote,
                        resolve, schemas, tool)
 
 __all__ = [
@@ -16,7 +16,7 @@ __all__ = [
 def __getattr__(name):
     """WORK_DIR / DISABLED 是会变的全局状态，必须每次现取，不能导入时快照。"""
     if name in ("WORK_DIR", "DISABLED", "SHELL_ALLOWED", "REGISTRY", "SETTINGS"):
-        from core.tools import registry
+        from core.tools._framework import registry
 
         return getattr(registry, name)
     raise AttributeError(name)

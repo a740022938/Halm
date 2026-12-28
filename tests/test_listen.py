@@ -82,7 +82,7 @@ def fake_sd(script, fail=False):
 
 def main():
     from core import asr, mic
-    from core.tools import loader, registry
+    from core.tools._framework import loader, registry
     from core.toolnames import ZH
 
     loader.load_builtin()

@@ -23,8 +23,8 @@ from core import abilities, presets
 from core.agent import prompt as agent_prompt
 from core.infra import config
 from core.session import Session  # noqa: E402
-from core.tools import registry as treg  # noqa: E402
-from core.tools.loader import load_builtin  # noqa: E402
+from core.tools._framework import registry as treg  # noqa: E402
+from core.tools._framework.loader import load_builtin  # noqa: E402
 
 # 别动用户真正的 config.json
 _tmp = Path(tempfile.mkdtemp(prefix="agent-abil-"))
