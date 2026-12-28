@@ -89,7 +89,7 @@ else:
     chk("吃内存用例在嵌套 Job 下跳过", True)
 
 print("— 超时链路：pyexec 掐断不卡死 —")
-from core.tools.builtin import pyexec  # noqa: E402
+from core.tools.dev import pyexec  # noqa: E402
 t0 = time.time()
 r = pyexec.run_python("import time; time.sleep(30)", timeout=2)
 elapsed = time.time() - t0

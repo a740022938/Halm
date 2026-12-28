@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from core import jobs                                        # noqa: E402
-from core.tools.builtin import remind as rtool               # noqa: E402
+from core.tools.flow import remind as rtool  # noqa: E402
 
 PASS = FAIL = 0
 

@@ -16,7 +16,7 @@
 | 工具注册数 | 85（静态 `@tool(` 定义数同为 85） |
 | 回归 | 165 脚本全绿（401s，2 个代理噪声跳过） |
 
-目标树 = **组装根 + 5 层（L1–L5）+ 用户插件位**。当前完成度约 **2.5/6**——`core/infra/`（L1）、`core/agent/`（L3）、`core/tools/_framework/`（L2 机制层）已落地；剩下的最大一块是 85 个工具按域分目录（S7c-3b）。后面每一刀见 §5。
+目标树 = **组装根 + 5 层（L1–L5）+ 用户插件位**。当前完成度约 **3/6**——`core/infra/`（L1）、`core/agent/`（L3）、`core/tools/`（L2 全线：机制层 + 8 个能力域）已落地。剩下 `ui/`（S7c-4）、`core/phone/`（S7c-5）、`mcp/` manifest（S7c-6）。后面每一刀见 §5。
 
 ---
 
@@ -89,7 +89,7 @@ D:\Halm\                       ← 组装根（唯一可执行入口）
 | `core/infra/` | 6 模块已归位 + `__init__.py`（7 个 py） | **已完成**（S7c-1，提交 `8d2ddb9`） |
 | `core/agent/` | ✅ 8 件已归位，懒加载入口对外零改动 | **已完成**（S7c-2） |
 | `core/tools/_framework/` | ✅ 五件套已归位 + `__init__.py`（6 个 py），门面不再外挂模块属性 | **已完成**（S7c-3a） |
-| `core/tools/<domain>/` | 85 个工具全挤在 `core/tools/builtin/` 一个平目录 | 待分域（S7c-3b · **本批最大**） |
+| `core/tools/<domain>/` | ✅ 8 域 40 模块 / 85 工具，`builtin/` 已消失，域间跨域 import 有白名单 | **已完成**（S7c-3b） |
 | `ui/shell` + `ui/views` | 根下扁平模块 + `window/ dialogs/ panels/ widgets/` | 待拆（S7c-4） |
 | `core/phone/` | 目录已有，内部未三拆 | 待拆（S7c-5） |
 | `mcp/*/manifest.json` | 7 个扁平 server，无 manifest | 待补（S7c-6 · 只加文件不改码） |
@@ -117,7 +117,7 @@ __PHONE__
 | S7c-1 ✅ | import 绝对化（255 处）+ `core/infra` | 零 | 165/165 全绿 |
 | S7c-2 ✅ | `core/agent/` 同名包化 | 零（导入路径不变） | 165/165 |
 | S7c-3a ✅ | `core/tools/_framework/` | 中（改前缀 151 处 / 116 文件） | 166/166 + 工具数 85 |
-| S7c-3b | 85 个工具按域分目录 | 大（改前缀 + `builtin` 聚合） | 166/166 + 工具数 85 |
+| S7c-3b ✅ | 85 个工具按域分目录 | 大（改前缀 54 处 / 40 文件搬迁） | 166/166 + 工具数 85 |
 | S7c-4 | `ui/` 拆 shell/views/widgets/dialogs/theme | 中 | 165/165 + 首次起 GUI 冒烟 |
 | S7c-5 | `core/phone/` 三拆 | 中 | 手机 server 测试全绿 |
 | S7c-6 | `mcp/*/manifest.json` | 低 | mcp 测试全绿 |

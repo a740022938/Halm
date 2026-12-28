@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 from core import tools
 from core.infra import config
 from core.tools._framework import registry  # noqa: E402
-from core.tools.builtin import fs  # noqa: E402
+from core.tools.fs import fs  # noqa: E402
 
 checks = []
 

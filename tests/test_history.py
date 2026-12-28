@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 from core.infra import config, store
 from core.session import Session  # noqa: E402
-from core.tools.builtin import history as hist  # noqa: E402
+from core.tools.system import history as hist  # noqa: E402
 
 PASS = 0
 FAIL = 0

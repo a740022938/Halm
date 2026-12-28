@@ -102,7 +102,7 @@ chk("挂起里没有桌面了", "desktop" not in treg.parked())
 out2 = tools.call("enable_group", {"group": "desktop"})
 chk("重复挂不报错，说本来就在手上", "本来就在手上" in out2, out2[:40])
 
-from core.tools.builtin.groups import _resolve        # noqa: E402
+from core.tools.system.groups import _resolve        # noqa: E402
 
 chk("browser 能认成 mcp:browser",
     _resolve("browser", {"mcp:browser": [], "fs": []}) == "mcp:browser")

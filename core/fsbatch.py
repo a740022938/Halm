@@ -244,7 +244,7 @@ def run(p: dict) -> dict:
                 if p["on_exists"] != "overwrite":
                     res["failed"].append({**r, "why": "目标已存在，没覆盖"})
                     continue
-                from core.tools.builtin.fs import _backup
+                from core.tools.fs.fs import _backup
                 backup = _backup(dst) or ""
 
             if op == "rename":

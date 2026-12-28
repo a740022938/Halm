@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from core import desktop, flows                        # noqa: E402
-from core.tools.builtin import flows as ftools         # noqa: E402
+from core.tools.flow import flows as ftools  # noqa: E402
 from core import attach                                 # noqa: E402
 
 # 截图 / 存图的测试要改道：不改的话每跑一次就往 data\attachments 落几张哈希命名的孤儿。

@@ -1,6 +1,6 @@
 """工具加载器。
 
-- 内置工具：core/tools/builtin/*.py
+- 内置工具：core/tools/<domain>/*.py（域见 domains()）
 - 自定义工具：tools/ 下任意层级 *.py（子目录即分类，如 tools/image/）
 
 单个文件坏掉只记错误、不影响其它工具，界面启动时汇总提示。
@@ -16,16 +16,31 @@ _LOADED: set = set()
 _TOOLS_DIR = Path(__file__).resolve().parent.parent   # core/tools —— 本文件在 _framework/ 下，包根要上跳一层
 
 
+def domains() -> list:
+    """列出 core/tools/ 下的能力域目录名。
+
+    域名在前是这套目录的规矩：想知道「现在有哪些能力」，看目录名就够了，
+    不用读任何清单文件。下划线开头的是机制层/缓存，不算域。
+    """
+    return sorted(p.name for p in _TOOLS_DIR.iterdir()
+                  if p.is_dir() and not p.name.startswith("_") and (p / "__init__.py").is_file())
+
+
 def load_builtin() -> list:
+    """按域装载内置工具：core/tools/<domain>/*.py。
+
+    一个域一个包，装域只 import 这个域的文件，域之间互不牵连；
+    某个域里单文件坏掉只记账，不影响其它域（界面启动时汇总提示）。
+    """
     errors = []
-    pkg_dir = _TOOLS_DIR / "builtin"
-    for f in sorted(pkg_dir.glob("*.py")):
-        if f.name.startswith("_"):
-            continue
-        try:
-            importlib.import_module(f"core.tools.builtin.{f.stem}")
-        except Exception as e:
-            errors.append(f"builtin/{f.name}: {type(e).__name__}: {e}")
+    for dom in domains():
+        for f in sorted((_TOOLS_DIR / dom).glob("*.py")):
+            if f.name.startswith("_"):
+                continue
+            try:
+                importlib.import_module(f"core.tools.{dom}.{f.stem}")
+            except Exception as e:
+                errors.append(f"{dom}/{f.name}: {type(e).__name__}: {e}")
     return errors
 
 

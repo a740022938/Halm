@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from core.tools._framework import registry  # noqa: E402
-from core.tools.builtin import system  # noqa: E402
+from core.tools.system import system  # noqa: E402
 from core.tools._framework.loader import load_builtin  # noqa: E402
 
 ok_n = bad_n = 0

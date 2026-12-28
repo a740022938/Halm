@@ -26,7 +26,7 @@ def _prune(keep: int = MAX_BACKUPS) -> None:
         dirs = sorted(p for p in BACKUP_ROOT.iterdir() if p.is_dir())
     except OSError as e:
         # 清理旧批次失败不做也行，但备份目录会悄悄长成一摊，得能查到原因。
-        problem("core.tools.builtin.fs._prune", e)
+        problem("core.tools.fs.fs._prune", e)
         return
     for d in dirs[:-keep]:
         shutil.rmtree(d, ignore_errors=True)

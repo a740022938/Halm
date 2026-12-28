@@ -88,7 +88,7 @@ def _gb(n) -> str:
 
 def _run_ps(script: str, timeout: int = _PS_TIMEOUT) -> str:
     """跑一段 PowerShell，回 stdout 文本。解释器挑选复用 shell 工具那一套。"""
-    from core.tools.builtin import shell as shell_mod
+    from core.tools.dev import shell as shell_mod
     exe = shell_mod._shell_exe()
     p = subprocess.run(
         [exe, "-NoProfile", "-NonInteractive", "-Command", script],

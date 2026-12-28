@@ -234,7 +234,7 @@ def main() -> int:
 
     # ---------------------------------------------------------- 9. 工具层
     print("\n[9] 工具层说人话")
-    from core.tools.builtin import net as net_tool
+    from core.tools.web import net as net_tool
     txt = net_tool.http_request(url=f"{base}/json")
     ok("200" in txt and "application/json" in txt, "报告里有状态码和类型")
     txt = net_tool.http_request(url=f"{base}/png")

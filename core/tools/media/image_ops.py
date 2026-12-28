@@ -21,7 +21,7 @@ from pathlib import Path
 
 from core.readers import size_text
 from core.tools._framework.registry import resolve, tool
-from core.tools.builtin import fs as _fs
+from core.tools.fs import fs as _fs
 
 # 系统中文字体：PIL 自带点阵画中文是方块，按顺序挂第一个能加载上的
 _CN_FONTS = ("msyh.ttc", "msyhl.ttc", "simhei.ttf", "simsun.ttc")

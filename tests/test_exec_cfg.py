@@ -43,7 +43,7 @@ chk("未知键回落 fallback", config.exec_cfg("nope", 77) == 77, config.exec_c
 chk("未知键无 fallback 回落 0", config.exec_cfg("nope") == 0)
 
 print("— 执行链路常量对齐配置 —")
-from core.tools.builtin import shell, pyexec  # noqa: E402
+from core.tools.dev import shell, pyexec  # noqa: E402
 chk("shell MAX_OUT 对齐 max_out", shell.MAX_OUT == config.exec_cfg("max_out", 6000), shell.MAX_OUT)
 chk("pyexec MAX_OUT 对齐 max_out", pyexec.MAX_OUT == config.exec_cfg("max_out", 6000))
 chk("pyexec MAX_TIMEOUT 对齐 max_timeout", pyexec.MAX_TIMEOUT == config.exec_cfg("max_timeout", 300))

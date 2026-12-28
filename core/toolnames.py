@@ -46,7 +46,7 @@ ZH = {
     "package_exe": "编译 exe",
     "count_lines": "数行数",
     "translate_file": "译文档",
-    # ---- 邮件（core/tools/builtin/mail.py）----
+    # ---- 邮件（core/tools/office/mail.py）----
     "mail_draft": "写信",
     "mail_send": "发邮件",
     "mail_read": "读邮件",
@@ -54,7 +54,7 @@ ZH = {
     "fetch_page": "读网页",
     "http_request": "发请求",
     "download_file": "下文件",
-    # ---- 桌面操作（core/tools/builtin/desktop.py）----
+    # ---- 桌面操作（core/tools/desktop/desktop.py）----
     "list_windows": "看窗口",
     "focus_window": "切窗口",
     "screen_shot": "截屏",
@@ -64,19 +64,19 @@ ZH = {
     "read_clipboard": "读剪贴板",
     "write_clipboard": "写剪贴板",
     "clip_ocr": "认截图字",
-    # ---- 操作流程（core/tools/builtin/flows.py）----
+    # ---- 操作流程（core/tools/flow/flows.py）----
     "flow_list": "看流程",
     "flow_save": "存流程",
     "flow_run": "跑流程",
     "flow_delete": "删流程",
-    # ---- 控件树（core/tools/builtin/ui.py）----
+    # ---- 控件树（core/tools/desktop/ui.py）----
     "ui_tree": "看控件",
     "ui_click": "点控件",
     "ui_read": "读控件",
     "ui_type": "填控件",
     "ui_value": "读输入框",
     "flow_batch": "批量跑",
-    # ---- 后台任务（core/tools/builtin/jobs.py）----
+    # ---- 后台任务（core/tools/flow/jobs.py）----
     "job_flow": "定时跑流程",
     "job_watch": "盯梢",
     "job_wait": "等事件跑动作",
@@ -84,30 +84,30 @@ ZH = {
     "job_tail": "看跑到哪了",
     "job_list": "看任务",
     "job_remove": "删任务",
-    # ---- 提醒（core/tools/builtin/remind.py）----
+    # ---- 提醒（core/tools/flow/remind.py）----
     "remind": "定提醒",
     "remind_list": "看提醒",
-    # ---- git（core/tools/builtin/git.py）----
+    # ---- git（core/tools/dev/git.py）----
     "git_info": "看仓库",
     "git_commit": "提交",
     "install_app": "装软件",
     "uninstall_app": "卸软件",
-    # ---- 跨会话记忆（core/tools/builtin/memory.py）----
+    # ---- 跨会话记忆（core/tools/flow/memory.py）----
     "remember": "记一条",
     "recall": "翻记忆",
     "forget": "删记忆",
-    # ---- 项目档案（core/tools/builtin/projects.py）----
+    # ---- 项目档案（core/tools/system/projects.py）----
     "save_project": "存项目卡",
     "load_project": "查项目卡",
     "list_projects": "列项目卡",
-    # ---- 旧会话（core/tools/builtin/history.py）----
+    # ---- 旧会话（core/tools/system/history.py）----
     "find_sessions": "翻旧会话",
     "read_session": "读旧会话",
-    # ---- 元信息（core/tools/builtin/catalog.py）----
+    # ---- 元信息（core/tools/system/catalog.py）----
     "list_tools": "看工具",
     "enable_group": "挂工具组",
     "tidy_memory": "整记忆",
-    # ---- 系统状态（core/tools/builtin/system.py）----
+    # ---- 系统状态（core/tools/system/system.py）----
     "system_report": "系统报告",
     # ---- 本地出图（tools/image/imagegen.py 插件）----
     "image_generate": "文生图",

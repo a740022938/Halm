@@ -291,7 +291,7 @@ def main() -> int:
         # ---------------------------------------------------- 11. 工具层
         print("\n[11] 工具层（含沙箱）")
         registry.configure({"work_dir": str(tmp), "extra_roots": [], "access": "full"})
-        from core.tools.builtin import download as dl_tool   # noqa: F401  注册
+        from core.tools.web import download as dl_tool  # noqa: F401  注册
         from core.tools._framework import registry as reg
         text = reg.call("download_file", {"url": f"{base}/file", "save_to": "j/x.bin"})
         ok("下完了" in text, "工具返回人话")

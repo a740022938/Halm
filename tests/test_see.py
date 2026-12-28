@@ -249,7 +249,7 @@ def test_live():
     check("region 截图会放大两倍", "已放大 2 倍" in out, out[:120])
     check("region + ocr 给出「图上的字」", "图上的字" in out, out[:160])
 
-    from core.tools.builtin import desktop as dtools
+    from core.tools.desktop import desktop as dtools
     check("缩放记在 _origin 里（k=2）", dtools._origin.get("k") == 2, dtools._origin)
     ax, ay = dtools._abs(200, 100)
     check("图坐标除以 2 再叠原点", (ax, ay) == (dtools._origin["x"] + 100,

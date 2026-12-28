@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from core import install, jobs                             # noqa: E402
-from core.tools.builtin import install as itools           # noqa: E402
-from core.tools.builtin import jobs as jtools              # noqa: E402
+from core.tools.system import install as itools  # noqa: E402
+from core.tools.flow import jobs as jtools  # noqa: E402
 
 PY = sys.executable
 

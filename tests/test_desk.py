@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 from core import tools
 from core.infra import config
 from core.tools._framework import registry  # noqa: E402
-from core.tools.builtin import desktop as dt  # noqa: E402
+from core.tools.desktop import desktop as dt  # noqa: E402
 
 checks = []
 hit = {"n": 0}

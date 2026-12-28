@@ -202,7 +202,7 @@ def run() -> int:
         btn(panel, "tail", jid_run).click()
         d2 = panel._tails.get(jid_run)
         ok(d2 is not None, "run 类也能点开")
-        from core.tools.builtin import jobs as jtools
+        from core.tools.flow import jobs as jtools
         want = jtools.job_tail(jid_run, 60)
         want_body = "\n".join(want.splitlines()[1:])       # 第一行是头，窗口顶栏已说
         ok(d2.body.toPlainText() == want_body, "窗口里的话和模型看到的一致（只去掉重复的头一行）")

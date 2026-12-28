@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 
 from core import memory as mem, pending  # noqa: E402
 from core.tools._framework import registry  # noqa: E402
-from core.tools.builtin import memory as memtool  # noqa: E402,F401  触发 remember 注册
+from core.tools.flow import memory as memtool  # noqa: E402,F401  触发 remember 注册
 
 PASS = 0
 FAIL = 0

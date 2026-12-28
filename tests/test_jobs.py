@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from core import jobs, probes                              # noqa: E402
-from core.tools.builtin import jobs as jtools           # noqa: E402
+from core.tools.flow import jobs as jtools  # noqa: E402
 
 
 def pic(kind: str):

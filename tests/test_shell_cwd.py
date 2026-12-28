@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 from core import tools
 from core.infra import config
 from core.tools._framework import registry  # noqa: E402
-from core.tools.builtin import shell as sh  # noqa: E402
+from core.tools.dev import shell as sh  # noqa: E402
 
 ok_n = bad_n = 0
 

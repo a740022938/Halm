@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from core import jobs
-from core.tools.builtin import jobs as jtools
+from core.tools.flow import jobs as jtools
 
 LIVE = ("pending", "running")
 

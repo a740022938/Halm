@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 from core import tools
 from core.infra import config, events
 from core.agent import Agent  # noqa: E402
-from core.tools.builtin.plan import _norm  # noqa: E402
+from core.tools.flow.plan import _norm  # noqa: E402
 
 
 class Mock(BaseHTTPRequestHandler):

@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core.tools.builtin import shell as sh
+from core.tools.dev import shell as sh
 
 ok_n = bad_n = 0
 
@@ -62,7 +62,7 @@ env = dict(os.environ)
 env["PATH"] = r"C:\Windows\System32;C:\Windows"
 code = (
     "import sys; sys.path.insert(0, r'{root}'); "
-    "from core.tools.builtin import shell as s; "
+    "from core.tools.dev import shell as s; "
     "e = s._shell_exe(); print('EXE=' + e); "
     "r = s.run_shell('echo no-path-ok'); "
     "print('HASOK=' + str('no-path-ok' in r)); "

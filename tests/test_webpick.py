@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core.tools.builtin import web as W                     # noqa: E402
+from core.tools.web import web as W  # noqa: E402
 
 PASS = 0
 FAIL = 0

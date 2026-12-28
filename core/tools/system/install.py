@@ -9,7 +9,7 @@ from pathlib import Path
 
 from core import install
 from core.tools._framework.registry import tool
-from core.tools.builtin.jobs import job_run
+from core.tools.flow.jobs import job_run
 
 
 @tool(

@@ -231,7 +231,7 @@ def main() -> int:
 
     # ---------------------------------------------------------- 11. 说人话
     print("\n[11] 工具层报告能看清「去了哪个子目录」")
-    from core.tools.builtin import fsbatch as fs_tool
+    from core.tools.fs import fsbatch as fs_tool
     txt = fs_tool.fs_batch(op="move", from_dir=str(src), pattern="note.txt",
                            to_dir=str(tmp / "说人话"), to="{mtime:%Y-%m}/{name}")
     ok("2026-03" in txt, "计划里能看见年月子目录，不会被写成原地改名")

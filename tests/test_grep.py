@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from core.tools._framework import registry  # noqa: E402
-from core.tools.builtin.search import grep, _parse_globs  # noqa: E402
+from core.tools.fs.search import grep, _parse_globs  # noqa: E402
 
 PASS = 0
 FAIL = 0

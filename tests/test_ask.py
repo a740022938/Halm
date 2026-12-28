@@ -106,7 +106,7 @@ def main():
     checks.append(("没留悬挂回调", treg.ASK_HANDLER is None))
 
     # 选项容错：模型常把 options 写成字符串数组
-    from core.tools.builtin.ask import _norm
+    from core.tools.flow.ask import _norm
     checks.append(("字符串选项兼容", _norm(["甲", "乙"]) == [
         {"label": "甲", "description": ""}, {"label": "乙", "description": ""}]))
     checks.append(("选项上限 8 个", len(_norm([f"选项{i}" for i in range(20)])) == 8))

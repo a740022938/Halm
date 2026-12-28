@@ -682,7 +682,7 @@ def _one(do: str, st: dict, vars: dict) -> str:
         cmd = render(st.get("command", ""), vars)
         if not cmd.strip():
             return ""
-        from core.tools.builtin import shell                 # 延迟导入，避开循环
+        from core.tools.dev import shell                 # 延迟导入，避开循环
         try:
             out = shell.run_shell(cmd, timeout=int(st.get("timeout") or 120))
         except Exception as e:                           # noqa: BLE001
