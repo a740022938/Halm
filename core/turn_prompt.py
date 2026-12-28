@@ -16,7 +16,8 @@
 """
 import json
 
-from . import abilities, artifacts, context, events, jobs, journal, summary, tools, toolnames
+from . import (abilities, artifacts, context, events, jobs, journal, personas,
+               summary, tools, toolnames)
 from .agent_prompt import (SMALL_TMPL, SYSTEM_CHAT_TMPL, SYSTEM_TMPL, _local_identity,
                            jobs_brief, wire_message)
 from .logging import log, problem
@@ -135,6 +136,10 @@ class TurnScaffold:
                 ln for ln in text.splitlines()
                 if "本机引擎配置/日志目录" not in ln
                 and "引擎相关的配置、预设、日志去这里找" not in ln)
+        # 角色的硬约束挂在最靠后的位置：这里是模型读完记忆之后看到的最后一段
+        # 行为指导，近因效应最强。放前面会被那 22 条通用规则压过去。
+        # 寒暄那一档（_small）不挂：一两句话的事，用不着工作协议。
+        text += personas.block(getattr(self.session, "persona", None))
         if open_:
             text += self.open_text(open_)
         # 自治任务：待命令验收的源码/测试落工作目录，让验收命令和产物同目录。

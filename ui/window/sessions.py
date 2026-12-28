@@ -5,7 +5,7 @@ data\\artifacts\\<会话id> 这个专用目录，目录外的文件一个不碰�
 """
 from PySide6.QtWidgets import QMessageBox
 
-from core import artifacts, store
+from core import artifacts, personas, store
 from core.tools import registry as tools
 
 from ui.window.controls import _human_size
@@ -107,8 +107,12 @@ class SessionMixin:
             return
         self._save_session()
         self.ctl.new_session()
+        # 角色是「我习惯怎么干活」，跟能力开关正好相反：新会话继承上次那一档，
+        # 不逼人每开一场都重选一次（那样这功能三天就没人用了）。
+        self.ctl.session.persona = personas.normalize(self.cfg.get("persona"))
         self._reset_view()
         self._sync_abilities()      # 新会话默认全关，按钮跟着回到灰
+        self._sync_persona()        # 角色反过来：沿用上一场，按钮跟着亮到那一档
         self._refresh_sidebar()
         self._refresh_status()
 
@@ -121,6 +125,9 @@ class SessionMixin:
         except Exception as e:
             self.chat.append_error(f"会话载入失败：{e}")
             return
+        # 升级前的老会话没有 persona 字段：按全局记住的那档补齐，别让它掉回通用助理
+        if not str(s.persona or "").strip():
+            s.persona = personas.normalize(self.cfg.get("persona"))
         self.ctl.load_session(s)
         self.chat.render_history(s.messages)
         self.plan.clear()
@@ -129,6 +136,7 @@ class SessionMixin:
         self._reset_input_drafts()
         self._ctx = {}
         self._sync_abilities()      # 这一场当时按开着哪些能力，按钮要跟着回去
+        self._sync_persona()        # 角色也回它自己那份
         self._refresh_sidebar()
         self._refresh_status()
 

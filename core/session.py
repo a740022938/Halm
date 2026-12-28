@@ -83,6 +83,9 @@ class Session:
         # 底栏按开的能力开关（core/abilities.py 的 key）。跟着会话走：
         # 「这次要干什么」属于这一场的语境，不该带进下一场。
         self.abilities = []
+        # 这一场的角色（core/personas.py 的 key）。跟 abilities 相反，它是
+        # 「我习惯怎么干活」，新建会话时从上次继承（见 ui/window/personabar.py）。
+        self.persona = ""
 
     def make_title(self, limit: int = 18) -> str:
         for m in self.messages:
@@ -157,6 +160,7 @@ class Session:
             "ctx_ratio": self.ctx_ratio,
             "mode": self.mode,
             "abilities": list(self.abilities or []),
+            "persona": self.persona or "",
             "messages": self.messages,
         }
 
@@ -172,4 +176,5 @@ class Session:
         s.ctx_ratio = float(data.get("ctx_ratio") or 1.0)
         s.mode = data.get("mode") or "chat"
         s.abilities = [str(k) for k in (data.get("abilities") or [])]
+        s.persona = str(data.get("persona") or "")
         return s

@@ -395,6 +395,14 @@ QPushButton#abilityChip[dead="true"], QPushButton#abilityChip[dead="true"]:check
     border:1px dashed {c['border']}; }}
 QPushButton#abilityChip[dead="true"]:hover {{ border-color:{c['warn']};
     color:{c['warn']}; border-style:dashed; }}
+/* 角色胶囊（「角色 · 研发工程师 ▾」）：单选菜单，不是开关。
+   药丸长相跟能力胶囊一致，但文字用强调色——一眼看出它是「当前档位」，
+   不是一个等着被按下去的东西；下拉箭头走文字里的 ▾，原生指示器关掉。 */
+QToolButton#personaChip {{ background:transparent; color:{c['accent']};
+    border:1px solid {c['border']}; border-radius:13px;
+    padding:5px 10px; font-size:12px; }}
+QToolButton#personaChip:hover {{ border-color:{c['accent']}; color:{c['accent_hover']}; }}
+QToolButton#personaChip::menu-indicator {{ image:none; width:0; }}
 /* 三个下拉共用一种「药丸」长相：
    accessBox = 权限，thinkBox = 思考三态，modeBox = 观察窗那个过滤框。
    以前权限和思考都叫 modeBox（谁也没用上 accessBox 那条），观察窗的过滤框

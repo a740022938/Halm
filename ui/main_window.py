@@ -40,6 +40,7 @@ from ui.window.events import EventsMixin
 from ui.window.modelmenu import ModelMenuMixin
 from ui.window.monitors import MonitorMixin
 from ui.window.notes import NoteMixin
+from ui.window.personabar import PersonaMixin
 from ui.window.probes import ProbesMixin
 from ui.window.rightpane import RightPaneMixin
 from ui.window.runner import RunnerMixin
@@ -54,7 +55,7 @@ from ui.worker import AgentWorker
 
 
 class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
-                AbilityMixin, MonitorMixin,
+                AbilityMixin, PersonaMixin, MonitorMixin,
                 RightPaneMixin, ModelMenuMixin, SettingsMixin, SessionMixin,
                 RunnerMixin, AttachMixin, EventsMixin, QMainWindow):
     web_ready = Signal(bool, str)       # 本地搜索预热结果（ok, 说明）
@@ -460,6 +461,12 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         self.access_box.currentIndexChanged.connect(self._on_access_changed)
         h.addWidget(self.access_box)
 
+        # 角色（专家档）：这一场按哪套流程干活（core/personas.py）。
+        # 排在能力胶囊左边——它答的是「谁在说话」，比「能开哪些工具」更靠前。
+        # 长相一样但行为不同：这是单选菜单，不是按一下就切换的开关。
+        persona_btn = self._make_persona_btn()
+        h.addWidget(persona_btn)
+
         # 能力胶囊：人明说要哪套工具（core/abilities.py）。
         # 和上面两个下拉同一种药丸长相，点亮只换字和浅底。
         # 高度不写死——取旁边下拉的 sizeHint，DPI 缩放到 150% 也跟得上。
@@ -474,6 +481,7 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
             h.addWidget(b)
             self.ability_chips[cap["key"]] = b
         ref_h = self.think_box.sizeHint().height()
+        persona_btn.setFixedHeight(ref_h)
         for b in self.ability_chips.values():
             b.setFixedHeight(ref_h)
 
@@ -488,6 +496,7 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
 
         self._sync_bar()        # 启动时 apply_config 跑在 bar 建出来之前，这里补一次
         self._sync_abilities()  # 记住的能力开关（会话里存着）按回来，别让按钮假装全关
+        self._sync_persona()    # 角色同理：别让按钮显示的和实际下发的不一样
         return bar
 
     # ---------- 控制条 ----------
