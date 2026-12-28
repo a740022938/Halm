@@ -96,6 +96,7 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         # 上次用的是哪个服务商/模型，一开机就把那档窗口套上（不然会退回全局值）
         _p = config.active(self.cfg)
         config.apply_model_ctx(self.cfg, _p["name"], _p["model"])
+        config.apply_model_steps(self.cfg, _p["name"], _p["model"])
 
         self.apply_config(self.cfg, reload_tools=True)
 

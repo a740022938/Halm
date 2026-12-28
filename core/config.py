@@ -401,6 +401,40 @@ def model_ctx(cfg: dict, name: str = None, model: str = None) -> dict:
     return out
 
 
+def model_steps(cfg: dict, name: str = None, model: str = None) -> int:
+    """这个模型档位的单轮步数上限。没单独记过的返回 0。"""
+    if name is None:
+        p = active(cfg)
+    else:
+        p = dict((cfg.get("providers") or {}).get(name) or {})
+    key = model if model is not None else (p.get("model") or "")
+    v = (p.get("model_steps") or {}).get(key)
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return 0
+
+
+def set_model_steps(cfg: dict, name: str, model: str, steps: int) -> None:
+    """把步数记到这个模型名下。步数是按档记的：切模型不该把别的档一起改掉。"""
+    if not (name and model):
+        return
+    p = cfg.setdefault("providers", {}).setdefault(name, {})
+    p.setdefault("model_steps", {})[model] = max(1, int(steps))
+
+
+def apply_model_steps(cfg: dict, name: str = None, model: str = None) -> bool:
+    """切模型时把它的步数套进全局 max_steps。返回有没有套上。
+
+    没单独记过的档保持不动——不能让一个没设置过的模型把用户刚调好的值冲掉。
+    """
+    v = model_steps(cfg, name, model)
+    if v <= 0:
+        return False
+    cfg["max_steps"] = v
+    return True
+
+
 def set_model_ctx(cfg: dict, name: str, model: str,
                   max_tokens: int, reserve: int) -> None:
     if not (name and model):

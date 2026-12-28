@@ -280,6 +280,8 @@ class ModelMenuMixin:
         """
         p = self._active()
         applied = config.apply_model_ctx(self.cfg, p["name"], p["model"])
+        # 步数同样按档套：每个模型自己记多少步，切过来就跟它的，没记过的保持现状
+        config.apply_model_steps(self.cfg, p["name"], p["model"])
         self.ctl.sync_runtime_cfg(self.cfg, p)
         # 换了端点：旧探针的防重入标志别带过来，免得新端点再也探不起来
         self._served_probing = False

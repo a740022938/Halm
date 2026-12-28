@@ -211,8 +211,14 @@ class SettingsDialog(QDialog):
         roots_hint.setWordWrap(True)
 
         self.max_steps = QSpinBox()
-        self.max_steps.setRange(1, 30)
+        self.max_steps.setRange(1, 999)
         self.max_steps.setValue(int(self.cfg.get("max_steps", 8)))
+        self.max_steps.setToolTip(
+            "单次任务最多走多少步工具循环。\n"
+            "按模型各记一档，切到哪个模型就跟哪个走；1–999 随你填。")
+        self.steps_hint = QLabel("")
+        self.steps_hint.setObjectName("muted")
+        self.steps_hint.setWordWrap(True)
 
         self.shell = QCheckBox("允许 run_shell（在可访问目录里执行 PowerShell）")
         self.shell.setChecked(bool(self.cfg.get("enable_shell")))
@@ -279,6 +285,7 @@ class SettingsDialog(QDialog):
         form.addRow("可访问目录", rwrap)
         form.addRow("", roots_hint)
         form.addRow("最大步数", self.max_steps)
+        form.addRow("", self.steps_hint)
         form.addRow("上下文窗口", self.ctx_max)
         form.addRow("预留回复", self.ctx_reserve)
         form.addRow("", self.ctx_hint)
@@ -416,6 +423,7 @@ class SettingsDialog(QDialog):
         self._loading = False
         self._fill_ctx(name, cur)
         self._fill_caps(name, cur)
+        self._fill_steps(name, cur)
 
     def _fill_caps(self, name: str, model: str) -> None:
         caps = config.model_caps(self.cfg, name, model)
@@ -457,6 +465,22 @@ class SettingsDialog(QDialog):
             self.ctx_hint.setText(f"{short}：还没记过窗口，暂用全局 {mx // 1000}K；"
                                   "改动会记到它名下")
 
+    def _fill_steps(self, name: str, model: str) -> None:
+        """把这个模型的步数填进控件；没单独记过就先按全局值显示。"""
+        rec = config.model_steps(self.cfg, name, model)
+        cur = int(self.cfg.get("max_steps", 8))
+        self._loading = True
+        self.max_steps.setValue(max(1, min(999, rec or cur)))
+        self._loading = False
+        short = config.short_model(model)
+        if not model:
+            self.steps_hint.setText("")
+        elif rec:
+            self.steps_hint.setText(f"{short}：已按 {rec} 步记着，改这里只影响这一档")
+        else:
+            self.steps_hint.setText(f"{short}：还没单独记过步数，先跟着全局 {cur} 步；"
+                                    "改动会记到它名下")
+
     def _on_model_text(self, text: str) -> None:
         """在设置里换了模型名：先把刚改的窗口/能力记到上一个模型名下，再换成新那一档。"""
         if self._loading:
@@ -472,8 +496,11 @@ class SettingsDialog(QDialog):
                 "json": self.cap_json.isChecked(),
                 "vision": self.cap_vision.isChecked(),
             })
+            config.set_model_steps(self.cfg, self.combo.currentData(), prev,
+                                   self.max_steps.value())
         self._fill_ctx(self.combo.currentData(), new)
         self._fill_caps(self.combo.currentData(), new)
+        self._fill_steps(self.combo.currentData(), new)
 
     def _store_provider(self, name=None) -> None:
         """把界面上的字段写回 cfg。切服务商前后、保存前、测试前都走这一处。"""
@@ -498,6 +525,10 @@ class SettingsDialog(QDialog):
                 "json": self.cap_json.isChecked(),
                 "vision": self.cap_vision.isChecked(),
             })
+            # 步数也按模型记：一档一档分开，切模型才不会被别人的值顶掉
+            config.set_model_steps(self.cfg, name, cur, self.max_steps.value())
+        # 全局那份跟着当前这档走：新模型还没单独记过时，先沿用的就是它
+        self.cfg["max_steps"] = self.max_steps.value()
 
     def _on_provider_changed(self, _idx) -> None:
         if self._loading:

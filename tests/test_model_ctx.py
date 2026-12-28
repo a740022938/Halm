@@ -104,6 +104,48 @@ chk("切走时把改动记下了",
 dlg.model.setEditText("brand-new-model")
 chk("切回来值还在", dlg.ctx_max.value() == 24, dlg.ctx_max.value())
 
+print("— 步数也按模型记，上限不再写死 —")
+dlg2 = S.SettingsDialog(copy.deepcopy(config.DEFAULTS))
+dlg2.combo.setCurrentIndex(dlg2.combo.findData("deepseek"))
+chk("上限放开到 999（以前写死 30）", dlg2.max_steps.maximum() == 999,
+    dlg2.max_steps.maximum())
+chk("打开时按当前模型那档显示", dlg2.max_steps.value() == int(dlg2.cfg.get("max_steps", 8)),
+    dlg2.max_steps.value())
+
+dlg2.max_steps.setValue(180)
+v2 = dlg2.values()
+ms = v2["providers"]["deepseek"]["model_steps"]
+chk("步数记到当前模型名下", ms.get(old_model) == 180, ms)
+chk("全局 max_steps 跟着这档", v2["max_steps"] == 180, v2["max_steps"])
+
+dlg2.model.setEditText(other_model)
+chk("换模型先把上一个的步数记下",
+    dlg2.cfg["providers"]["deepseek"]["model_steps"].get(old_model) == 180,
+    dlg2.cfg["providers"]["deepseek"]["model_steps"])
+chk("没记过的新模型沿用全局那份", dlg2.max_steps.value() == 180, dlg2.max_steps.value())
+
+dlg2.max_steps.setValue(45)
+dlg2.values()
+chk("两档各记各的，互不覆盖",
+    dlg2.cfg["providers"]["deepseek"]["model_steps"] == {old_model: 180, other_model: 45},
+    dlg2.cfg["providers"]["deepseek"]["model_steps"])
+dlg2.model.setEditText(old_model)
+chk("切回来步数跟着回去", dlg2.max_steps.value() == 180, dlg2.max_steps.value())
+
+print("— 换服务商不串档 —")
+_p = copy.deepcopy(config.DEFAULTS)
+config.set_model_steps(_p, "deepseek", old_model, 150)
+config.set_model_steps(_p, "local", "qwen4", 12)
+chk("A 档读 A 的", config.model_steps(_p, "deepseek", old_model) == 150)
+chk("B 档读 B 的", config.model_steps(_p, "local", "qwen4") == 12)
+_p["max_steps"] = 8
+chk("套 A 档", config.apply_model_steps(_p, "deepseek", old_model) and _p["max_steps"] == 150)
+chk("套 B 档", config.apply_model_steps(_p, "local", "qwen4") and _p["max_steps"] == 12)
+chk("没记过的档不覆盖现有值",
+    config.apply_model_steps(_p, "local", "没见过") is False and _p["max_steps"] == 12)
+config.set_model_steps(_p, "local", "qwen4", 0)
+chk("下界兜到 1", config.model_steps(_p, "local", "qwen4") == 1)
+
 print("— 主窗口：控制条切模型自动套窗口 —")
 from ui.main_window import MainWindow                            # noqa: E402
 
