@@ -250,7 +250,10 @@ class PhoneServer:
         out = []
         for it in launchers.entries(self.cfg):
             kind, text = launchers.probe(it["probe"], it.get("expect", ""))
+            # 刚点过「启动」的那段窗口里，端口还空着不代表没起——别让人以为白点了
+            kind, text = launchers.settle(it, kind, text)
             out.append({**it, "state": kind, "detail": text,
+                        "cold": int(launchers.cold_seconds(it)),
                         "canClose": bool(launchers.recorded_pids(self.cfg, it["path"]))})
         return out
 
@@ -279,8 +282,10 @@ class PhoneServer:
         if pids:
             config.save(self.cfg)          # 记下的 pid 落盘，重启壳也还知道
         kind, text = launchers.probe(hit["probe"], hit.get("expect", ""))
+        kind, text = launchers.settle(hit, kind, text)
         return {"path": hit["path"], "label": hit["label"], "message": msg,
                 "state": kind, "detail": text, "pids": pids,
+                "cold": int(launchers.cold_seconds(hit)),
                 "canClose": bool(pids) or bool(
                     launchers.recorded_pids(self.cfg, hit["path"]))}
 
@@ -290,10 +295,12 @@ class PhoneServer:
         ok, msg = launchers.close(self.cfg, hit["path"], probe=hit.get("probe", ""))
         config.save(self.cfg)              # 记录可能已清空，一并落盘
         kind, text = launchers.probe(hit["probe"], hit.get("expect", ""))
+        kind, text = launchers.settle(hit, kind, text)
         if not ok:
             raise RuntimeError(msg)
         return {"path": hit["path"], "label": hit["label"], "message": msg,
                 "state": kind, "detail": text, "pids": [],
+                "cold": int(launchers.cold_seconds(hit)),
                 "canClose": bool(launchers.recorded_pids(self.cfg, hit["path"]))}
 
 

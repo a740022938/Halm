@@ -248,6 +248,7 @@ def fire_tracked(cfg: dict, path: str, settle: float = 1.5,
     ok, msg = fire(path)
     if not ok:
         return False, msg, []
+    note_fire(path)                    # 从现在起这段窗口里，探到 down 也算「正在起」
     if settle:
         time.sleep(settle)             # 给它把真正干活的子进程拉起来的时间
     after = look()
@@ -264,6 +265,54 @@ def fire_tracked(cfg: dict, path: str, settle: float = 1.5,
         # 连进程名一起记：关的时候对得上名字才杀，防 pid 被系统复用后误杀别人
         m[launch_key(path)] = [{"pid": p, "name": after.get(p, "")} for p in new]
     return True, msg, new
+
+
+# ---------- 刚起过的那段窗口：别把「正在起」说成「没起」 ----------
+#
+# 点了「启动」之后、端口真应答之前，中间是空的：Q4_K_M 要 60 秒，这段时间 8686
+# 上什么都没有。照实探活只会得到 `down`——点的人以为没成功，又点一次；第二次
+# 的 bat 开头正是 `taskkill /IM llama-server.exe`，把正在加载的那个杀掉重来，
+# 越点越起不来。所以起过之后记一个时刻，窗口内把 `down` 升格成 `loading`。
+#
+# 记在内存里就够了：壳重启后这些进程本来就要重新看一遍，没必要落盘。
+
+FIRED: dict[str, float] = {}          # 启动器路径小写 -> 上次 fire 的 monotonic 时刻
+COLD_SLOW = 90.0                      # 认得出是慢档的（Q4_K_M 实测 60.6 秒）
+COLD_DEFAULT = 20.0                   # 其它档（IQ2_XS 实测 2~8.5 秒）
+
+
+def cold_seconds(item: dict) -> float:
+    """这一条的冷启动预留：按它认的模型名给，认不出给个通用值。"""
+    want = str((item or {}).get("expect") or "").upper()
+    return COLD_SLOW if "Q4_K_M" in want else COLD_DEFAULT
+
+
+def note_fire(path: str) -> None:
+    FIRED[launch_key(path)] = time.monotonic()
+
+
+def clear_fire(path: str) -> None:
+    """关掉了就别再说「正在起」。"""
+    FIRED.pop(launch_key(path), None)
+
+
+def fired_ago(path: str) -> float | None:
+    t = FIRED.get(launch_key(path))
+    return None if t is None else (time.monotonic() - t)
+
+
+def settle(item: dict, state: str, detail: str) -> tuple[str, str]:
+    """刚点过「启动」的窗口里，别让人看不出进度。
+
+    `down` 是「连不上」（端口还没起来），`loading` 是「端口在、还在加载模型」——
+    两种都是「还没好」，统一说成「正在起，已 N 秒」，比各说一套清楚。
+    """
+    if state not in ("down", "loading"):
+        return state, detail
+    ago = fired_ago((item or {}).get("path") or "")
+    if ago is None or ago > cold_seconds(item):
+        return state, detail
+    return "loading", f"正在起，已 {int(ago)} 秒"
 
 
 def probe_port(url: str) -> int:
@@ -348,6 +397,7 @@ def close(cfg: dict, path: str, probe: str = "", table=None) -> tuple[bool, str]
             left = _wait_gone(look, pids)
             if left:
                 return False, f"端口 {port} 上还有 {len(left)} 个没关掉（可能要管理员权限）"
+            clear_fire(path)              # 关掉了，别再对别的客户端说「正在起」
             return True, f"这条没记进程，按端口 {port} 关掉了：{'、'.join(names) or '已退出'}"
         if port:
             return False, f"没记到它起的进程，{port} 端口上也没人在听——它本来就没在跑"
@@ -362,6 +412,7 @@ def close(cfg: dict, path: str, probe: str = "", table=None) -> tuple[bool, str]
         alive.append(pid)
     if not alive:
         m.pop(key, None)
+        clear_fire(path)
         return True, "它已经不在跑了（记录清掉了）"
     errs = []
     for pid in alive:
@@ -377,6 +428,7 @@ def close(cfg: dict, path: str, probe: str = "", table=None) -> tuple[bool, str]
         why = f"：{errs[0]}" if errs else "（可能要管理员权限）"
         return False, f"有 {len(left)} 个没关掉{why}"
     m.pop(key, None)
+    clear_fire(path)
     return True, "已关掉"
 
 

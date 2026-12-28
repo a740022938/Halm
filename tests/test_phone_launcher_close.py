@@ -65,9 +65,13 @@ def main():
 
     bat = work / "挂着.bat"
     bat.write_text("@echo off\r\nping -n 60 127.0.0.1 >nul\r\n", encoding="utf-8")
+    lazy = work / "慢档.bat"          # 起得来但端口上没有东西，用来验「正在起」
+    lazy.write_text("@echo off\r\nexit\r\n", encoding="utf-8")
     cfg["launchers"] = [
         {"label": "挂着", "path": str(bat)},                     # 没配探活
         {"label": "不在", "path": str(work / "不存在.bat")},
+        {"label": "慢档", "path": str(lazy),
+         "probe": "http://127.0.0.1:8791/v1"},                  # 空端口：起完也不应答
     ]
     cfg["phone"] = {"enabled": True, "host": "127.0.0.1", "port": PORT,
                     "token": "close-token"}
@@ -203,6 +207,31 @@ def main():
         item = next(i for i in la["launchers"] if i["label"] == "挂着")
         check("清单里 canClose 是 false", item.get("canClose") is False, str(item))
 
+        # ── 4b. 刚点过启动的窗口里，别说「没起」 ──────────────
+        print("4b. 正在起：点了启动但端口还没通，得说「正在起」")
+        launchers.clear_fire(str(lazy))
+        st, j = _post(base, "/api/launcher/fire", {"path": str(lazy)}, token)
+        check("起慢档：回 ok", st == 200 and j.get("ok"), str((st, j)))
+        check("起完立刻的应答是「正在起」不是「没起」",
+              j.get("state") == "loading" and "正在起，已" in str(j.get("detail")),
+              str(j))
+        la = json.loads(_get(base, "/api/launchers", token).read().decode("utf-8"))
+        item = next(i for i in la["launchers"] if i["label"] == "慢档")
+        check("别的客户端来问，也看得到「正在起」", item.get("state") == "loading", str(item))
+        check("条目带 cold（冷启动预留秒数）", isinstance(item.get("cold"), int)
+              and item["cold"] > 0, str(item.get("cold")))
+        # 窗口过了就照实说没起（把时刻往前拨，不用真等）
+        launchers.FIRED[launchers.launch_key(str(lazy))] -= 999
+        la = json.loads(_get(base, "/api/launchers", token).read().decode("utf-8"))
+        item = next(i for i in la["launchers"] if i["label"] == "慢档")
+        check("窗口过了 → 回到「没起」", item.get("state") == "down", str(item))
+        launchers.clear_fire(str(lazy))
+        st, j = _post(base, "/api/launcher/fire", {"path": str(lazy)}, token)
+        st, j = _post(base, "/api/launcher/close", {"path": str(lazy)}, token)
+        la = json.loads(_get(base, "/api/launchers", token).read().decode("utf-8"))
+        item = next(i for i in la["launchers"] if i["label"] == "慢档")
+        check("关掉之后不再说「正在起」", item.get("state") == "down", str(item))
+
         # ── 5. 页面钩子 ──────────────────────────────────
         print("5. 页面：关闭按钮 / 会话搜索 / 起没起好")
         html = _get(base, "/", token).read().decode("utf-8")
@@ -215,8 +244,10 @@ def main():
                      "deadline", "adoptProvider", "/api/switch-provider"):
             check(f"首页含「起没起好」{mark}", mark in html, mark)
         check("按钮会变成「起 Ns…」计时器", '"起 " + sec + "s…"' in html)
-        check("冷启动时长按档给（60 / 8）",
-              '"Q4_K_M" ? 60 :' in html)
+        check("冷启动时长按档读后端给的 cold", "l.cold ||" in html and '"Q4_K_M" ? 60 :' not in html)
+        check("正在起的那条自动再问一次", "scheduleLoading" in html
+              and 'data-state="loading"' in html and "}, 2500);" in html)
+        check("正在起时再点会被拦住", "再点会把正在加载的杀掉重来" in html)
         check("旧的 4 秒一问已换成 2 秒细探", "}, 2000);" in html and "left -= 1" not in html)
     finally:
         ps.stop()

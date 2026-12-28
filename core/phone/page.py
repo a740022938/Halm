@@ -1894,11 +1894,12 @@ chipPersona.onclick = () => {
 
 // 本机启动器：手机叫醒电脑那边的模型。探活由电脑那侧做——
 // 手机上的 127.0.0.1 是手机自己，这儿只管把请求递过去。
-const LAUNCH_STATE = { ok: "在线", loading: "正在加载", down: "没起", error: "应答不对",
+const LAUNCH_STATE = { ok: "在线", loading: "正在起", down: "没起", error: "应答不对",
                        other: "跑的是别的档" };
 function launchText(l) {
   if (!l.probe) return "没配探活";
   const t = LAUNCH_STATE[l.state] || "看不出来";
+  if (l.state === "loading") return l.detail || t;   // 秒数由电脑那侧算好（「正在起，已 N 秒」）
   return l.detail && l.state !== "ok" ? t + " · " + l.detail : t;
 }
 function renderLaunchers(list) {
@@ -1911,6 +1912,7 @@ function renderLaunchers(list) {
     const item = document.createElement("div");
     item.className = "auto-item";
     item.dataset.path = l.path;          // 「正在起」的进度要按路径找回这一行
+    item.dataset.state = l.state || "";  // 有「正在起」的，下面会自动再问一次
     const main = document.createElement("div");
     main.className = "ai-main";
     main.innerHTML = `<div class="ai-t">${esc(l.label)}</div>` +
@@ -1939,11 +1941,21 @@ async function loadLaunchers(silent) {
     if (r.status === 401) { if (!silent) toast("令牌失效，回电脑重扫码"); return null; }
     const j = await r.json();
     renderLaunchers(j.launchers || []);
+    scheduleLoading();
     return j.launchers || [];
   } catch (_) {
     if (!silent) toast("读不到启动器清单（连接断了？）");
     return null;
   }
+}
+// 有的条目正「在起」：自动再问一次，直到它有个结果。谁看都一样——
+// 不是点过启动的那个人也能看到进度，切走再回来同样接得上。
+let loadingTick = null;
+function scheduleLoading() {
+  if (loadingTick) { clearTimeout(loadingTick); loadingTick = null; }
+  if (launchWatch) return;             // 自己点的那个已经在盯，别叠一份
+  if (!launchList.querySelector('.auto-item[data-state="loading"]')) return;
+  loadingTick = setTimeout(() => { loadingTick = null; loadLaunchers(true); }, 2500);
 }
 // ── 点「启动」之后：一直盯着，端口真应答了才算好 ──
 // 以前这里只 toast 一句就撒手，页面靠 4 秒一度的轮询自己变色。躺在床上的人
@@ -1952,9 +1964,13 @@ async function loadLaunchers(silent) {
 let launchWatch = null, launchTimer = null;
 
 function fireLauncher(l, main, btn) {
+  if (l.state === "loading") {       // 正在起：再点就是把它杀掉重来，白等
+    toast((l.label || "这一条") + " 正在起，再点会把正在加载的杀掉重来，等它");
+    return;
+  }
   btn.disabled = true;
   btn.textContent = "起…";        // 起完要拍一次进程表记账，别让它静悄悄卡在那
-  const cold = l.expect === "Q4_K_M" ? 60 : (l.expect ? 8 : 15);
+  const cold = l.cold || (l.expect ? 8 : 15);   // 冷启动多久，按档由电脑那侧给
   postJSON("/api/launcher/fire", { path: l.path }).then(async r => {
     const j = await r.json().catch(() => ({}));
     if (!j.ok) {
