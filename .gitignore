@@ -12,6 +12,8 @@ data/*
 # 配置里有 api_key，不进库；模板看 defaults.json
 config/config.json
 config/*.bak*
+# 手工备份归档（33 份，同样带明文 key）——本地留档，绝不进库
+config/archive/
 # 写盘前的自动留档（config.json.autobak-0..4）——里面就是整份配置，同样带 key
 config/config.json.autobak-*
 runtime/

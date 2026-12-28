@@ -709,7 +709,7 @@ def main():
     from ui import theme as _theme
     _theme.set_pref((config.load().get("ui") or {}).get("theme") or "auto")
 
-    ico = config.ROOT / "assets" / "app.ico"
+    ico = config.ROOT / "assets" / "icons" / "app.ico"
     if ico.exists():
         app.setWindowIcon(QIcon(str(ico)))
 
