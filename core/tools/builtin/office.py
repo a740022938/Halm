@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 from ...readers import size_text
-from ..registry import resolve, tool
+from ..registry import resolve, tool, resolve_write
 from . import fs as _fs
 
 DOCX = ".docx"
@@ -311,7 +311,7 @@ def _pdf_head(title: str, font: str):
 )
 def doc_write(path: str, content: str, title: str = "", rows=None,
               sheet: str = "") -> str:
-    f = resolve(path)
+    f = resolve_write(path)
     ext = f.suffix.lower()
     if ext not in (DOCX, XLSX, PDF):
         # 别的后缀就当普通文本落盘，别让模型以为自己白跑一趟

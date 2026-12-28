@@ -21,7 +21,7 @@ import tempfile
 from pathlib import Path
 
 from ...readers import size_text
-from ..registry import resolve, tool
+from ..registry import resolve, tool, resolve_write
 from . import fs as _fs
 from .office import _pdf_font
 
@@ -300,12 +300,12 @@ def pdf_patch(action: str, path: str = "", sources=None, pages: str = "",
     if action in ("merge", "extract"):
         if not out.strip():
             return f"{action} 必须给 out（输出新文件路径），不能覆盖来源文件"
-        out_path = resolve(out)
+        out_path = resolve_write(out)
     else:
         src = resolve(path)
         if not src.is_file():
             return f"文件不存在：{src}"
-        out_path = resolve(out) if out.strip() else src
+        out_path = resolve_write(out) if out.strip() else src
 
     notes: list[str] = []
     expect_pages = 0

@@ -12,7 +12,7 @@ from pathlib import Path
 from ...readers import dispatch as read_any
 from ...readers import size_text
 from .. import registry
-from ..registry import resolve, tool
+from ..registry import resolve, resolve_write, tool
 from ... import config
 from ...logging import problem
 
@@ -230,7 +230,7 @@ def read_file(path: str, max_chars: int = 8000, offset: int = 0, pages: str = ""
     mode="write",
 )
 def write_file(path: str, content: str) -> str:
-    f = resolve(path)
+    f = resolve_write(path)
     f.parent.mkdir(parents=True, exist_ok=True)
 
     existed = f.is_file()
@@ -311,7 +311,7 @@ def edit_file(path: str, old: str, new: str, replace_all: bool = False,
     一篇「以 CRLF 为主、夹几行 LF」的文档改一行会被整篇改写换行——git 里就是几千行
     假差异（第一百零五刀给封板记录插一条时真踩过）。所以这里全程读字节、写字节。
     """
-    f = resolve(path)
+    f = resolve_write(path)
     if not f.is_file():
         return f"文件不存在：{f}（要新建整篇请用 write_file）"
     if old == "":
@@ -388,7 +388,7 @@ def edit_file(path: str, old: str, new: str, replace_all: bool = False,
     mode="write",
 )
 def restore_file(path: str, stamp: str = "") -> str:
-    f = resolve(path)
+    f = resolve_write(path)
     if not BACKUP_ROOT.exists():
         return "目前没有任何备份可恢复"
 

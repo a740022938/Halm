@@ -18,7 +18,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 from ...readers import size_text
-from ..registry import resolve, tool
+from ..registry import resolve, tool, resolve_write
 from . import fs as _fs
 
 # 单个条目超过这个尺寸就不解（正常文档不会有，防的是恶意的"解出来撑爆盘"）
@@ -115,7 +115,7 @@ def zip_pack(path: str, items, root: str = "", overwrite: bool = True) -> str:
     if not isinstance(items, (list, tuple)) or not items:
         return "items 得给一个路径列表（至少一个文件或目录）"
 
-    f = resolve(path)
+    f = resolve_write(path)
     files, missing, tops = _collect(list(items))
     if not files:
         return ("没有可打包的文件：" + ("、".join(missing) if missing else "参数里没有有效路径")
@@ -176,7 +176,7 @@ def zip_pack(path: str, items, root: str = "", overwrite: bool = True) -> str:
 
 def _dest_dir(z: Path, dest: str) -> Path:
     if dest.strip():
-        return resolve(dest)
+        return resolve_write(dest)
     d = z.with_suffix("")
     if d == z or not d.name:
         d = z.with_name(z.name + "-解压")

@@ -11,6 +11,7 @@
 且 standard 档下每次执行都要人工确认。
 """
 import os
+import re
 from pathlib import Path
 
 from .validate import validate
@@ -35,6 +36,20 @@ EXTRA_ROOTS: list = []       # 工作目录之外还允许碰的目录（下载�
 SESSION_ROOTS: list = []
 ASK_HANDLER = None           # agent 每轮挂上：模型要问用户时走这个回调
 PROGRESS = None              # agent 每轮挂上：工具执行中上报进度，界面上要看得到
+
+# ── 写禁前缀（S7b · ADR-005 P1-4）─────────────────────────────────────────
+# 有几处位置即使「完全」权限也不许工具写：写了就等于模型能给自己提权、
+# 改掉配置里的密钥，或者悄悄篡改聊天历史。读不封，只封写。
+WRITE_DENY: list = []
+PROTECT_SOURCE = True        # 项目源码也算写禁区：模型不许改自己
+_GUARD_VERBS = re.compile(
+    r"(>>?|out-file|set-content|add-content|clear-content|remove-item|new-item|"
+    r"move-item|copy-item|rename-item|tee-object|\|\s*tee)", re.IGNORECASE)
+_WRITE_DENY_HINT = (
+    "这个位置是写禁区：{d0}\n"
+    "配置、会话记录和项目源码不许用工具直接写（写了模型就能自我提权或篡改历史）。\n"
+    "要改配置请用户在「设置」里改；新文件请放到 data/ 或 var/ 下。\n"
+    "别换个工具再试——同一处换个写法还是这个错。")
 
 # 每一档允许哪些 mode
 ALLOWED_MODES = {
@@ -124,6 +139,7 @@ def register_remote(name, description, parameters, func,
 
 def configure(cfg: dict) -> None:
     global WORK_DIR, SHELL_ALLOWED, DISABLED, ACCESS, SETTINGS, EXTRA_ROOTS
+    global WRITE_DENY, PROTECT_SOURCE
     WORK_DIR = Path(cfg.get("work_dir") or Path.cwd()).resolve()
     SHELL_ALLOWED = bool(cfg.get("enable_shell"))
     # 停用清单按服务商分档：本地那档可以关掉一堆，云端那档全开。
@@ -142,6 +158,13 @@ def configure(cfg: dict) -> None:
         except Exception:                    # noqa: BLE001
             pass
     EXTRA_ROOTS = roots
+    WRITE_DENY = build_deny(cfg)
+    PROTECT_SOURCE = bool((cfg.get("guard") or {}).get("protect_source", True))
+    # 项目根和写禁区都不该出现在「额外目录」里：留着就是把刚封的写区又开后门
+    # （config.json 里那条 D:\Halm 就是这么来的，S2.5 时已删，这里再兜一次）。
+    base = _guard_root()
+    kept = [r for r in roots if r != base and not deny_of(r)]
+    EXTRA_ROOTS = kept
     a = cfg.get("access") or "standard"
     ACCESS = a if a in ALLOWED_MODES else "standard"
     # 调度层（超时 / 缓存 / 重试）跟着同一份配置走；延迟导入避免循环依赖。
@@ -253,6 +276,89 @@ def is_inside(path_str: str) -> bool:
         if p == r or r in p.parents:
             return True
     return False
+
+
+def _guard_root() -> Path:
+    """写禁区的基准目录：项目根（延迟导入，避免 registry ↔ config 循环依赖）。"""
+    try:
+        from .. import config
+        return Path(config.ROOT)
+    except Exception:                    # noqa: BLE001
+        return Path.cwd()
+
+
+def build_deny(cfg: dict) -> list[Path]:
+    """按配置算出写禁前缀。缺省就是 ADR-005 那一套：config/ + data/sessions/ + 源码。"""
+    root = _guard_root()
+    g = cfg.get("guard") or {}
+    deny = [root / "config", root / "data" / "sessions"]
+    if g.get("protect_source", True):
+        deny += [root / x for x in ("core", "ui", "mcp", "tests")]
+    for x in g.get("deny") or []:
+        try:
+            deny.append(Path(os.path.expandvars(str(x))).expanduser().resolve())
+        except Exception:                # noqa: BLE001  # silent-ok: 配错一条 deny 就跳过那条，别把整个工具层拖死
+            pass
+    out, seen = [], set()
+    for d in deny:
+        key = str(d).lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(d)
+    return out
+
+
+def deny_of(p) -> Path | None:
+    """这个路径落在哪个写禁区里（不在任何禁区返回 None）。"""
+    try:
+        p = Path(p).resolve()
+    except OSError:
+        return None                      # silent-ok: 解析不出路径（坏盘符/超长）就当不在禁区，写路径 resolve 那关还会再拦一次
+    for d in WRITE_DENY:
+        if p == d or p == d.parent or d in p.parents:
+            return d
+    return None
+
+
+def resolve_write(path_str: str) -> Path:
+    """写类工具的统一闸门：先过路径沙箱，再过写禁区。
+
+    跟 resolve() 分开是有意的——读配置、读会话记录是正常工作（模型要能看历史、
+    要能解释配额），封的只是「写」。"""
+    p = resolve(path_str)
+    hit = deny_of(p)
+    if hit:
+        raise PermissionError(_WRITE_DENY_HINT.format(d0=hit))
+    return p
+
+
+def guard_command(command: str) -> None:
+    """命令类工具的兜底：命令行里明摆着要写禁区就挡在启动之前。
+
+    只认「写得出来」的证据：绝对路径命中即拒；相对路径（config\\…、core\\…）
+    还要同时出现重定向/写入动词才算，否则 `python core\\xxx.py` 这种正常调用会被
+    误杀。这不是完整沙箱——真正的边界仍是「工具层不许写」，这里挡的是最省事的绕过。"""
+    text = os.path.expandvars(str(command or "")).lower().replace("/", "\\")
+    if not text.strip():
+        return
+    root = _guard_root()
+    write_verb = bool(_GUARD_VERBS.search(text))
+    for d in WRITE_DENY:
+        full = str(d).lower().replace("/", "\\")
+        if full and full in text:
+            raise PermissionError(_WRITE_DENY_HINT.format(d0=d))
+        try:
+            rel = str(d.relative_to(root)).lower().replace("/", "\\")
+        except ValueError:               # 禁区不在项目根下，没有相对写法  # silent-ok: 那说明用户自己配了外部目录，绝对路径那一条已经管住了
+            continue
+        if not rel:
+            continue
+        if not re.search(r"(?<![a-z0-9_.\-])" + re.escape(rel) + r"(?![a-z0-9_.\-])", text):
+            continue
+        # 源码区（core/ui/mcp/tests）只在命令明显在写的时候才拒，别拦 python 调用
+        if rel.split("\\")[0] in ("core", "ui", "mcp", "tests") and not write_verb:
+            continue
+        raise PermissionError(_WRITE_DENY_HINT.format(d0=d))
 
 
 def call(name: str, args: dict) -> str:

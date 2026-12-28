@@ -49,6 +49,8 @@ def run_python(code: str = "", file: str = "", args: str = "",
     except (TypeError, ValueError):
         limit = 60
     limit = 5 if limit < 5 else (MAX_TIMEOUT if limit > MAX_TIMEOUT else limit)
+    # 写禁区兜底：代码里直接点名要写 config/、data/sessions/ 的，先挡住
+    registry.guard_command(code or "")
 
     tmp = None
     if file:

@@ -476,6 +476,7 @@ def _run_once(command: str, timeout: int) -> str:
 )
 def run_shell(command: str, timeout: int | None = None, reset: bool = False) -> str:
     timeout = timeout if timeout is not None else config.exec_cfg("default_timeout", 120)
+    registry.guard_command(command)      # 写禁区兜底：明摆着要写就挡在启动之前
     outside = _outside_cd_target(command)
     if outside:
         return (f"命令要切到未授权目录：{outside}。只能在工作目录及已授权目录内操作"

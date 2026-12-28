@@ -25,7 +25,7 @@ import re
 from pathlib import Path
 
 from ...readers import size_text
-from ..registry import resolve, tool
+from ..registry import resolve, tool, resolve_write
 from . import fs as _fs
 from .office import _num
 
@@ -660,7 +660,7 @@ def _recheck(f, ext: str, edits: list, sheet: str = "") -> list:
     mode="write",
 )
 def doc_patch(path: str, edits, sheet: str = "") -> str:
-    f = resolve(path)
+    f = resolve_write(path)
     if not f.is_file():
         return f"文件不存在：{f}（要新建文档请用 doc_write）"
     ext = f.suffix.lower()
