@@ -1,0 +1,150 @@
+"""启动器：能起，也得能关。
+
+三条边界，别的都不验：
+  1. 起了要记下「这次新冒出来的进程」——不然没处关；
+  2. 关闭要真的把那条进程连子树收走（.bat 里挂着 ping，进程表上看得见）；
+  3. 没记录的不许乱杀（从桌面手动开的，宁可说关不了）。
+
+不碰真实 config.json、不碰真实启动器：临时目录里自己写一个 .bat。
+"""
+import json
+import shutil
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from core import attach, config, launchers, tools  # noqa: E402
+from core.phone import PhoneServer, RemoteAgent  # noqa: E402
+
+checks = []
+PORT = 8793
+
+
+def check(name, ok, detail=""):
+    checks.append(bool(ok))
+    print(("  OK  " if ok else "  FAIL") + f" {name}" + (f" — {detail}" if detail else ""))
+
+
+def _get(base, path, token=""):
+    url = base + path
+    if token:
+        url += ("&" if "?" in path else "?") + "token=" + urllib.parse.quote(token)
+    return urllib.request.urlopen(url, timeout=20)
+
+
+def _post(base, path, body, token):
+    req = urllib.request.Request(
+        base + path + "?token=" + urllib.parse.quote(token),
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        r = urllib.request.urlopen(req, timeout=30)
+        return r.status, json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read().decode("utf-8"))
+
+
+def main():
+    work = ROOT / "data" / "phone-launch-close-test"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+
+    cfg = config.load()
+    config.DATA_DIR = work            # 会话库指到临时库
+    cfg["work_dir"] = str(work)
+    cfg["access"] = "full"
+    cfg.pop("launcher_pids", None)     # 不受真实配置里残留的记录影响
+
+    bat = work / "挂着.bat"
+    bat.write_text("@echo off\r\nping -n 60 127.0.0.1 >nul\r\n", encoding="utf-8")
+    cfg["launchers"] = [
+        {"label": "挂着", "path": str(bat)},                     # 没配探活
+        {"label": "不在", "path": str(work / "不存在.bat")},
+    ]
+    cfg["phone"] = {"enabled": True, "host": "127.0.0.1", "port": PORT,
+                    "token": "close-token"}
+    attach.DIR = work / "attachments"
+    tools.configure(cfg)
+    tools.load_all()
+    config.save = lambda _cfg: None    # 打桩：别写真实 config.json
+
+    # ── 1. 起：记到进程 ──────────────────────────────────
+    print("1. 启动：记下这次新冒出来的进程")
+    check("起之前没记录", launchers.recorded_pids(cfg, str(bat)) == [])
+    ok, msg, pids = launchers.fire_tracked(cfg, str(bat))
+    check("起了", ok, msg)
+    check("记到了进程", bool(pids) and launchers.recorded_pids(cfg, str(bat)) == pids,
+          str(pids))
+    table = launchers._proc_table()
+    check("记的 pid 有真名且在跑",
+          bool(pids) and any((table.get(p) or "") for p in pids),
+          str([(p, table.get(p)) for p in pids]))
+
+    # ── 2. 关：连子树收走 ────────────────────────────────
+    print("2. 关闭：收走进程，清掉记录")
+    ok, msg = launchers.close(cfg, str(bat))
+    check("关掉了", ok, msg)
+    time.sleep(1.0)
+    left = launchers._proc_table()
+    check("真的没了", not any(p in left for p in pids),
+          str([(p, left.get(p)) for p in pids]))
+    check("记录清了", launchers.recorded_pids(cfg, str(bat)) == [])
+
+    # ── 3. 没记录不乱杀 ──────────────────────────────────
+    print("3. 没记录：不猜、不乱杀")
+    ok, msg = launchers.close(cfg, str(bat))
+    check("拒绝并说明白", (not ok) and "关不了" in msg, msg)
+
+    # ── 4. HTTP 层 ───────────────────────────────────────
+    print("4. HTTP：close 接口与 canClose 字段")
+    ps = PhoneServer(cfg)
+    ps.remote = RemoteAgent(cfg)
+    ps.start()
+    base = f"http://127.0.0.1:{PORT}"
+    token = ps.token
+    try:
+        st, j = _post(base, "/api/launcher/close", {"path": ""}, token)
+        check("空路径 400", st == 400 and not j.get("ok"), str((st, j)))
+        st, j = _post(base, "/api/launcher/close",
+                      {"path": "C:\\Windows\\System32\\calc.exe"}, token)
+        check("清单外 400 且点明清单", st == 400 and "清单" in str(j.get("error")),
+              str((st, j)))
+        st, j = _post(base, "/api/launcher/close", {"path": str(bat)}, token)
+        check("没记录 → 409 且不瞎杀", st == 409 and "关不了" in str(j.get("error")),
+              str((st, j)))
+
+        st, j = _post(base, "/api/launcher/fire", {"path": str(bat)}, token)
+        check("HTTP 起：回 ok 与 canClose", st == 200 and j.get("ok") and j.get("canClose"),
+              str((st, j)))
+        st, j = _post(base, "/api/launcher/close", {"path": str(bat)}, token)
+        check("HTTP 关：回 ok 且 canClose 归零", st == 200 and j.get("ok")
+              and j.get("canClose") is False, str((st, j)))
+
+        la = json.loads(_get(base, "/api/launchers", token).read().decode("utf-8"))
+        item = next(i for i in la["launchers"] if i["label"] == "挂着")
+        check("清单里 canClose 是 false", item.get("canClose") is False, str(item))
+
+        # ── 5. 页面钩子 ──────────────────────────────────
+        print("5. 页面：关闭按钮 / 会话搜索")
+        html = _get(base, "/", token).read().decode("utf-8")
+        for mark in ("ai-close", "closeLauncher", "/api/launcher/close", "canClose"):
+            check(f"首页含 {mark}", mark in html, mark)
+        for mark in ('id="sessSearch"', "sessGroup", "dayStart"):
+            check(f"首页含会话搜索 {mark}", mark in html, mark)
+    finally:
+        ps.stop()
+        shutil.rmtree(work, ignore_errors=True)
+
+    ok = all(checks)
+    print(f"\n{'全绿' if ok else '有红'}：{sum(checks)}/{len(checks)}")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

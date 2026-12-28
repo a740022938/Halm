@@ -297,6 +297,11 @@ PAGE = r"""<!DOCTYPE html>
   .auto-item .ai-t { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .auto-item .ai-s { font-size: 12px; color: var(--sub); margin-top: 2px; }
   .auto-item .ai-go { flex: 0 0 auto; font-size: 12px; padding: 6px 10px; }
+  .auto-item .ai-close { color: var(--warn); border: 1px solid var(--line); background: none; }
+  .auto-item .ai-close[disabled] { opacity: .45; }
+  .sess-search { width: 100%; margin: 0 0 8px; padding: 8px 10px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-family: inherit; }
+  .sess-group { font-size: 12px; color: var(--sub); padding: 6px 2px 0; }
 
   #toast { position: fixed; left: 50%; bottom: 96px; transform: translate(-50%, 12px); z-index: 30;
     background: rgba(20,24,32,.92); color: #fff; font-size: 13px; padding: 8px 14px; border-radius: 999px;
@@ -335,6 +340,7 @@ PAGE = r"""<!DOCTYPE html>
 
   <div class="drawer" id="sessions">
     <div class="head"><h3>会话</h3><button class="close" id="closeSessions" title="关闭">×</button></div>
+    <input id="sessSearch" class="sess-search" placeholder="搜标题或摘要…" autocomplete="off">
     <div class="sess-list" id="sessList"></div>
     <div class="row"><button class="act primary" id="newSession">＋ 新对话</button></div>
   </div>
@@ -469,6 +475,8 @@ const fileInput = $("file"), attachBtn = $("attach"), thumbs = $("thumbs");
 const gearBtn = $("gear"), settingsBox = $("settings"), mask = $("mask");
 const closeBtn = $("closeSettings"), sessionsBtn = $("sessionsBtn"), sessionsBox = $("sessions");
 const closeSessionsBtn = $("closeSessions"), sessList = $("sessList");
+const sessSearch = $("sessSearch");
+let sessQuery = "";             // 会话抽屉里的过滤词（纯前端过滤，不打扰服务端）
 const modelSheet = $("modelSheet"), modelPick = $("modelPick"), modelMeta = $("modelMeta"), closeModel = $("closeModel");
 const personaSheet = $("personaSheet"), personaPick = $("personaPick"), personaMeta = $("personaMeta"), closePersona = $("closePersona");
 const chipModel = $("chipModel"), chipThink = $("chipThink"), chipTask = $("chipTask"), chipPersona = $("chipPersona");
@@ -1423,13 +1431,41 @@ function setTitle(sess) {
   if (!sess) { sessTitle.textContent = "Agent 手机端"; return; }
   sessTitle.textContent = sess.title || "新会话";
 }
+function dayStart(ms) {
+  const d = new Date(ms || 0); d.setHours(0, 0, 0, 0); return d.getTime();
+}
+function sessGroup(updated) {
+  const diff = Math.round((dayStart(Date.now()) - dayStart(Number(updated || 0) * 1000)) / 86400000);
+  if (diff <= 0) return "今天";
+  if (diff === 1) return "昨天";
+  if (diff < 7) return "本周";
+  if (diff < 30) return "本月";
+  return "更早";
+}
 function renderSessions(metas, curSid) {
   sessList.innerHTML = "";
-  if (!metas || !metas.length) {
+  let list = metas || [];
+  const q = (sessQuery || "").toLowerCase();
+  if (q) {
+    list = list.filter(m => `${m.title || ""} ${m.gist || ""}`.toLowerCase().includes(q));
+    if (!list.length) {
+      sessList.innerHTML = `<div class="meta">没有匹配「${esc(sessQuery)}」的会话</div>`;
+      return;
+    }
+  }
+  if (!list.length) {
     sessList.innerHTML = `<div class="meta">还没有历史会话</div>`;
     return;
   }
-  metas.forEach(m => {
+  let lastGroup = "";
+  list.forEach(m => {
+    const g = sessGroup(m.updated);       // 会话多了以后，靠分组才翻得动
+    if (g !== lastGroup) {
+      const h = document.createElement("div");
+      h.className = "sess-group"; h.textContent = g;
+      sessList.appendChild(h);
+      lastGroup = g;
+    }
     const item = document.createElement("div");
     item.className = "sess-item" + (m.id === curSid ? " cur" : "");
     const main = document.createElement("div");
@@ -1446,6 +1482,10 @@ function renderSessions(metas, curSid) {
     sessList.appendChild(item);
   });
 }
+sessSearch.oninput = () => {
+  sessQuery = sessSearch.value.trim();
+  renderSessions(lastSessions, currentSid);
+};
 function clearFeed() {
   feed.innerHTML = "";
   resetRound();
@@ -1583,12 +1623,14 @@ sendBtn.onclick = async () => {
   const ids = pendingImgs.map(i => i.id);
   const urls = pendingImgs.map(i => i.url);
   if ((!text && !ids.length) || busy) return;
+  const keepKb = document.activeElement === input;   // 点发送前键盘是开着的
   Speaker.stop();
   appendUser(text, urls);
   pendingImgs = [];
   renderThumbs();
   input.value = "";
   autoGrow();
+  if (keepKb) input.focus();      // 想接着说的话，别让键盘随发送收起来（要在点击同步段里，iOS 才认）
   resetRound();
   setBusy(true);
   stick = true;
@@ -1867,7 +1909,14 @@ function renderLaunchers(list) {
     go.className = "act ai-go";
     go.textContent = "启动";
     go.onclick = () => fireLauncher(l, main, go);
-    item.appendChild(main); item.appendChild(go);
+    const stop = document.createElement("button");
+    stop.className = "act ai-go ai-close";
+    stop.textContent = "关闭";
+    stop.disabled = !l.canClose;      // 只有「从这儿起、还记着进程」的才亮
+    stop.title = l.canClose ? "关掉这次启动的进程（含子进程）"
+                            : "没记到它起的进程（从桌面开的，这儿关不了）";
+    stop.onclick = () => closeLauncher(l, stop);
+    item.appendChild(main); item.appendChild(stop); item.appendChild(go);
     launchList.appendChild(item);
   });
 }
@@ -1894,11 +1943,25 @@ function fireLauncher(l, main, btn) {
     toast(j.message || "已交给它起");
     const s = main.querySelector(".ai-s");
     if (s) s.textContent = "已交给它起…" + (j.state === "ok" ? "（已应答）" : "");
-    if (j.state !== "ok") watchLauncher(l.path);
+    loadLaunchers(true);        // 重绘：这次记到了进程，「关闭」跟着亮起来
+    if (j.state !== "ok") watchLauncher(l.path, l.label);
   });
 }
-function watchLauncher(path) {
-  launchWatch = { path, left: 60 };        // 4 秒一问，约 4 分钟还不活就不再催（23G 那档加载慢）
+async function closeLauncher(l, btn) {
+  btn.disabled = true;
+  try {
+    const r = await postJSON("/api/launcher/close", { path: l.path });
+    const j = await r.json().catch(() => ({}));
+    if (!j.ok) { toast(j.error || "关不掉"); return; }
+    toast(j.message || "已关掉");
+    if (launchWatch && launchWatch.path === l.path) launchWatch = null;  // 别关完了还追问「就绪没」
+    loadLaunchers(true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+function watchLauncher(path, label) {
+  launchWatch = { path, label: label || "", left: 60 };   // 4 秒一问，约 4 分钟还不活就不再催（23G 那档加载慢）
   tickLauncher();
 }
 function tickLauncher() {
@@ -1911,7 +1974,7 @@ function tickLauncher() {
     const list = await loadLaunchers(true);
     const hit = (list || []).find(x => x.path === w.path);
     if (hit && (hit.state === "ok" || hit.state === "error")) {
-      if (hit.state === "ok") toast("模型已就绪");
+      if (hit.state === "ok") toast((w.label ? w.label + " " : "") + "已就绪");
       launchWatch = null;
       return;
     }

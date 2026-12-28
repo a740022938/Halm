@@ -16,11 +16,21 @@
 
 `.lnk` 交给资源管理器（它自己记着工作目录，比我们猜准）；`.bat/.cmd` 走 `cmd /c`
 （CreateProcess 认不了批处理）；`.exe` 直接起；其余（`.vbs` 之类）也交给系统按关联打开。
+
+「起」还是那套不给句柄的老规矩（`fire`）。但手机端得能收摊，所以另有一条**记账**
+的路（`fire_tracked` / `close`）：起之前和之后各拍一次进程表，差出来的那几个就是它；
+这份记账落在 config.json 顶层的 `launcher_pids`：
+
+    "launcher_pids": {"<启动器路径小写>": [{"pid": 1234, "name": "python.exe"}]}
+
+关的时候只关这份账上的，而且**进程名对不上就不动**（pid 会被系统复用，名字是防这个的）。
+从桌面手动开的那些不在这本账上——那就老实说「这儿关不了」，不猜着杀。
 """
 from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import time
 
 from core import engine
@@ -157,6 +167,138 @@ def fire(path: str) -> tuple[bool, str]:
     except OSError as e:                          # noqa: BLE001 起不来就把原因说清楚
         return False, f"起不来：{e}"
     return True, "已交给它自己起（不等它、也不杀它）"
+
+
+# ---------- 起 / 关：记住自己起的那些进程 ----------
+
+PID_KEY = "launcher_pids"      # config 顶层：{"<启动器路径小写>": [pid, ...]}
+
+
+def _proc_table() -> dict:
+    """{pid: 进程名}。拿不到就给空表——「关闭」会自己说明「不好乱杀」。"""
+    if os.name != "nt":
+        return {}
+    try:
+        r = subprocess.run(["tasklist", "/FO", "CSV", "/NH"],
+                           capture_output=True, timeout=8)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"[launcher] 读不到进程表，这次记不上账：{e}", file=sys.stderr)
+        return {}
+    text = (r.stdout or b"").decode("mbcs", "ignore")
+    table = {}
+    for line in text.splitlines():
+        cols = [c.strip('"') for c in line.split('","')]
+        if len(cols) < 2:
+            continue
+        pid = cols[1].strip('"')
+        if pid.isdigit():
+            table[int(pid)] = cols[0].strip('"')
+    return table
+
+
+def launch_key(path: str) -> str:
+    """清单里认路径当身份（大小写不敏感）。"""
+    return str(path or "").strip().strip('"').lower()
+
+
+def recorded_pids(cfg: dict, path: str) -> list:
+    """只回 pid（给前端/视图判「有没有得关」）。"""
+    m = (cfg or {}).get(PID_KEY)
+    if not isinstance(m, dict):
+        return []
+    out = []
+    for it in (m.get(launch_key(path)) or []):
+        pid = it.get("pid") if isinstance(it, dict) else it
+        if isinstance(pid, int):
+            out.append(pid)
+    return out
+
+
+def _recorded(cfg: dict, path: str) -> list:
+    """规范成 [(pid, 进程名)]；老格式（纯 pid 列表）名给空串＝不校验名字。"""
+    m = (cfg or {}).get(PID_KEY)
+    if not isinstance(m, dict):
+        return []
+    out = []
+    for it in (m.get(launch_key(path)) or []):
+        if isinstance(it, dict) and isinstance(it.get("pid"), int):
+            out.append((it["pid"], str(it.get("name") or "")))
+        elif isinstance(it, int):
+            out.append((it, ""))
+    return out
+
+
+def fire_tracked(cfg: dict, path: str, settle: float = 1.5,
+                 table=None) -> tuple[bool, str, list]:
+    """同 `fire()`，顺手记下这次新冒出来的进程，好让「关闭」有的放矢。
+
+    为什么用「起之前 / 起之后」做差：`.lnk` 和 `.vbs` 交给系统打开，我们拿不到
+    句柄；但进程表上多出来的那几个就是它。差集会混进「同一时刻别处起的进程」，
+    所以只有在用户确实点了「关闭」时才会用到这份记录，误杀面有限。
+    """
+    look = table or _proc_table
+    before = look()
+    ok, msg = fire(path)
+    if not ok:
+        return False, msg, []
+    if settle:
+        time.sleep(settle)             # 给它把真正干活的子进程拉起来的时间
+    after = look()
+    new = sorted(pid for pid in after if pid not in before)
+    if not new and settle:
+        time.sleep(1.2)                # 有些启动器是先起个壳、再拉主进程
+        after = look()
+        new = sorted(pid for pid in after if pid not in before)
+    if new:
+        m = cfg.get(PID_KEY)
+        if not isinstance(m, dict):
+            m = {}
+            cfg[PID_KEY] = m
+        # 连进程名一起记：关的时候对得上名字才杀，防 pid 被系统复用后误杀别人
+        m[launch_key(path)] = [{"pid": p, "name": after.get(p, "")} for p in new]
+    return True, msg, new
+
+
+def close(cfg: dict, path: str, table=None) -> tuple[bool, str]:
+    """关掉「上次由这里起的那几个进程」，连带它们的子进程（`taskkill /T`）。
+
+    只关自己记过的：从桌面手动开的、别的程序开的，一律不碰——宁可说
+    「这儿关不了」，也不乱杀一个不知道是谁的进程。
+    """
+    look = table or _proc_table
+    key = launch_key(path)
+    m = (cfg or {}).get(PID_KEY)
+    if not isinstance(m, dict):
+        m = {}
+    recs = _recorded(cfg, path)
+    if not recs:
+        return False, "没记到它起的进程（要是从桌面开的，这儿关不了）"
+    now = look()
+    alive = []
+    for pid, name in recs:
+        if pid not in now:
+            continue                      # 自己退了的，不算活得
+        if name and now[pid] != name:
+            continue                      # pid 被复用了，别动这个陌生人
+        alive.append(pid)
+    if not alive:
+        m.pop(key, None)
+        return True, "它已经不在跑了（记录清掉了）"
+    errs = []
+    for pid in alive:
+        try:
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
+                           capture_output=True, timeout=10)
+        except (OSError, subprocess.SubprocessError) as e:
+            errs.append(str(e))
+    after = look()
+    left = [p for p in alive if p in after]
+    if left:
+        m[key] = [{"pid": p, "name": after.get(p, "")} for p in left]
+        why = f"：{errs[0]}" if errs else "（可能要管理员权限）"
+        return False, f"有 {len(left)} 个没关掉{why}"
+    m.pop(key, None)
+    return True, "已关掉"
 
 
 # ---------- 看一眼活没活 ----------
