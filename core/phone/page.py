@@ -243,6 +243,9 @@ PAGE = r"""<!DOCTYPE html>
   .drawer .row { display: flex; gap: 8px; }
   .drawer .row button { flex: 1; }
   .drawer .meta { font-size: 12px; color: var(--sub); white-space: pre-wrap; }
+  .drawer .meta details { margin-top: 6px; }
+  .drawer .meta summary { font-size: 12px; color: var(--sub); cursor: pointer; }
+  .drawer .meta .vlist { max-height: 26vh; overflow-y: auto; font-size: 11px; opacity: .82; margin-top: 4px; }
   .drawer .note-err { color: var(--warn); font-size: 12px; min-height: 14px; }
   .drawer .sect { font-size: 12px; color: var(--sub); margin-top: 4px; border-top: 1px dashed var(--line); padding-top: 10px; }
   .sess-list { display: flex; flex-direction: column; gap: 8px; }
@@ -867,13 +870,20 @@ function renderVoiceDiag() {
   if (!Speaker.ok) { voiceDiag.textContent = "本浏览器不支持语音合成"; return; }
   const vs = speechSynthesis.getVoices() || [];
   const cur = Speaker.voice;
-  const lines = [
+  const zh = vs.filter(v => voiceTag(v) !== "?");
+  // 默认只报三行「现状」：68 个语音里绝大多数是本机装的多语种，日常只用普通话那一个，
+  // 全铺出来会把抽屉撑成一张长清单，翻设置得滑半天。
+  const head = [
     `朗读方式：${Speaker.mode}${Speaker.useBackend() ? "（将走后端合成）" : "（走浏览器语音）"}`,
     `当前选中：${cur ? `${cur.name}（${cur.locale || cur.lang || "?"}）` : "未选到，将用系统默认音"}`,
-    `共 ${vs.length} 个语音：`
+    `共 ${vs.length} 个语音，其中中文 ${zh.length} 个`
   ];
-  vs.forEach(v => lines.push(`· [${voiceTag(v)}] ${v.name}（${v.locale || v.lang || "?"}）`));
-  voiceDiag.textContent = lines.join("\n");
+  const rows = vs.map(v =>
+    `· [${voiceTag(v)}] ${esc(v.name)}（${esc(v.locale || v.lang || "?")}）`).join("\n");
+  voiceDiag.innerHTML =
+    `<div>${head.map(esc).join("\n")}</div>` +
+    `<details><summary>看全部 ${vs.length} 个（多语种一大把，日常用不上）</summary>` +
+    `<div class="vlist">${rows}</div></details>`;
 }
 if (Speaker.ok) {
   Speaker._pick();
@@ -1778,7 +1788,7 @@ chipPersona.onclick = () => {
 // 手机上的 127.0.0.1 是手机自己，这儿只管把请求递过去。
 const LAUNCH_STATE = { ok: "在线", loading: "正在加载", down: "没起", error: "应答不对" };
 function launchText(l) {
-  if (!l.probe) return "没配探活地址，起了也看不出活没活";
+  if (!l.probe) return "没配探活";
   const t = LAUNCH_STATE[l.state] || "看不出来";
   return l.detail && l.state !== "ok" ? t + " · " + l.detail : t;
 }
