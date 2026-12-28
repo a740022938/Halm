@@ -1,0 +1,684 @@
+Halm/
+├── assets/  （0 文件 + 3 子目录）
+│   ├── brand/  （3 文件）
+│   │   ├── arrow-down-dark.svg
+│   │   ├── arrow-down-light.svg
+│   │   └── check.svg
+│   ├── icons/  （8 文件）
+│   │   ├── app-128.png
+│   │   ├── app-16.png
+│   │   ├── app-24.png
+│   │   ├── app-256.png
+│   │   ├── app-32.png
+│   │   ├── app-48.png
+│   │   ├── app-64.png
+│   │   └── app.ico
+│   └── shots/  （41 文件）
+│       ├── shot-approval-dark.png
+│       ├── shot-art-dark.png
+│       ├── shot-art-light.png
+│       ├── shot-attach-dark.png
+│       ├── shot-attach-light.png
+│       ├── shot-caps-off.png
+│       ├── shot-disk-dark.png
+│       ├── shot-disk-light.png
+│       ├── shot-freedl-dark.png
+│       ├── shot-freedl-light.png
+│       ├── shot-jobs.png
+│       ├── shot-live.png
+│       ├── shot-main-mcp-dark.png
+│       ├── shot-mcp-dark-probe.png
+│       ├── shot-mcp-dark.png
+│       ├── shot-mcp-light-probe.png
+│       ├── shot-mcp-light.png
+│       ├── shot-mcp-live-dark.png
+│       ├── shot-media-dark.png
+│       ├── shot-media-light.png
+│       ├── shot-menu-external.png
+│       ├── shot-menu-zh.png
+│       ├── shot-plan.png
+│       ├── shot-plug-dark.png
+│       ├── shot-plug-light.png
+│       ├── shot-settings-dark.png
+│       ├── shot-settings-light.png
+│       ├── shot-settings-new-dark.png
+│       ├── shot-settings-new-light.png
+│       ├── shot-storage-dark.png
+│       ├── shot-storage-light.png
+│       ├── shot-tasks-close.png
+│       ├── shot-tasks-live.png
+│       ├── shot-tasks.png
+│       ├── shot-tools-collapsed.png
+│       ├── shot-tools-files.png
+│       ├── shot-tools-fs-open.png
+│       ├── shot-tools-mcp-dark.png
+│       ├── shot-tools-zh.png
+│       ├── shot-tools.png
+│       └── shot.png
+├── config/  （7 文件 + 1 子目录）
+│   ├── archive/  （34 文件）
+│   │   ├── config.json.bak
+│   │   ├── config.json.bak-033807
+│   │   ├── config.json.bak-20261219-034219
+│   │   ├── config.json.bak-20261220-004036
+│   │   ├── config.json.bak-20261220-011643
+│   │   ├── config.json.bak-20261221-system
+│   │   ├── config.json.bak-20261222
+│   │   ├── config.json.bak-20261222-vision-fix
+│   │   ├── config.json.bak-20261225-031036
+│   │   ├── config.json.bak-20261226-1551
+│   │   ├── config.json.bak-20261226-155201
+│   │   ├── config.json.bak-20261228-launchprobe
+│   │   ├── config.json.bak-20261228-model-launchers
+│   │   ├── config.json.bak-beer-20261226-135957
+│   │   ├── config.json.bak-beer-write-20261226-143337
+│   │   ├── config.json.bak-browser-041352
+│   │   ├── config.json.bak-cleanjunk-20261228-121507
+│   │   ├── config.json.bak-cloud-20261226-141905
+│   │   ├── config.json.bak-ctx-130246
+│   │   ├── config.json.bak-desc16
+│   │   ├── config.json.bak-fix-122817
+│   │   ├── config.json.bak-guard-20261229-040129
+│   │   ├── config.json.bak-io-053107
+│   │   ├── config.json.bak-junk2-130027
+│   │   ├── config.json.bak-key-123925
+│   │   ├── config.json.bak-keyrestore-20261228-230820
+│   │   ├── config.json.bak-mcp-040306
+│   │   ├── config.json.bak-model-125730
+│   │   ├── config.json.bak-phone
+│   │   ├── config.json.bak-provider-20261228
+│   │   ├── config.json.bak-sites-051102
+│   │   ├── config.json.bak-steps999-20261228-121405
+│   │   ├── config.json.bak-tabs-052515
+│   │   └── config.json.bak-本地35B
+│   ├── config.json
+│   ├── config.json.autobak-0
+│   ├── config.json.autobak-1
+│   ├── config.json.autobak-2
+│   ├── config.json.autobak-3
+│   ├── config.json.autobak-4
+│   └── defaults.json
+├── core/  （69 文件 + 4 子目录）
+│   ├── autonomous/  （5 文件）
+│   │   ├── __init__.py
+│   │   ├── critic.py
+│   │   ├── guard.py
+│   │   ├── runtime.py
+│   │   └── task.py
+│   ├── infra/  （7 文件）
+│   │   ├── __init__.py
+│   │   ├── config.py
+│   │   ├── engine.py
+│   │   ├── events.py
+│   │   ├── journal.py
+│   │   ├── logging.py
+│   │   └── store.py
+│   ├── phone/  （5 文件）
+│   │   ├── __init__.py
+│   │   ├── netutil.py
+│   │   ├── page.py
+│   │   ├── remote.py
+│   │   └── server.py
+│   ├── tools/  （6 文件 + 1 子目录）
+│   │   ├── builtin/  （41 文件）
+│   │   │   ├── __init__.py
+│   │   │   ├── ask.py
+│   │   │   ├── authorize.py
+│   │   │   ├── batch.py
+│   │   │   ├── catalog.py
+│   │   │   ├── chart.py
+│   │   │   ├── convert.py
+│   │   │   ├── desktop.py
+│   │   │   ├── download.py
+│   │   │   ├── flows.py
+│   │   │   ├── fs.py
+│   │   │   ├── fsbatch.py
+│   │   │   ├── git.py
+│   │   │   ├── groups.py
+│   │   │   ├── history.py
+│   │   │   ├── image_ops.py
+│   │   │   ├── install.py
+│   │   │   ├── jobs.py
+│   │   │   ├── mail.py
+│   │   │   ├── media.py
+│   │   │   ├── memory.py
+│   │   │   ├── net.py
+│   │   │   ├── office.py
+│   │   │   ├── office_patch.py
+│   │   │   ├── pack.py
+│   │   │   ├── packexe.py
+│   │   │   ├── pdf.py
+│   │   │   ├── plan.py
+│   │   │   ├── ppt.py
+│   │   │   ├── projects.py
+│   │   │   ├── pyexec.py
+│   │   │   ├── remind.py
+│   │   │   ├── search.py
+│   │   │   ├── shell.py
+│   │   │   ├── shortcut.py
+│   │   │   ├── system.py
+│   │   │   ├── text.py
+│   │   │   ├── translate.py
+│   │   │   ├── ui.py
+│   │   │   ├── uninstall.py
+│   │   │   └── web.py
+│   │   ├── __init__.py
+│   │   ├── dispatch.py
+│   │   ├── errors.py
+│   │   ├── loader.py
+│   │   ├── registry.py
+│   │   └── validate.py
+│   ├── __init__.py
+│   ├── abilities.py
+│   ├── agent.py
+│   ├── agent_dialog.py
+│   ├── agent_emit.py
+│   ├── agent_finish.py
+│   ├── agent_prompt.py
+│   ├── agent_state.py
+│   ├── agent_tools.py
+│   ├── artifacts.py
+│   ├── asr.py
+│   ├── attach.py
+│   ├── batch.py
+│   ├── client.py
+│   ├── context.py
+│   ├── convert.py
+│   ├── desktop.py
+│   ├── discover.py
+│   ├── dlengine.py
+│   ├── download.py
+│   ├── execenv.py
+│   ├── execproc.py
+│   ├── flows.py
+│   ├── fsbatch.py
+│   ├── handoff.py
+│   ├── hits.py
+│   ├── httpopener.py
+│   ├── install.py
+│   ├── jobs.py
+│   ├── launchers.py
+│   ├── mail.py
+│   ├── markdown.py
+│   ├── mcp.py
+│   ├── mcpcfg.py
+│   ├── media.py
+│   ├── memory.py
+│   ├── metrics.py
+│   ├── mic.py
+│   ├── net.py
+│   ├── nudge.py
+│   ├── ocr.py
+│   ├── offline.py
+│   ├── palette.py
+│   ├── pending.py
+│   ├── personas.py
+│   ├── presets.py
+│   ├── probes.py
+│   ├── profile.py
+│   ├── projects.py
+│   ├── proxy.py
+│   ├── readers.py
+│   ├── route.py
+│   ├── searxng.py
+│   ├── secret.py
+│   ├── see.py
+│   ├── session.py
+│   ├── shortcut.py
+│   ├── smalltalk.py
+│   ├── summary.py
+│   ├── syntax.py
+│   ├── toolnames.py
+│   ├── translate.py
+│   ├── tts.py
+│   ├── turn_prompt.py
+│   ├── uia.py
+│   ├── uninstall.py
+│   ├── verify.py
+│   ├── watchdog.py
+│   └── wrote.py
+├── docs/  （1 文件 + 5 子目录）
+│   ├── architecture/  （7 文件 + 1 子目录）
+│   │   ├── src/  （5 文件）
+│   │   │   ├── A-layered.html
+│   │   │   ├── A-layered.png
+│   │   │   ├── B-bus.html
+│   │   │   ├── B-bus.png
+│   │   │   └── test.png
+│   │   ├── ADR-001-六阶分层.md
+│   │   ├── 新架构方案-草案-2026-12-29.md
+│   │   ├── 架构.md
+│   │   ├── 架构方案-v1.3-定稿-2026-12-29.md
+│   │   ├── 架构概念图-A-分层六阶.png
+│   │   ├── 架构概念图-B-内核总线.png
+│   │   └── 评审意见-v1.2.1-2026-12-29.md
+│   ├── archive/  （25 文件）
+│   │   ├── 压测报告-2026-12-19.md
+│   │   ├── 封板记录.md
+│   │   ├── 施工方案-agent拆分.md
+│   │   ├── 施工方案-main_window拆分.md
+│   │   ├── 施工方案-UI重构.md
+│   │   ├── 施工方案-外部应用插件化.md
+│   │   ├── 施工方案-插头分层.md
+│   │   ├── 施工方案-第一阶段可靠性打磨-第二轮.md
+│   │   ├── 施工方案-第一阶段可靠性打磨.md
+│   │   ├── 施工方案-第三阶段执行能力-第二轮.md
+│   │   ├── 施工方案-第三阶段执行能力.md
+│   │   ├── 施工方案-第二阶段上下文与记忆-第二轮.md
+│   │   ├── 施工方案-第二阶段上下文与记忆.md
+│   │   ├── 施工方案-第五阶段自主质量闭环-第二轮.md
+│   │   ├── 施工方案-第五阶段自主质量闭环.md
+│   │   ├── 施工方案-第四阶段长期工作能力-第二轮.md
+│   │   ├── 施工方案-第四阶段长期工作能力.md
+│   │   ├── 施工方案-自治长程任务.md
+│   │   ├── 长程验收-2026-12-23.md
+│   │   ├── 长程验收-2026-12-24.md
+│   │   ├── 长程验收-2026-12-25.md
+│   │   ├── 长程验收-改造链-2026-12-24.md
+│   │   ├── 长程验收-自治闭环-2026-12-23.md
+│   │   ├── 长程验收-边缘场景-2026-12-24.md
+│   │   └── 静默失败审计.md
+│   ├── guides/  （1 文件）
+│   │   └── 插头-beer-虚拟酿酒车间.md
+│   ├── ops/  （2 文件 + 1 子目录）
+│   │   ├── 施工日志/  （10 文件）
+│   │   │   ├── _模板.md
+│   │   │   ├── README.md
+│   │   │   ├── S0-基线冻结.md
+│   │   │   ├── S1-建树.md
+│   │   │   ├── S2-目录重排.md
+│   │   │   ├── S2.5-改名.md
+│   │   │   ├── S3-环境重建.md
+│   │   │   ├── S4-验收.md
+│   │   │   ├── S7b-1-写禁区.md
+│   │   │   └── S7c-1-目录树对齐-import绝对化与infra归位.md
+│   │   ├── 待修清单.md
+│   │   └── 迁移方案-Halm.md
+│   ├── personas/  （8 文件）
+│   │   ├── auto.md
+│   │   ├── engineer.md
+│   │   ├── general.md
+│   │   ├── image.md
+│   │   ├── media.md
+│   │   ├── office.md
+│   │   ├── project.md
+│   │   └── research.md
+│   └── README.md
+├── mcp/  （7 文件 + 1 子目录）
+│   ├── freedl/  （0 文件 + 1 子目录）
+│   │   └── app/  （10 文件）
+│   │       ├── api.py
+│   │       ├── db.py
+│   │       ├── dlfile.py
+│   │       ├── download.py
+│   │       ├── hf.py
+│   │       ├── index.html
+│   │       ├── job.py
+│   │       ├── make_icon.py
+│   │       ├── pan.py
+│   │       └── server.py
+│   ├── beer_server.py
+│   ├── browser_server.py
+│   ├── demo_server.py
+│   ├── disk_server.py
+│   ├── freedl_server.py
+│   ├── media_server.py
+│   └── sites.py
+├── scripts/  （0 文件 + 4 子目录）
+│   ├── bench/  （5 文件）
+│   │   ├── bench_window.py
+│   │   ├── stress_save_as.py
+│   │   ├── stress_target.py
+│   │   ├── stress_uia.py
+│   │   └── stress_uia_type.py
+│   ├── dev/  （72 文件）
+│   │   ├── add_browser_mcp.py
+│   │   ├── add_flash.py
+│   │   ├── apply_local.py
+│   │   ├── check_moved.py
+│   │   ├── dl_gguf.py
+│   │   ├── heal_target.py
+│   │   ├── live_click.py
+│   │   ├── make_fail_job.py
+│   │   ├── serve_slow.py
+│   │   ├── try_autonomous_live.py
+│   │   ├── try_autonomy_exception_live.py
+│   │   ├── try_back_live.py
+│   │   ├── try_browser.py
+│   │   ├── try_browser_agent.py
+│   │   ├── try_click_text_live.py
+│   │   ├── try_cloud_disconnect_live.py
+│   │   ├── try_cloud_guard_live.py
+│   │   ├── try_cloud_isolation_live.py
+│   │   ├── try_cloud_longrun_live.py
+│   │   ├── try_cloud_rework_cmd_live.py
+│   │   ├── try_cloud_rework_live.py
+│   │   ├── try_continue_live.py
+│   │   ├── try_convert_live.py
+│   │   ├── try_deepseek_tour.py
+│   │   ├── try_desk_live.py
+│   │   ├── try_desktop_live.py
+│   │   ├── try_disk.py
+│   │   ├── try_edge_live.py
+│   │   ├── try_edit_chain_live.py
+│   │   ├── try_extra_roots.py
+│   │   ├── try_fetch.py
+│   │   ├── try_files_live.py
+│   │   ├── try_flash.py
+│   │   ├── try_flow_live.py
+│   │   ├── try_freedl.py
+│   │   ├── try_handoff.py
+│   │   ├── try_heal_live.py
+│   │   ├── try_io.py
+│   │   ├── try_jobs_live.py
+│   │   ├── try_local.py
+│   │   ├── try_local_agent.py
+│   │   ├── try_local_strata_live.py
+│   │   ├── try_longrun_live.py
+│   │   ├── try_mcp.py
+│   │   ├── try_mcp_manage.py
+│   │   ├── try_media_card.py
+│   │   ├── try_media_live.py
+│   │   ├── try_media_plug.py
+│   │   ├── try_newtools_live.py
+│   │   ├── try_ocr_blind.py
+│   │   ├── try_ocr_live.py
+│   │   ├── try_office_live.py
+│   │   ├── try_offline_drill.py
+│   │   ├── try_parallel_live.py
+│   │   ├── try_patch_live.py
+│   │   ├── try_scene_live.py
+│   │   ├── try_see_live.py
+│   │   ├── try_selfcheck.py
+│   │   ├── try_shell.py
+│   │   ├── try_shell_live.py
+│   │   ├── try_shot_feed.py
+│   │   ├── try_sites.py
+│   │   ├── try_smoke_live.py
+│   │   ├── try_tabs.py
+│   │   ├── try_tasks_live.py
+│   │   ├── try_uia_fg.py
+│   │   ├── try_verify.py
+│   │   ├── try_vision.py
+│   │   ├── try_vision_agent.py
+│   │   ├── try_vision_probe.py
+│   │   ├── try_watchdog.py
+│   │   └── try_web.py
+│   ├── ops/  （4 文件）
+│   │   ├── audit_silent.py
+│   │   ├── backup_local.py
+│   │   ├── make_icon.py
+│   │   └── takeover_local.py
+│   └── shots/  （13 文件）
+│       ├── live_shot.py
+│       ├── shot_approval.py
+│       ├── shot_attach.py
+│       ├── shot_jobs.py
+│       ├── shot_live.py
+│       ├── shot_mcp.py
+│       ├── shot_mcp_kernel.py
+│       ├── shot_plan.py
+│       ├── shot_plug_pages.py
+│       ├── shot_settings.py
+│       ├── shot_tasks.py
+│       ├── shot_tools.py
+│       └── shot_ui.py
+├── tests/  （176 文件 + 2 子目录）
+│   ├── assets/  （1 文件）
+│   │   └── asr-zh.wav
+│   ├── fixtures/  （0 文件 + 1 子目录）
+│   │   └── flows/  （8 文件）
+│   │       ├── x.json
+│   │       ├── 另存为整条链.json
+│   │       ├── 批量验证.json
+│   │       ├── 新记事本另存为.json
+│   │       ├── 计算器算一下.json
+│   │       ├── 计算器算一遍.json
+│   │       ├── 记事本写一句.json
+│   │       └── 运行框填字开记事本.json
+│   ├── live_msi_drill.py
+│   ├── probe_cmp.py
+│   ├── regress.ps1
+│   ├── smoke_ui.py
+│   ├── test_abilitybar.py
+│   ├── test_access.py
+│   ├── test_agent_split.py
+│   ├── test_aim.py
+│   ├── test_approval.py
+│   ├── test_artifact.py
+│   ├── test_artmedia.py
+│   ├── test_artsession.py
+│   ├── test_ask.py
+│   ├── test_attach.py
+│   ├── test_attach_gc.py
+│   ├── test_auto_resume_ui.py
+│   ├── test_autonomous.py
+│   ├── test_av.py
+│   ├── test_backup.py
+│   ├── test_batch.py
+│   ├── test_browser.py
+│   ├── test_caps.py
+│   ├── test_chart.py
+│   ├── test_client_idle.py
+│   ├── test_clipocr.py
+│   ├── test_close_choice.py
+│   ├── test_compose_summary.py
+│   ├── test_composer.py
+│   ├── test_config_autobackup.py
+│   ├── test_context.py
+│   ├── test_controller.py
+│   ├── test_conv.py
+│   ├── test_deepseek.py
+│   ├── test_deepseek_plan.py
+│   ├── test_deepseek_thinking.py
+│   ├── test_deepseek_tools.py
+│   ├── test_desk.py
+│   ├── test_desktop.py
+│   ├── test_discover.py
+│   ├── test_disk.py
+│   ├── test_dispatch.py
+│   ├── test_dlengine.py
+│   ├── test_download.py
+│   ├── test_edit.py
+│   ├── test_empty_reply.py
+│   ├── test_engine.py
+│   ├── test_error_finish.py
+│   ├── test_exec_cfg.py
+│   ├── test_execenv.py
+│   ├── test_execproc.py
+│   ├── test_external.py
+│   ├── test_extra_roots.py
+│   ├── test_flows.py
+│   ├── test_fold.py
+│   ├── test_freedl.py
+│   ├── test_freedl_builtin.py
+│   ├── test_freedl_yt.py
+│   ├── test_fsbatch.py
+│   ├── test_git_tool.py
+│   ├── test_grep.py
+│   ├── test_handoff.py
+│   ├── test_heal.py
+│   ├── test_history.py
+│   ├── test_hits.py
+│   ├── test_httpopener.py
+│   ├── test_image_ops.py
+│   ├── test_imagegen.py
+│   ├── test_imgfeed.py
+│   ├── test_job_run.py
+│   ├── test_jobs.py
+│   ├── test_jobs_brief.py
+│   ├── test_key_guard.py
+│   ├── test_launchers.py
+│   ├── test_lazy.py
+│   ├── test_limit.py
+│   ├── test_list_tools.py
+│   ├── test_listen.py
+│   ├── test_logdir.py
+│   ├── test_mail.py
+│   ├── test_markdown.py
+│   ├── test_mcp.py
+│   ├── test_mcp_ui.py
+│   ├── test_mcpcfg.py
+│   ├── test_media.py
+│   ├── test_media_play.py
+│   ├── test_memmode.py
+│   ├── test_memory.py
+│   ├── test_menu_external.py
+│   ├── test_metrics.py
+│   ├── test_mock.py
+│   ├── test_model_ctx.py
+│   ├── test_model_id.py
+│   ├── test_model_sync.py
+│   ├── test_monitor_entry.py
+│   ├── test_net.py
+│   ├── test_no_think.py
+│   ├── test_notes.py
+│   ├── test_nudge.py
+│   ├── test_observer_ui.py
+│   ├── test_ocr.py
+│   ├── test_office.py
+│   ├── test_offline.py
+│   ├── test_open.py
+│   ├── test_panel_fit.py
+│   ├── test_parallel.py
+│   ├── test_patch.py
+│   ├── test_payload_think.py
+│   ├── test_pdf.py
+│   ├── test_pending.py
+│   ├── test_personas.py
+│   ├── test_phone_key_form.py
+│   ├── test_phone_launcher_close.py
+│   ├── test_phone_models_probe.py
+│   ├── test_phone_personas_launchers.py
+│   ├── test_phone_server.py
+│   ├── test_phone_session_gone.py
+│   ├── test_plan.py
+│   ├── test_plant_lock.py
+│   ├── test_plug.py
+│   ├── test_ppt.py
+│   ├── test_presets.py
+│   ├── test_preview.py
+│   ├── test_profile.py
+│   ├── test_progress_ui.py
+│   ├── test_projects.py
+│   ├── test_providers.py
+│   ├── test_proxy.py
+│   ├── test_readers.py
+│   ├── test_reason_throttle.py
+│   ├── test_regress_preflight.py
+│   ├── test_remind.py
+│   ├── test_restore_live.py
+│   ├── test_restore_ui.py
+│   ├── test_resume.py
+│   ├── test_rightwidth.py
+│   ├── test_route.py
+│   ├── test_route_hint.py
+│   ├── test_searxng.py
+│   ├── test_secret.py
+│   ├── test_see.py
+│   ├── test_served.py
+│   ├── test_session_claim.py
+│   ├── test_sessions.py
+│   ├── test_sessions_ui.py
+│   ├── test_shell.py
+│   ├── test_shell_cwd.py
+│   ├── test_silent_audit.py
+│   ├── test_silent_problem.py
+│   ├── test_sites.py
+│   ├── test_small.py
+│   ├── test_summary.py
+│   ├── test_system.py
+│   ├── test_tasks_panel.py
+│   ├── test_theme.py
+│   ├── test_thumb.py
+│   ├── test_tidy.py
+│   ├── test_timeline.py
+│   ├── test_tool_settings.py
+│   ├── test_tool_switch.py
+│   ├── test_toolnames.py
+│   ├── test_topbar.py
+│   ├── test_translate.py
+│   ├── test_tts_read.py
+│   ├── test_tts_synth.py
+│   ├── test_uia.py
+│   ├── test_uninstall.py
+│   ├── test_validate.py
+│   ├── test_verify.py
+│   ├── test_vision_reconcile.py
+│   ├── test_wall.py
+│   ├── test_watchdog.py
+│   ├── test_web.py
+│   ├── test_webpick.py
+│   ├── test_write_deny.py
+│   ├── test_wrote.py
+│   └── test_zip.py
+├── tools/  （2 文件 + 2 子目录）
+│   ├── image/  （2 文件）
+│   │   ├── imagegen.py
+│   │   └── README.md
+│   ├── media/  （1 文件）
+│   │   └── README.md
+│   ├── _example.py
+│   └── README.md
+├── ui/  （8 文件 + 4 子目录）
+│   ├── dialogs/  （6 文件）
+│   │   ├── __init__.py
+│   │   ├── approval.py
+│   │   ├── job_log.py
+│   │   ├── mcp_manage.py
+│   │   ├── new_provider.py
+│   │   └── settings.py
+│   ├── panels/  （7 文件）
+│   │   ├── __init__.py
+│   │   ├── autonomous.py
+│   │   ├── info.py
+│   │   ├── jobs.py
+│   │   ├── plan.py
+│   │   ├── storage.py
+│   │   └── tool_settings.py
+│   ├── widgets/  （13 文件）
+│   │   ├── __init__.py
+│   │   ├── chat_view.py
+│   │   ├── fit.py
+│   │   ├── launch_bar.py
+│   │   ├── monitor.py
+│   │   ├── observer.py
+│   │   ├── panel.py
+│   │   ├── player.py
+│   │   ├── preview.py
+│   │   ├── timeline.py
+│   │   ├── tool_detail.py
+│   │   ├── top_bar.py
+│   │   └── tts.py
+│   ├── window/  （17 文件）
+│   │   ├── __init__.py
+│   │   ├── abilitybar.py
+│   │   ├── attach.py
+│   │   ├── common.py
+│   │   ├── controls.py
+│   │   ├── events.py
+│   │   ├── modelmenu.py
+│   │   ├── monitors.py
+│   │   ├── notes.py
+│   │   ├── personabar.py
+│   │   ├── probes.py
+│   │   ├── rightpane.py
+│   │   ├── runner.py
+│   │   ├── sessions.py
+│   │   ├── settings.py
+│   │   ├── status.py
+│   │   └── tray.py
+│   ├── __init__.py
+│   ├── autonomous_worker.py
+│   ├── controller.py
+│   ├── i18n.py
+│   ├── main_window.py
+│   ├── sidebar.py
+│   ├── theme.py
+│   └── worker.py
+├── .gitignore
+├── app.py
+├── README.md
+├── requirements-dev.txt
+├── requirements.txt
+└── 启动.bat
