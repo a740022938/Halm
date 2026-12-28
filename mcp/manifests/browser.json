@@ -1,0 +1,23 @@
+{
+  "name": "browser",
+  "label": "浏览器",
+  "desc": "浏览器自动化：开网页 / 读正文 / 点按钮 / 填表单 / 截图 / 下载上传文件 / 记站点笔记 / 标签管理（本机 Edge，独立 profile）",
+  "file": "mcp/browser_server.py",
+  "command": "{py}",
+  "args": ["{shell}/mcp/browser_server.py", "--port", "9222"],
+  "owner": "shell",
+  "transport": "stdio",
+  "mode": "read",
+  "timeout": 150,
+  "tool_modes": {
+    "click": "write",
+    "fill": "write",
+    "back": "write",
+    "js": "exec",
+    "note_site": "write",
+    "switch_tab": "write",
+    "close_tab": "write",
+    "download": "write",
+    "upload": "write"
+  }
+}

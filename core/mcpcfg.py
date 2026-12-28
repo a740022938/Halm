@@ -13,6 +13,7 @@ dict 结构写回 config.json。放独立文件是为了能脱离 Qt 测。
 换成真路径，配置里永远存占位——仓库搬家、venv 重建不用改配置。
 """
 import copy
+import json
 import os
 import re
 import sys
@@ -33,9 +34,18 @@ KNOWN = ("command", "args", "env", "cwd", "enabled", "mode",
          "tool_modes", "timeout", "allow", "deny", "desc",
          "owner", "deps", "sample")
 
-# 出厂默认：只放「仓库搬家 / venv 重建会坏掉」的那几个字段（命令、参数、工作目录、依赖）。
+# 出厂默认只放「仓库搬家 / venv 重建会坏掉」的那几个字段（命令、参数、工作目录、依赖）。
 # 权限档、超时、说明是用户的选择，「重置为出厂」不碰——重置不该顺手改人的权限。
-BUILTIN = {
+#
+# 权威来源是**代码旁边的侧车 manifest**：`mcp/manifests/<name>.json`，一个 server 一份，
+# 身份（怎么拉起、默认权限、一句说明）跟着 server 代码走。下面这张 FALLBACK 表是快照兜底：
+# manifest 目录被裁掉、或某份被写成坏 JSON 时，壳仍然知道自己带哪几台、怎么把它们拉起来。
+# **加一台壳自带插头 = 写 server 代码 + 放一份 manifest**，不用回来改这个文件。
+RESET_KEYS = ("command", "args", "env", "cwd", "owner", "deps", "sample")
+MANIFEST_DIR = Path(__file__).resolve().parent.parent / "mcp" / "manifests"
+MANIFEST_ERRORS = []            # 读坏的原因（测试断言这里为空；运行时只兜底不阻断）
+
+FALLBACK = {
     "browser": {
         "command": "{py}",
         "args": ["{shell}/mcp/browser_server.py", "--port", "9222"],
@@ -64,6 +74,56 @@ BUILTIN = {
         "owner": "shell",
     },
 }
+
+BUILTIN = FALLBACK              # 老名字，外部脚本还在读它；新代码请用 builtin_specs()
+
+
+def manifest_of(name: str) -> dict:
+    """读一台 server 的侧车 manifest（`mcp/manifests/<name>.json`），没有/坏了给空 dict。"""
+    p = MANIFEST_DIR / f"{name}.json"
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):        # silent-ok: 读不到就当没有，坏文件由 manifests() 记账
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def manifests() -> dict:
+    """目录里全部 manifest：`{name: 全文}`，顺便把读坏的原因记进 MANIFEST_ERRORS。"""
+    rows = {}
+    del MANIFEST_ERRORS[:]
+    if MANIFEST_DIR.is_dir():
+        for p in sorted(MANIFEST_DIR.glob("*.json")):
+            try:
+                data = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as e:
+                MANIFEST_ERRORS.append(f"{p.name}: {e}")
+                continue
+            if not isinstance(data, dict) or not str(data.get("name") or "").strip():
+                MANIFEST_ERRORS.append(f"{p.name}: 缺 name")
+                continue
+            if not str(data.get("name")).strip().endswith(p.stem) or p.stem != str(data["name"]).strip():
+                MANIFEST_ERRORS.append(f"{p.name}: name 与文件名不一致（{data['name']}）")
+                continue
+            rows[str(data["name"]).strip()] = data
+    return rows
+
+
+def builtin_specs() -> dict:
+    """出厂表：manifest 优先，缺一台就退回 FALLBACK 那一台。
+
+    只取「重置为出厂」该管的字段（RESET_KEYS）——manifest 里的说明、默认权限、
+    超时是给人看的默认值，不属于重置范围。
+    """
+    rows = manifests()
+    out = {}
+    for name in list(FALLBACK) + [n for n in rows if n not in FALLBACK]:
+        src = rows.get(name) or FALLBACK.get(name) or {}
+        spec = {k: copy.deepcopy(src[k]) for k in RESET_KEYS if k in src}
+        if spec:
+            out[name] = spec
+    return out
+
 
 TEMPLATE = {
     "command": "",
@@ -516,7 +576,7 @@ def probe_deps(spec: dict, timeout: float = 2.5) -> list:
 
 def factory(name: str) -> dict:
     """出厂那台的路径类字段（带占位符）。没有就空 dict。"""
-    return copy.deepcopy(BUILTIN.get(name) or {})
+    return copy.deepcopy(builtin_specs().get(name) or {})
 
 
 def looks_builtin(name: str, spec: dict) -> bool:
@@ -525,7 +585,7 @@ def looks_builtin(name: str, spec: dict) -> bool:
     只判一条会把「用户把 browser 换成了外部解释器」误判成壳自带，从此那台改不动。
     判不准时宁可算 user——用户随时能在界面上改判回来。
     """
-    if name not in BUILTIN:
+    if name not in builtin_specs():
         return False
     cmd = str((spec or {}).get("command") or "").strip()
     if not cmd:

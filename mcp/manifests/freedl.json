@@ -1,0 +1,17 @@
+{
+  "name": "freedl",
+  "label": "FreeDL 下载器",
+  "desc": "FreeDL 下载器（壳自带）：搜模型、解析链接、下载、看进度、停续取消、查历史，共 8 个工具；内核 yt-dlp 在 engines/freedl/tools，设置页可检测升级",
+  "file": "mcp/freedl_server.py",
+  "command": "{py}",
+  "args": ["{shell}/mcp/freedl_server.py"],
+  "owner": "shell",
+  "transport": "stdio",
+  "mode": "read",
+  "timeout": 900,
+  "tool_modes": {
+    "add_download": "write",
+    "job_action": "write",
+    "open_folder": "write"
+  }
+}

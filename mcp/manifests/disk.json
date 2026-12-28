@@ -1,0 +1,16 @@
+{
+  "name": "disk",
+  "label": "磁盘清理",
+  "desc": "磁盘清理：扫一遍出清单（4 档判定）、按编号清到回收站、打开报告目录，共 3 个工具",
+  "file": "mcp/disk_server.py",
+  "command": "{py}",
+  "args": ["{shell}/mcp/disk_server.py"],
+  "owner": "shell",
+  "transport": "stdio",
+  "mode": "read",
+  "timeout": 300,
+  "tool_modes": {
+    "clean": "write",
+    "open_folder": "write"
+  }
+}

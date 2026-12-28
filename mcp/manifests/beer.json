@@ -1,0 +1,12 @@
+{
+  "name": "beer",
+  "label": "虚拟酿酒车间",
+  "desc": "虚拟酿酒车间 Beer：看锅、看该测什么、看能不能出厂，能替三闸口提申请单，也能建/改配方草稿（17 个工具；批准权在人）",
+  "file": "mcp/beer_server.py",
+  "command": "{py}",
+  "args": ["{shell}/mcp/beer_server.py"],
+  "owner": "shell",
+  "transport": "stdio",
+  "mode": "write",
+  "timeout": 60
+}
