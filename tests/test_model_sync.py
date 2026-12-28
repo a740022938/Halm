@@ -41,7 +41,7 @@ QMessageBox.warning = staticmethod(
     lambda *a, **k: (_info.append(a[2] if len(a) > 2 else ""), QMessageBox.Ok)[1])
 
 
-def _dlg(models, model, base=""):
+def _dlg(models, model, base="", aut=None):
     """base 故意留空：构造函数里那次自动探测就不发起线程，
     免得后台线程还没跑完测试就退了（QThread 活着时退出会崩）。"""
     cfg = copy.deepcopy(config.DEFAULTS)
@@ -51,6 +51,8 @@ def _dlg(models, model, base=""):
         "model_ctx": {}, "model_caps": {}, "model_steps": {},
     }}
     cfg["provider"] = "local"
+    if aut is not None:
+        cfg["autonomous"] = dict(aut)
     d = S.SettingsDialog(cfg)
     d._auto_probe = None                       # 别让构造函数那次后台探测干扰
     return d
@@ -166,6 +168,27 @@ p = d.cfg["providers"]["local"]
 chk("路径 id 原样存（服务端只认这个）", p["models"] == [gp], p["models"])
 chk("下拉显示短名", d.model.itemText(0) == config.short_model(gp),
     d.model.itemText(0))
+
+print("— 自治每轮步数：界面能调，且不冲掉自治的其他阈值 —")
+AUT = {"max_seconds": 0, "max_tokens": 0, "max_total_steps": 0,
+       "max_rework": 5, "max_stuck": 3, "max_empty": 2, "max_stall": 3,
+       "max_steps": 20, "round_pause": 3}
+d = _dlg(["a"], "a", aut=AUT)
+chk("读进来是配置里的 20", d.auto_steps.value() == 20, d.auto_steps.value())
+d.auto_steps.setValue(999)
+chk("灰字跟着变", "999" in d.auto_hint.text(), d.auto_hint.text())
+v = d.values()["autonomous"]
+chk("保存写进去的是 999", v.get("max_steps") == 999, v)
+chk("回炉阈值没被冲掉", v.get("max_rework") == 5, v)
+chk("死循环阈值没被冲掉", v.get("max_stuck") == 3, v)
+chk("轮间停顿没被冲掉", v.get("round_pause") == 3, v)
+chk("三道总闸仍是 0（不判）",
+    v.get("max_seconds") == 0 and v.get("max_tokens") == 0
+    and v.get("max_total_steps") == 0, v)
+
+d = _dlg(["a"], "a", aut={"max_steps": 0})
+chk("配成 0 时给起步 100（0 步跑不动）", d.auto_steps.value() == 100,
+    d.auto_steps.value())
 
 print()
 if bad:

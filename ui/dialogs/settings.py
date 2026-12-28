@@ -256,6 +256,22 @@ class SettingsDialog(QDialog):
         self.steps_hint.setObjectName("muted")
         self.steps_hint.setWordWrap(True)
 
+        # 自治任务每轮的步数：跟上头那个不是一回事——那个管单次对话，
+        # 这个管一条长程任务里每一轮能走多少步。以前只有一个 20 写死在
+        # config.autonomous 里，界面上根本摸不到，跑个正经任务一轮就用光了。
+        self.auto_steps = QSpinBox()
+        self.auto_steps.setRange(1, 9999)
+        _auto_n = int((self.cfg.get("autonomous") or {}).get("max_steps") or 0)
+        self.auto_steps.setValue(_auto_n if _auto_n > 0 else 100)
+        self.auto_steps.setToolTip(
+            "自治任务每一轮最多走多少步工具循环。\n"
+            "跑满就收一轮、记一次进度接着下一轮，不是任务结束。\n"
+            "上面那个「最大步数」只管单次对话，管不到自治这条路。")
+        self.auto_hint = QLabel("")
+        self.auto_hint.setObjectName("muted")
+        self.auto_hint.setWordWrap(True)
+        self.auto_steps.valueChanged.connect(self._fill_auto_hint)
+
         self.shell = QCheckBox("允许 run_shell（在可访问目录里执行 PowerShell）")
         self.shell.setChecked(bool(self.cfg.get("enable_shell")))
         self.shell.setToolTip(
@@ -322,6 +338,8 @@ class SettingsDialog(QDialog):
         form.addRow("", roots_hint)
         form.addRow("最大步数", self.max_steps)
         form.addRow("", self.steps_hint)
+        form.addRow("自治每轮步数", self.auto_steps)
+        form.addRow("", self.auto_hint)
         form.addRow("上下文窗口", self.ctx_max)
         form.addRow("预留回复", self.ctx_reserve)
         form.addRow("", self.ctx_hint)
@@ -482,6 +500,7 @@ class SettingsDialog(QDialog):
         self._fill_steps(name, cur)
         self._fill_key_hint(name, p)
         self._fill_mem(name)
+        self._fill_auto_hint()
         if skip_auto:
             self._set_models_hint(f"线上 {len(p.get('models') or [])} 个模型，已按服务端对齐。")
         elif self._auto_ok:
@@ -528,6 +547,18 @@ class SettingsDialog(QDialog):
         else:
             self.ctx_hint.setText(f"{short}：还没记过窗口，暂用全局 {mx // 1000}K；"
                                   "改动会记到它名下")
+
+    def _fill_auto_hint(self) -> None:
+        """自治每轮步数那行灰字：说清它跟单次对话步数是两回事。
+
+        另外把「三道总闸是 0 = 不判」明说出来——不然有人以为填了步数就有了
+        全部保护，其实总时长、token 预算、总步数这三样现在压根不设闸。
+        """
+        n = self.auto_steps.value()
+        self.auto_hint.setText(
+            f"自治任务一轮跑满 {n} 步就收一轮、记进度接着下一轮，不是任务结束。"
+            "总时长 / token 预算 / 总步数都是 0，等于不判，"
+            "只有回炉、死循环、连续空回这三样兜底。")
 
     def _fill_steps(self, name: str, model: str) -> None:
         """把这个模型的步数填进控件；没单独记过就先按全局值显示。"""
@@ -1143,6 +1174,10 @@ class SettingsDialog(QDialog):
             "work_dir": self.work_dir(),
             "extra_roots": self.extra_roots(),
             "max_steps": self.max_steps.value(),
+            # 自治那一段要整段带上：顶层键是整体替换，只回一个 max_steps
+            # 会把时长/回炉/空回这些阈值全冲掉。
+            "autonomous": {**(self.cfg.get("autonomous") or {}),
+                           "max_steps": self.auto_steps.value()},
             "context": ctx,
             "enable_shell": self.shell.isChecked(),
             "notify": {"tray": self.notify_tray.isChecked(),
