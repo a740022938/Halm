@@ -175,9 +175,11 @@ class Runtime:
         tdir.mkdir(parents=True, exist_ok=True)
         self.task["workdir"] = str(tdir)
         self.task_dir = str(tdir)
-        # 围栏内动作免确认：目录边界仍由文件/路径工具的 resolve 闸门守，
-        # 越界路径照样 PermissionError；shell 命令族沿用 enable_shell 开关。
-        self.agent.cfg["confirm_danger"] = False
+        # 围栏内动作免确认：目录边界仍由文件/路径工具的 resolve 闸门守，越界路径照样
+        # PermissionError；shell 命令族沿用 enable_shell 开关。
+        # 免确认口子只开在「跑轮期间」的 Agent.unattended 上（见 _run_agent），
+        # **不碰 cfg**：桌面/手机用的是同一个 Agent 对象，改 cfg 等于把普通聊天的
+        # 确认口一起关死，还会被下一次存盘写进磁盘（老代码就是这条路径，已修）。
         self._save()
         self._to(taskmod.PLANNING, note="开始规划")
         return self.task
@@ -195,7 +197,6 @@ class Runtime:
         self.task = task
         self.task_dir = task.get("workdir") or self.work_dir
         self.agent.session.mode = "autonomous"
-        self.agent.cfg["confirm_danger"] = False
         self.resume_check = taskmod.verify_artifacts(task, self.task_dir)
         self._emit(events.TASK_PHASE, {
             "tid": task["id"], "state": task["state"],
@@ -232,6 +233,20 @@ class Runtime:
             # 观察窗才翻「已停止」收口态、前端收到结束信号；原先只靠 worker
             # finally 兜底，观察窗终态翻态缺这一刀。
             self._done_event()
+
+    def _run_agent(self) -> None:
+        """跑一轮 Agent，期间把它标成无人值守。
+
+        自治轮是后台线程在跑，屏幕上没人能点「确认执行」那个框，问了只会白挂到
+        超时再按拒绝处理——所以这一段免确认。标记只活在 run() 期间，finally 一定
+        清掉：同一个 Agent 对象跑完任务还要接着做普通聊天，确认口和步长都得立刻还回去。
+        """
+        self.agent.unattended = True
+        try:
+            self.agent.run()
+        finally:
+            self.agent.unattended = False
+            self.agent.step_limit = None
 
     def advance(self) -> dict | None:
         """推进一步。终态不再动；返回任务账（无任务返回 None）。"""
@@ -271,7 +286,7 @@ class Runtime:
             goal=self.task["goal"], workdir=self.task_dir))
         self.agent._plan_turn = True
         try:
-            self.agent.run()
+            self._run_agent()
         finally:
             self.agent._plan_turn = False
         plan = (self.agent._said or "").strip()
@@ -312,7 +327,7 @@ class Runtime:
         self.task["round"] += 1
         self._save()
 
-        self.agent.run()
+        self._run_agent()
 
         said = (self.agent._said or "").strip()
         # 收集前先记已有产物路径，收集后差集判断本轮是否落了新文件——
@@ -450,8 +465,10 @@ class Runtime:
         self._done_event()
 
     def _apply_step_limit(self) -> None:
+        # 单轮步长走 Agent 实例字段，不写 cfg：cfg 是桌面/手机共用的一份，
+        # 写进去等于把普通聊天的 8 步永久改成自治的 99（与 confirm_danger 同一根因）。
         steps = int(self.limits.get("max_steps") or 20)
-        self.agent.cfg["max_steps"] = steps
+        self.agent.step_limit = steps
 
     def _collect_artifacts(self) -> None:
         # 同一文件可能被多次记下，按 path 保留首次出现，避免账目重复。

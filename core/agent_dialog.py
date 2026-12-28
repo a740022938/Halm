@@ -89,7 +89,14 @@ class DialogsMixin:
             self._answer_event.set()
 
     def _need_confirm(self, name: str) -> bool:
-        """exec 类工具在标准档下逐次问；完全档直接放行。"""
+        """exec 类工具在标准档下逐次问；完全档 / 无人值守轮直接放行。
+
+        无人值守（自治任务的每一轮）：屏幕前没人能点那个确认框，问就是白挂到超时，
+        所以按放行处理。这个标记只活在 ``Agent.unattended`` 这个实例字段上、且只在
+        Runtime 跑轮期间为真——绝不写进 cfg，免得跑过一次自治任务后普通聊天也再不问。
+        """
+        if getattr(self, "unattended", False):
+            return False
         if not self.cfg.get("confirm_danger", True):
             return False
         if treg.ACCESS == "full":

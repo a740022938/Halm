@@ -70,10 +70,11 @@ def make_cfg(confirm=True, shell=True):
     return cfg
 
 
-def run_round(cfg, answer, approval_timeout=0.4):
-    """answer=None 表示不回应（测超时）。"""
+def run_round(cfg, answer, approval_timeout=0.4, unattended=False):
+    """answer=None 表示不回应（测超时）。unattended=True 模拟自治轮（没人能点确认）。"""
     q = queue.Queue()
     agent = Agent(cfg, q.put, session=Session())
+    agent.unattended = bool(unattended)
     agent.approval_timeout = approval_timeout
     agent.add_user("执行 echo hi")
     th = threading.Thread(target=agent.run, daemon=True)
@@ -124,6 +125,18 @@ def main():
     res = [e for e in got if e["type"] == events.TOOL_RESULT]
     check("confirm_danger=false 不弹窗", not appr)
     check("不弹窗也照常执行", bool(res) and res[0]["ok"])
+
+    # ③b 无人值守（自治轮）：不弹窗，且**不许靠改 cfg 实现**——跑完 cfg 必须原样。
+    # 老代码是 Runtime 直接写 cfg["confirm_danger"]=False，桌面/手机共用一个 Agent，
+    # 跑过一次自治任务后普通聊天也再不问，还会被下次存盘写进磁盘（P1-3）。
+    c_un = make_cfg(confirm=True)
+    got = run_round(c_un, True, unattended=True)
+    appr = [e for e in got if e["type"] == events.APPROVAL]
+    res = [e for e in got if e["type"] == events.TOOL_RESULT]
+    check("无人值守轮不弹窗", not appr, [e["type"] for e in got])
+    check("无人值守轮照常执行", bool(res) and res[0]["ok"])
+    check("无人值守轮跑完 cfg.confirm_danger 没被改", c_un.get("confirm_danger") is True,
+          c_un.get("confirm_danger"))
 
     # ④ 没人理 → 超时按拒绝
     got = run_round(make_cfg(confirm=True), None, approval_timeout=0.3)

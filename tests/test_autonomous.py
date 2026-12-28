@@ -43,6 +43,8 @@ class FakeAgent:
 
     def run(self):
         self.run_calls += 1
+        # 跑轮期间 Agent 应被标成无人值守（Runtime._run_agent 置的），这里留个证据
+        self.seen_unattended = getattr(self, "unattended", False)
 
     def stop(self):
         pass
@@ -1198,6 +1200,32 @@ def main() -> int:
         taskmod.delete(rep["id"])
         taskmod.delete(rep2["id"])
         taskmod.delete(rep3["id"])
+
+        # ── 自治轮免确认：只开 Agent.unattended，不碰桌面/手机共用的那份 cfg ──
+        # 老代码 Runtime.start 直接写 agent.cfg["confirm_danger"]=False：桌面和手机
+        # 共用一个 Agent 对象，跑过一次自治任务之后普通聊天也再不弹确认，还会被下一次
+        # 存盘写进磁盘（P1-3）。这里钉死「cfg 全程原样 + 标记跑完必复位」。
+        print("== 自治轮免确认不碰 cfg ==")
+        fa = FakeAgent(said="1. 先写个回文判断函数\n怎样算做成：函数跑通")
+        rt_fa = Runtime(fa, emit=lambda e: None)
+        cfg_snapshot = dict(fa.cfg)
+        rt_fa.start("随便做点东西")
+        check("start 不改 confirm_danger", fa.cfg.get("confirm_danger") is True, fa.cfg)
+        check("start 不动整份 cfg", fa.cfg == cfg_snapshot, fa.cfg)
+        rt_fa.advance()                       # PLANNING → AWAITING，规划轮跑过一次
+        check("规划轮期间标了 unattended",
+              getattr(fa, "seen_unattended", False) is True)
+        check("规划轮跑完 unattended 已复位",
+              getattr(fa, "unattended", False) is False)
+        check("规划轮跑完 cfg 仍原样", fa.cfg == cfg_snapshot, fa.cfg)
+        rt_fa.confirm_acceptance([{"kind": "file", "path": "x.py"}])
+        rt_fa.advance()                       # AWAITING → RUNNING，执行轮再跑一次
+        check("执行轮期间标了 unattended",
+              getattr(fa, "seen_unattended", False) is True)
+        check("执行轮跑完 unattended 已复位",
+              getattr(fa, "unattended", False) is False)
+        check("执行轮跑完 cfg 仍原样", fa.cfg == cfg_snapshot, fa.cfg)
+        taskmod.delete(rt_fa.task["id"])
 
     finally:
         taskmod._OVERRIDE_DIR = saved_dir

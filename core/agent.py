@@ -73,6 +73,10 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
             tools.load_all()
         self.client = LLMClient(cfg)
         self.session = session or Session()
+        # 会话写占用用的身份：一个进程里可能有桌面、手机两套 Agent，
+        # 靠这个区分「这条会话是谁在写」（见 store.claim / phone.remote._fork_session）。
+        self._owner = f"agent-{id(self):x}"
+        self._claim_sid = ""
         self._stop = False
         dispatch.clear_cache()          # 跨会话不串陈旧的只读结果
 
@@ -130,6 +134,13 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
         # 规划轮标志：自治规划轮只交计划文本、不落盘交付物，不走产物收尾自检
         # （否则计划被当成"没干活却说做完了"反复回炉，空转到步数耗尽）。
         self._plan_turn = False
+        # 无人值守标记：自治 Runtime 跑轮期间为 True（屏幕前没人点确认框），
+        # 只影响 _need_confirm 的口径，**不写 cfg**——跑过一次自治任务就把全局
+        # confirm_danger 永久关掉的那条老路已经堵死（见 core.autonomous.runtime）。
+        self.unattended = False
+        # 本轮步长上限的实例级覆盖：自治轮按 autonomous.max_steps 走这里，
+        # None 表示照 cfg 的普通聊天口径（8 步）。同样不写 cfg。
+        self.step_limit: int | None = None
         # 并发跑只读工具时护住的那把锁：撞墙账、看门狗、产物账、界面底账都在
         # 多个线程里动。用 RLock 是因为 _ui_tool 会在已经被护住的段里再拿一次。
         self._lock = threading.RLock()
@@ -181,6 +192,10 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
         self._reconcile_vision()
 
         max_steps = int(self.cfg.get("max_steps", 8))
+        # 自治轮的单轮步长走实例字段（Runtime 每轮置、跑完清），不写 cfg：
+        # cfg 是桌面/手机共用的那一整块，写进去等于把普通聊天的 8 步也改成 99。
+        if getattr(self, "step_limit", None):
+            max_steps = int(self.step_limit)
         if not self.has_tools:
             max_steps = 1                       # 没工具就没有第两步
 
