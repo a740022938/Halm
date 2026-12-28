@@ -63,6 +63,9 @@ def run(provider: str, cap: bool, thinking):
     cfg = cfgmod.load()
     cfg["provider"] = provider
     p = cfg["providers"][provider]
+    # 别依赖真配置里有没有填过 Key：这里一个请求都不发（httpopener 被换掉了，
+    # 只截请求体），给个测试专用占位，免得云端那条因为「缺 Key」提前报错
+    p["api_key"] = p.get("api_key") or "sk-test-placeholder-000000"
     p["thinking"] = cap                    # 能力位：这家支不支持这个字段
     p["no_think"] = False
     SENT.clear()

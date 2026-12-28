@@ -5,6 +5,7 @@
 """
 import copy
 import json
+import os
 import urllib.request
 from pathlib import Path
 
@@ -36,6 +37,11 @@ def _is_download_dir(p) -> bool:
 # 正在跑的探针。QThread 还活着的时候对象被回收，进程会直接崩，
 # 所以拿一个模块级集合钉住，跑完（finished）再放手。
 _PROBING = set()
+
+# 这些不是密钥，是占位符。存着它们等于没配 Key，可界面上看着「填了」，
+# 最容易骗人——deepseek 那条被写成 sk-local 就是这么来的。
+PLACEHOLDER_KEYS = {"sk-local", "sk-test", "sk-dummy", "local", "ollama",
+                    "none", "null", "changeme", "test"}
 
 
 class _Probe(QThread):
@@ -134,7 +140,21 @@ class SettingsDialog(QDialog):
         self.model.currentTextChanged.connect(self._on_model_text)
         self.key = QLineEdit()
         self.key.setEchoMode(QLineEdit.Password)
-        self.key.setPlaceholderText("留空则读环境变量，如 DEEPSEEK_API_KEY")
+        self.key.setPlaceholderText("留空 = 沿用已存的 Key，或读环境变量")
+        self.key.setToolTip("这里空着不会删掉已存的 Key。想真删，点右边「清除已存」")
+        # 清空 Key 只能这样明着来：输入框空着不等于「把密钥删掉」，
+        # 以前保存时无条件拿输入框覆盖，切个服务商或点一下测试，Key 就静默没了
+        self.key_clear = QPushButton("清除已存")
+        self.key_clear.setObjectName("ghost")
+        self.key_clear.setToolTip("只清这一家的 Key。点「保存」之后才落盘")
+        self.key_clear.clicked.connect(self._clear_key)
+        krow = QHBoxLayout()
+        krow.setContentsMargins(0, 0, 0, 0)
+        krow.setSpacing(6)
+        krow.addWidget(self.key, 1)
+        krow.addWidget(self.key_clear)
+        kwrap = QWidget()
+        kwrap.setLayout(krow)
 
         self.temp = QDoubleSpinBox()
         self.temp.setRange(0.0, 2.0)
@@ -153,7 +173,13 @@ class SettingsDialog(QDialog):
         self.models_hint.setWordWrap(True)
         self.models_hint.setStyleSheet("color:#8b8b8b;")
         form.addRow("", self.models_hint)
-        form.addRow("API Key", self.key)
+        form.addRow("API Key", kwrap)
+        # Key 下面这行灰字：说清这把 Key 到底从哪来的、能不能用。
+        # 「无缘无故失效」十次里有八次是这里——存的是占位符，或者根本读的是环境变量。
+        self.key_hint = QLabel("")
+        self.key_hint.setWordWrap(True)
+        self.key_hint.setStyleSheet("color:#8b8b8b;")
+        form.addRow("", self.key_hint)
         form.addRow("温度", self.temp)
         form.addRow("超时", self.timeout)
 
@@ -454,6 +480,7 @@ class SettingsDialog(QDialog):
         self._fill_ctx(name, cur)
         self._fill_caps(name, cur)
         self._fill_steps(name, cur)
+        self._fill_key_hint(name, p)
         if skip_auto:
             self._set_models_hint(f"线上 {len(p.get('models') or [])} 个模型，已按服务端对齐。")
         elif self._auto_ok:
@@ -548,7 +575,15 @@ class SettingsDialog(QDialog):
         cur = self._model_value()
         p["model"] = cur
         p["models"] = _collect_models(self.model, cur)
-        p["api_key"] = self.key.text().strip()
+        # Key 只在真的敲了东西时才覆盖。界面空着而配置里原有 Key 的，保持原样：
+        # 空输入框不等于「把密钥删了」——以前这里无条件写空，切个服务商、
+        # 点一下「测试连接」，Key 就静默没了，表现为「填好的 Key 过一阵自己失效」。
+        # 真要删，走「清除已存」那个按钮（它先把 cfg 里的值清掉，这里再写空才对）。
+        key_now = self.key.text().strip()
+        if key_now:
+            p["api_key"] = key_now
+        elif not str(p.get("api_key") or "").strip():
+            p["api_key"] = ""
         p["temperature"] = round(self.temp.value(), 2)
         p["request_timeout"] = self.timeout.value()
         # 窗口按模型各自记一档，切模型时才能自动套
@@ -565,6 +600,40 @@ class SettingsDialog(QDialog):
             config.set_model_steps(self.cfg, name, cur, self.max_steps.value())
         # 全局那份跟着当前这档走：新模型还没单独记过时，先沿用的就是它
         self.cfg["max_steps"] = self.max_steps.value()
+
+    def _fill_key_hint(self, name: str, p: dict) -> None:
+        """说清这把 Key 从哪来、能不能用。猜不出来就直说，别让人以为「配了」。"""
+        if not name:                       # 一家服务商都没有时也会走到这儿
+            self.key_hint.setText("")
+            return
+        key = str(p.get("api_key") or "").strip()
+        env_name = f"{name.upper()}_API_KEY"
+        env = os.environ.get(env_name, "")
+        if key and key.lower() not in PLACEHOLDER_KEYS:
+            self.key_hint.setText(f"用配置里这把（{len(key)} 位，{key[:6]}…）")
+        elif env:
+            self.key_hint.setText(
+                f"配置里没存 Key，走环境变量 {env_name}（{len(env)} 位）")
+        elif key:
+            self.key_hint.setText(
+                f"配置里存的是占位符「{key}」——云端不认，发请求多半 401。"
+                "真 Key 要么填在上面，要么配环境变量。")
+        else:
+            self.key_hint.setText("这家没配 Key：云端会 401，本地服务通常不校验。")
+
+    def _clear_key(self) -> None:
+        """明着清掉这一家的 Key：先抹 cfg 里那份，再清输入框。
+
+        顺序要紧——`_store_provider` 现在是「空不覆盖」的，
+        不先把 cfg 里那份抹掉，下次保存还会把它当宝留着。
+        """
+        name = self.combo.currentData()
+        if not name:
+            return
+        p = self.cfg.setdefault("providers", {}).setdefault(name, {})
+        p["api_key"] = ""
+        self.key.clear()
+        self._fill_key_hint(name, p)
 
     def _on_provider_changed(self, _idx) -> None:
         if self._loading:
