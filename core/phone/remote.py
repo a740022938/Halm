@@ -60,7 +60,31 @@ class RemoteAgent:
         # 加角色这一栏之前存的会话里没这个字段：按全局那一栏补齐（同桌面 _switch_session 口径）
         if not getattr(sess, "persona", ""):
             sess.persona = personas.normalize(cfg.get("persona"))
+        # 桌面正开着这条会话时不要共持：两边各持一个同 id 的 Session 对象、各自整文件
+        # 覆盖，手机聊的几轮会被桌面下一次保存抹掉，反之亦然（P1-2）。这里不复制、
+        # 也不抢：手机直接开自己的一条新会话（它照样出现在两端的会话列表里）。
+        if store.owner_of(sess.id):
+            from core.session import Session as _S
+            sess = _S()
+            sess.title = "手机对话"
+            sess.persona = personas.normalize(cfg.get("persona"))
         return Agent(cfg, self._on_event, session=sess)
+
+    def _fork_session(self) -> None:
+        """把手上这条另存成手机自己的一条（保留已聊内容，换 id + 标题加「（手机）」）。
+
+        只在这一条已被别的主人占着时走：整文件覆盖对方比多一份副本糟得多。
+        """
+        from core.session import new_id
+        s = self._agent.session
+        s.id = new_id()
+        base = (s.title or "对话").strip()
+        if "（手机）" not in base:
+            s.title = base + "（手机）"
+        self._agent.use_session(s)
+        self._on_event({"type": events.NOTE,
+                        "text": "这条会话电脑上正开着，已在手机上另存一份接着聊",
+                        "ok": True})
 
     @staticmethod
     def _load_last_session():
@@ -78,6 +102,12 @@ class RemoteAgent:
         s = self._agent.session
         if s.is_empty and not s.title:
             return
+        # 桌面可能在手机开着这条之后才切进来：落盘前再看一眼占用，被别人占着就先
+        # 另存一份，绝不整文件盖掉对方正在聊的内容（P1-2）。
+        owner = store.owner_of(s.id)
+        if owner and owner != self._agent._owner:
+            self._fork_session()
+            s = self._agent.session
         try:
             store.save(s)
         except Exception as e:                    # noqa: BLE001
@@ -376,6 +406,9 @@ class RemoteAgent:
         self._save_session()
         sess = store.load(sid)      # 读失败抛 400
         self._agent.use_session(sess)
+        # 电脑上正开着这条：手机上接着聊会跟桌面互相覆盖，另存一份（P1-2）。
+        if store.owner_of(sess.id) not in ("", self._agent._owner):
+            self._fork_session()
         self._buffer.clear()        # 清掉上一会话的事件流，别回填到新会话
 
     def new_session(self) -> None:

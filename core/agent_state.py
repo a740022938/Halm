@@ -8,7 +8,7 @@
 """
 import time
 
-from . import config, context, discover, events, journal, memory, tools
+from . import config, context, discover, events, journal, memory, store, tools
 from .agent_prompt import _is_local_endpoint
 from .logging import log
 from .session import Session
@@ -156,8 +156,22 @@ class StateMixin:
         }
 
     def use_session(self, session: Session) -> None:
-        """切到一个会话。空会话先接上次学到的衡量比例，别从 1.0 重新试错。"""
+        """切到一个会话。空会话先接上次学到的衡量比例，别从 1.0 重新试错。
+
+        顺手把「这条会话现在归我写」记进 store 的占用表：桌面与手机同在一个进程、
+        各有一套 Agent，两边持着同一个 id 时谁后保存谁覆盖对方的几轮话（P1-2）。
+        先到的一方占住，后到的一方被 store.claim 拒掉后自己另存一条（见手机端）。
+        """
+        old = getattr(self, "_claim_sid", "")
+        if old and old != session.id:
+            store.release(old, getattr(self, "_owner", ""))
         self.session = session
+        if store.claim(session.id, getattr(self, "_owner", "")):
+            self._claim_sid = session.id
+        else:
+            # 别人正占着：不改自己手里这份（读照读），但把「没占到」记下来，
+            # 落盘前由调用方决定另存（手机端 _save_session/_fork_session 就是这么做的）。
+            self._claim_sid = ""
         if not session.messages and abs(session.ctx_ratio - 1.0) < 1e-6:
             session.ctx_ratio = context.load_ratio(self._pname, self._pname_raw)
 

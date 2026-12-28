@@ -11,7 +11,9 @@
 这类 bug 最难查。等哪天会话上千了再说。
 """
 import json
+import os
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -254,8 +256,55 @@ def save(s: Session) -> Path:
     # 落盘前把密钥抹掉：会话文件会被翻出来、拷走、贴给别人看，
     # 里面一句「读一下我的配置」就能把整串 key 带进去。抹了照样读得懂在说什么。
     data = secret.scrub_deep(s.to_dict(), secret.known(config.load()))
-    p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    text = json.dumps(data, ensure_ascii=False, indent=2)
+    # 先写临时文件再原子换名：整份 write_text 中途被杀 / 断电会留半截 JSON，
+    # 下次 list_meta / load 直接当坏文件跳过，整个会话像没存过。桌面和手机两条
+    # 线程都可能写，写这一下也串行化（只护住落盘动作，不护整个会话生命周期）。
+    with _WRITE_LOCK:
+        tmp = p.with_name(p.name + ".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, p)
     return p
+
+
+# ── 会话写占用：同一进程里桌面和手机各有一套 Agent，可能各持一个同 id 的 Session ──
+# 两个对象各自整文件覆盖时，谁后保存谁把对方的几轮话抹掉（P1-2）。这里只记「谁正占着
+# 这条会话」，让后到的一方知道自己该另存一条，而不是上去就覆盖。不落盘、不跨进程。
+_CLAIM: dict = {}                 # sid -> owner
+_CLAIM_LOCK = threading.Lock()
+_WRITE_LOCK = threading.Lock()
+
+
+def claim(sid: str, owner: str) -> bool:
+    """占住一条会话的写权。已被别的 owner 占着返回 False，且不抢。"""
+    sid = safe_id(sid)
+    if not sid:
+        return False
+    with _CLAIM_LOCK:
+        cur = _CLAIM.get(sid) or ""
+        if cur and cur != owner:
+            return False
+        _CLAIM[sid] = owner
+        return True
+
+
+def release(sid: str, owner: str) -> None:
+    """放开一条会话（切走 / 关窗时调）。只放自己占的那把。"""
+    sid = safe_id(sid)
+    if not sid:
+        return
+    with _CLAIM_LOCK:
+        if _CLAIM.get(sid) == owner:
+            _CLAIM.pop(sid, None)
+
+
+def owner_of(sid: str) -> str:
+    """现在谁占着这条会话；没人占返回空串。"""
+    sid = safe_id(sid)
+    if not sid:
+        return ""
+    with _CLAIM_LOCK:
+        return _CLAIM.get(sid) or ""
 
 
 def delete(sid: str) -> None:

@@ -69,9 +69,19 @@ def gist_of(messages: list, limit: int = 60) -> str:
     return ""
 
 
+def new_id() -> str:
+    """新会话号：时间戳 + 4 位随机尾巴。
+
+    单独拎出来是因为「把当前会话另存成一条新的」也要用它（手机端遇到桌面正在用的
+    那条就换 id 另存，见 core.phone.remote._fork_session）。id 会被拼进文件名，
+    所以只出字母数字和连字符。
+    """
+    return time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
+
+
 class Session:
     def __init__(self, sid: str = None):
-        self.id = sid or time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
+        self.id = sid or new_id()
         self.created = time.time()
         self.updated = self.created
         self.title = ""
