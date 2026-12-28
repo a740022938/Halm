@@ -61,16 +61,16 @@ finally:
             os.environ[k] = v
 
 print("— 非白名单的普通变量也不传 —")
-restore2 = os.environ.get("AGENT_SHELL_TEST_MARKER")
-os.environ["AGENT_SHELL_TEST_MARKER"] = "hello"
+restore2 = os.environ.get("HALM_TEST_MARKER")
+os.environ["HALM_TEST_MARKER"] = "hello"
 try:
     env = execenv.clean_env()
-    chk("白名单外变量剥离", "AGENT_SHELL_TEST_MARKER" not in env)
+    chk("白名单外变量剥离", "HALM_TEST_MARKER" not in env)
 finally:
     if restore2 is None:
-        os.environ.pop("AGENT_SHELL_TEST_MARKER", None)
+        os.environ.pop("HALM_TEST_MARKER", None)
     else:
-        os.environ["AGENT_SHELL_TEST_MARKER"] = restore2
+        os.environ["HALM_TEST_MARKER"] = restore2
 
 print("— extra 补充 / 覆盖 —")
 env = execenv.clean_env(extra={"PYTHONPATH": "X:\\core", "FOO": None})

@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from scripts.audit_silent import EXEMPT_DIRS, V, active, scan  # noqa: E402
+from scripts.ops.audit_silent import EXEMPT_DIRS, V, active, scan  # noqa: E402
 
 # 基线：2026-12-27 静默失败审计这一轮修完之后实测值。只能往下调。
 HIGH_BASELINE = 0

@@ -331,7 +331,7 @@ def main() -> int:
                    shell=True, capture_output=True)
     try:
         hits = un.residue(un.snapshot([f"reg:{RKEY}"]))
-        ok(len(hits) == 1 and hits[0]["path"].upper().endswith("__AGENT_SHELL_RES_TEST__"),
+        ok(len(hits) == 1 and hits[0]["path"].upper().endswith("__HALM_RES_TEST__"),
            f"父子都空只报父：判出一处 {[h['path'] for h in hits]}")
         ok(hits and hits[0]["shell"] == "dangling",
            "值全指向不存在的路径 → 悬空壳")
@@ -341,7 +341,7 @@ def main() -> int:
         subprocess.run(f'reg add "{RKEY}" /v live /t REG_SZ /d '
                        f'"C:\\Windows\\notepad.exe" /f', shell=True, capture_output=True)
         hits2 = un.residue(un.snapshot([f"reg:{RKEY}"]))
-        parent_gone = not any(h["path"].upper().endswith("__AGENT_SHELL_RES_TEST__")
+        parent_gone = not any(h["path"].upper().endswith("__HALM_RES_TEST__")
                               for h in hits2)
         ok(parent_gone, f"有一条值指向现存文件 → 父键不算壳（不动），"
                         f"只剩空子键 {[h['path'] for h in hits2]}")

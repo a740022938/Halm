@@ -5,7 +5,7 @@
 
 串行加锁（一个终端不能两个人抢着敲），一条卡住就杀掉重建——
 宁可丢状态，也不能把整个 agent 卡死。
-嫌常驻有副作用时，设环境变量 `AGENT_SHELL_EPHEMERAL=1` 就退回「每条新进程」。
+嫌常驻有副作用时，设环境变量 `HALM_EPHEMERAL=1` 就退回「每条新进程」。
 """
 import atexit
 import io
@@ -56,7 +56,7 @@ def plain(s: str) -> str:
 
 
 def _ephemeral() -> bool:
-    return os.environ.get("AGENT_SHELL_EPHEMERAL") == "1"
+    return os.environ.get("HALM_EPHEMERAL") == "1"
 
 
 def _child_env() -> dict:

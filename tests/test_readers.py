@@ -150,7 +150,7 @@ def test_tools(tmp: Path):
     out = tools.call("run_python", {"code": "raise SystemExit(3)"})
     chk("run_python 带退出码", "exit=3" in out, out.splitlines()[0])
     out = tools.call("run_python", {"code": "import sys;print(sys.executable)"})
-    chk("跑的是项目 venv", "halm" in out and "venv" in out, out.splitlines()[-1][:60])
+    chk("跑的是项目 venv", "halm" in out.lower() and "venv" in out, out.splitlines()[-1][:60])
     out = tools.call("run_python", {})
     chk("两个参数都空要报错", "没法跑" in out)
     # 临时脚本不留垃圾
@@ -166,13 +166,13 @@ def test_tools(tmp: Path):
 
     # 密钥不下放：主进程挂的测试密钥，子进程环境读不到
     import os as _os  # noqa: E402
-    _os.environ["AGENT_SHELL_TEST_SECRET"] = "sk-leak-123"
+    _os.environ["HALM_TEST_SECRET"] = "sk-leak-123"
     try:
         out = tools.call("run_python",
-                         {"code": "import os;print('SECRET='+os.environ.get('AGENT_SHELL_TEST_SECRET',''))"})
+                         {"code": "import os;print('SECRET='+os.environ.get('HALM_TEST_SECRET',''))"})
         chk("测试密钥不下放子进程", "SECRET=" in out and "sk-leak-123" not in out, out)
     finally:
-        _os.environ.pop("AGENT_SHELL_TEST_SECRET", None)
+        _os.environ.pop("HALM_TEST_SECRET", None)
 
     # file 路径不存在 / 非 .py 被拒
     out = tools.call("run_python", {"file": str(tmp / "没有这个文件.py")})
