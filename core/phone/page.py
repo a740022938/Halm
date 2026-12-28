@@ -10,7 +10,7 @@ PAGE = r"""<!DOCTYPE html>
 <html lang="zh-CN" data-theme="light" data-fs="md">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#ffffff" id="themeMeta">
 <title>Agent 手机端</title>
 <style>
@@ -30,9 +30,14 @@ PAGE = r"""<!DOCTYPE html>
   html[data-fs="lg"] { --fs: 17px; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { height: 100%; }
+  /* 手机键盘：body 钉死在视口上。Android 输入框获得焦点时浏览器会整页上推，
+     body 不 fixed 的话顶栏被推出屏幕、收起键盘也不归位（得两指缩放才回正常比例）。
+     --vvh 由脚本按 visualViewport 高度写入，键盘收起后回满屏。 */
   body { margin: 0; background: var(--bg); color: var(--ink); font-size: var(--fs);
     font-family: -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
-    display: flex; flex-direction: column; overflow: hidden; }
+    display: flex; flex-direction: column; overflow: hidden;
+    position: fixed; inset: 0; width: 100%; height: var(--vvh, 100%);
+    touch-action: manipulation; overscroll-behavior: none; }
   .wrap { width: 100%; max-width: 720px; margin: 0 auto; height: 100%; display: flex; flex-direction: column; min-height: 0; }
 
   /* ── 顶栏 ───────────────────────────────────────── */
@@ -378,6 +383,8 @@ PAGE = r"""<!DOCTYPE html>
       <input id="inModel" list="modelList" autocomplete="off">
       <datalist id="modelList"></datalist>
     </label>
+    <div class="row"><button class="act" id="probeModels">探测线上模型</button></div>
+    <div class="meta" id="probeMeta"></div>
     <label>接口地址
       <input id="inBase" type="text" autocomplete="off" placeholder="https://… 或 http://127.0.0.1:8080/v1">
     </label>
@@ -467,6 +474,27 @@ const inBase = $("inBase"), inKey = $("inKey"), inTemp = $("inTemp"), inTimeout 
 const selThink = $("selThink"), selSpeak = $("selSpeak"), selVoice = $("selVoice");
 const selRate = $("selRate"), selMode = $("selMode");
 const voiceDiag = $("voiceDiag"), setMeta = $("setMeta"), setErr = $("setErr");
+const probeBtn = $("probeModels"), probeMeta = $("probeMeta");
+let probedModels = [];       // 这次探测捞回来的清单，点「保存」才一起入库
+
+// ── 视口：软键盘弹起/收起时把壳钉在「看得见的那块」上 ──────────
+// 手机浏览器弹键盘时 layout viewport 不动、visualViewport 缩小，还会把整页偷偷上推；
+// 这里按可视高度写 --vvh，并每次把页面滚回原点，键盘收起后自动复原。
+const vv = window.visualViewport;
+function fixViewport() {
+  const h = Math.round(vv ? vv.height : window.innerHeight);
+  document.documentElement.style.setProperty("--vvh", h + "px");
+  if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+  const se = document.scrollingElement;
+  if (se && (se.scrollTop || se.scrollLeft)) { se.scrollTop = 0; se.scrollLeft = 0; }
+}
+if (vv) {
+  vv.addEventListener("resize", fixViewport);
+  vv.addEventListener("scroll", fixViewport);
+}
+window.addEventListener("resize", fixViewport);
+window.addEventListener("orientationchange", () => setTimeout(fixViewport, 260));
+fixViewport();
 const btnSave = $("btnSave"), btnCancel = $("btnCancel"), newSessionBtn = $("newSession");
 const autoBtn = $("autoBtn"), autoSheet = $("autoSheet"), closeAuto = $("closeAuto");
 const autoCur = $("autoCur"), autoGoal = $("autoGoal"), autoGo = $("autoGo");
@@ -1343,6 +1371,8 @@ function thinkLabel(v) {
 }
 function applySettings(s) {
   settings = s;
+  probedModels = [];
+  if (probeMeta) probeMeta.textContent = "";
   providers = s.providers || [];
   selProvider.innerHTML = providers.map(p =>
     `<option value="${esc(p.name)}" ${p.name === s.provider ? "selected" : ""}>${esc(p.label)}</option>`).join("");
@@ -1479,6 +1509,11 @@ function autoGrow() {
   input.style.height = Math.min(input.scrollHeight, Math.round(window.innerHeight * 0.34)) + "px";
 }
 input.addEventListener("input", autoGrow);
+// 键盘弹起来会顶走一大截，等它稳定再把视口校正、把最后一条留在眼前
+input.addEventListener("focus", () => setTimeout(() => {
+  fixViewport();
+  feed.scrollTop = feed.scrollHeight;
+}, 320));
 function readAsDataURL(f) {
   return new Promise(res => {
     const fr = new FileReader();
@@ -1862,7 +1897,39 @@ function tickLauncher() {
 }
 launchReload.onclick = () => { toast("正在探活…"); loadLaunchers(false); };
 
-selProvider.onchange = () => fillProviderForm(selProvider.value);
+selProvider.onchange = () => {
+  probedModels = [];                     // 换服务商，上一次探的清单作废
+  if (probeMeta) probeMeta.textContent = "";
+  fillProviderForm(selProvider.value);
+};
+// 问一句 GET /models（在电脑那侧发请求），把线上清单捞回下拉里
+probeBtn.onclick = async () => {
+  if (!inBase.value.trim()) { probeMeta.textContent = "先填接口地址，再去问"; return; }
+  probeBtn.disabled = true;
+  probeBtn.textContent = "正在问…";
+  probeMeta.textContent = "";
+  try {
+    const r = await postJSON("/api/models/probe", {
+      provider: selProvider.value,
+      base_url: inBase.value.trim(),
+      api_key: inKey.value
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!j.ok) { probeMeta.textContent = j.error || "问不到清单"; return; }
+    probedModels = j.merged || j.names || [];
+    modelList.innerHTML = probedModels.map(m => `<option value="${esc(m)}">`).join("");
+    const added = (j.added || []).length;
+    probeMeta.textContent = `问到了 ${j.names.length} 个` +
+      (added ? `，其中 ${added} 个是新面孔` : "，都在清单里") +
+      `；点「保存」才入库。`;
+    if (!inModel.value.trim() && j.names[0]) inModel.value = j.names[0];
+  } catch (e) {
+    probeMeta.textContent = "问的时候断了，再点一次";
+  } finally {
+    probeBtn.disabled = false;
+    probeBtn.textContent = "探测线上模型";
+  }
+};
 selSpeak.value = autoRead ? "auto" : "off";
 selSpeak.onchange = () => {
   autoRead = selSpeak.value === "auto";
@@ -1877,7 +1944,8 @@ function collectDraft() {
     api_key: inKey.value,
     temperature: inTemp.value === "" ? null : Number(inTemp.value),
     request_timeout: inTimeout.value === "" ? null : Number(inTimeout.value),
-    thinking: selThink.value
+    thinking: selThink.value,
+    models: probedModels          // 探过才带；空数组时后端沿用原清单
   };
 }
 btnSave.onclick = async () => {

@@ -14,7 +14,7 @@ import threading
 import time
 from typing import Callable
 
-from core import config, context, events, store
+from core import config, context, discover, events, store
 from core.logging import problem
 
 
@@ -463,7 +463,11 @@ class RemoteAgent:
         except (TypeError, ValueError):
             pass
 
-        models = [m for m in (p.get("models") or []) if m]
+        # 前端若带着探测回来的清单（draft["models"]），以它为准；没带就沿用旧清单。
+        # 这样「探测线上模型 → 保存」一次入库，不必先切模型再逐个加。
+        models = [m for m in (draft.get("models") or []) if isinstance(m, str) and m]
+        if not models:
+            models = [m for m in (p.get("models") or []) if m]
         if model not in models:
             models.insert(0, model)
         p["models"] = models[:40]
@@ -503,6 +507,35 @@ class RemoteAgent:
         config.apply_model_ctx(self.cfg, act2["name"], act2["model"])
         self._sync_runtime(act2)
         config.save(self.cfg)
+
+    def probe_models(self, provider: str = "", base_url: str = "",
+                     api_key: str = "") -> dict:
+        """替桌面「同步列表」那颗按钮：问一句 GET /models，把线上清单捞回来。
+
+        只返回、不写盘——手机上改的是草稿，探测结果跟着「保存」一起入库，
+        取消就等于没探过。参数留空时按当前服务商的实际配置问。
+        """
+        name = (provider or "").strip() or str(self.cfg.get("provider") or "")
+        p = (self.cfg.get("providers") or {}).get(name) or {}
+        base = (base_url or "").strip().rstrip("/") \
+            or str(p.get("base_url") or "").rstrip("/")
+        key = (api_key or "").strip() or str(p.get("api_key") or "")
+        if not base:
+            raise ValueError("先把接口地址填上，再去问服务端")
+        names = discover.safe_list_models(base, key, timeout=8)
+        if not names:
+            raise RuntimeError(
+                "问不到清单：服务没起、地址少了 /v1、Key 不对，或这家压根不实现 /models")
+        names = names[:40]
+        local = [m for m in (p.get("models") or []) if m]
+        merged = discover.merge_models(local, names)[:40]
+        return {
+            "provider": name,
+            "base_url": base,
+            "names": names,
+            "merged": merged,
+            "added": [m for m in names if m not in local],
+        }
 
     def set_thinking(self, value) -> None:
         # True 开 / False 关 / "auto" 自动（不下发 thinking 参数）

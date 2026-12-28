@@ -13,6 +13,7 @@
   POST /api/grant     目录授权回送
   POST /api/persona   切角色档（下一句生效）
   POST /api/launcher/fire  点「启动」，只认清单里登记过的路径
+  POST /api/models/probe   问服务端 GET /models，把线上模型清单捞回来（只返回、不落盘）
 
 鉴权：token 走 query `?token=` 或请求头 `X-Token`；局域网内只防随手连，
 真要暴露公网必须再加白名单/HTTPS（第二阶段的事，先不做）。
@@ -529,6 +530,18 @@ class _Handler(BaseHTTPRequestHandler):
             try:
                 remote.switch_model(str(body.get("model", "")))
                 self._json({"ok": True, "settings": remote.current()})
+            except ValueError as e:
+                self._json({"ok": False, "error": str(e)}, 400)
+            except RuntimeError as e:
+                self._json({"ok": False, "error": str(e)}, 409)
+            return
+
+        if path == "/api/models/probe":
+            try:
+                self._json({"ok": True, **remote.probe_models(
+                    str(body.get("provider", "")),
+                    str(body.get("base_url", "")),
+                    str(body.get("api_key", "")))})
             except ValueError as e:
                 self._json({"ok": False, "error": str(e)}, 400)
             except RuntimeError as e:
