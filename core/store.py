@@ -180,8 +180,32 @@ def search(query: str = "", limit: int = 6, per: int = 2) -> list:
     return loose[:limit]
 
 
+class SessionGone(ValueError):
+    """会话文件不在了（被删、被挪走、或换了个数据目录）。
+
+    仍然是 ValueError：HTTP 处理器与界面回调都按 ValueError/RuntimeError 兜底，
+    另立一个子类只是让调用方能区分「没这条会话」和「文件坏了」。
+    """
+
+
 def load(sid: str) -> Session:
-    d = json.loads(path_of(sid).read_text(encoding="utf-8"))
+    """按 id 读一条会话。
+
+    读不到一律抛 ValueError（中文），不要漏 FileNotFoundError 上去：
+    上层（HTTP 处理器 / 界面回调）只认 ValueError/RuntimeError，
+    裸的 OSError 会让手机端直接断连、界面弹崩——用户只看到「重连中」，
+    还不知道是哪条会话的锅。
+    """
+    try:
+        raw = path_of(sid).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise SessionGone("找不到这条会话") from None
+    except OSError as e:
+        raise ValueError(f"这条会话读不出来：{e.strerror or e}") from None
+    try:
+        d = json.loads(raw)
+    except ValueError:
+        raise ValueError("这条会话的文件坏了（不是合法 JSON）") from None
     return Session.from_dict(d)
 
 

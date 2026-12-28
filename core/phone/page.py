@@ -1486,6 +1486,14 @@ function renderHistory(msgs) {
   stick = true;
   scrollEnd(true);
 }
+async function refreshSessions() {
+  const q = TOKEN ? "?token=" + encodeURIComponent(TOKEN) : "";
+  try {
+    const r = await fetch("/api/sessions" + q);
+    const j = await r.json();
+    if (j && j.sessions) { lastSessions = j.sessions; renderSessions(lastSessions, currentSid); }
+  } catch (_) {}
+}
 async function loadSession(sid) {
   Speaker.stop();
   const r = await postJSON("/api/session/load", { sid });
@@ -1498,8 +1506,9 @@ async function loadSession(sid) {
     if (j.persona) applyPersona(j.persona);   // 角色是跟着会话走的
     toggleDrawer(sessionsBox, false);
   } else {
-    setErr.textContent = j.error || "切换失败";
-    toast(j.error || "切换失败");
+    // 别把错误塞到设置抽屉的错误位里（那儿看不见）：直接弹一句，再把列表按磁盘重画一遍
+    toast(j.error || "这条会话打不开");
+    refreshSessions();
   }
 }
 async function deleteSession(sid) {

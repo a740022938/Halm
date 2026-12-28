@@ -111,7 +111,7 @@ def read_session(session_id: str = "", last: int = 10) -> str:
                 "先用 find_sessions 找出来再抄过来。")
     try:
         s = store.load(sid)
-    except FileNotFoundError:
+    except store.SessionGone:
         return f"没有 id 为 {sid} 的会话（可能已经删了）。用 find_sessions 再找一次。"
     except Exception as e:                       # noqa: BLE001
         return f"这个会话读不出来：{type(e).__name__}: {e}"
