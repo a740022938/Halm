@@ -75,7 +75,12 @@ chk("抹两遍跟抹一遍一样（幂等）", o1 == o2 and n2 == 0, o2)
 chk("空值不炸", secret.scrub("") == ("", 0) and secret.scrub(None) == (None, 0))
 
 print("— 配置里真在用的那把 —")
-chk("从配置里收到了真 key", bool(KEYS), KEYS)
+if KEYS:
+    chk("从配置里收到了真 key", True, KEYS)
+else:
+    # 全占位（sk-local / ollama / 空）也是合法配置：本机全离线跑时一把真 key 都没有。
+    # 这时只验「占位符不会被当密钥抹掉」，别拿一条硬断言把没配 key 的机器判成红的。
+    print("  — 配置里没有 sk- 开头的真 key（sk-local 是本地占位），只验占位判断 —")
 chk("占位符 sk-local 不算密钥", all(not k.endswith("local") for k in KEYS), KEYS)
 if REAL:
     out, n = secret.scrub(f'{{"api_key":"{REAL}","model":"deepseek-flash"}}', KEYS)
