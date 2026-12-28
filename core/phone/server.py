@@ -32,8 +32,9 @@ from pathlib import Path
 
 from core import artifacts, attach, convert, launchers, personas, tools, tts as tts_engine
 from core.infra import config, events
-from core.phone import netutil, page
+from core.phone import netutil
 from core.phone.remote import RemoteAgent
+from core.phone.static import page
 
 MAX_BODY = 64 * 1024            # 普通 JSON 请求（聊天、闸门回送）
 MAX_ATTACH_BODY = 12 * 1024 * 1024   # 上传 body（base64 膨胀后放宽）

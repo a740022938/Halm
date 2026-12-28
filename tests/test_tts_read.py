@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 from PySide6.QtWidgets import QApplication                     # noqa: E402
 
-from core.phone.page import PAGE                               # noqa: E402
+from core.phone.static.page import PAGE                               # noqa: E402
 from ui.widgets import chat_view, tts                          # noqa: E402
 
 PASS = FAIL = 0

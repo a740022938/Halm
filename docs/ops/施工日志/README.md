@@ -25,7 +25,7 @@
 | S7c-3a | `core/tools/_framework/` 五件套下沉（registry/dispatch/validate/errors/loader） | 已完成（166/166 全绿） | 12-29 07:10 | 12-29 07:38 | [S7c-3a-框架层下沉](S7c-3a-框架层下沉.md) |
 | S7c-3b | 85 个工具按域分目录（8 域 / 40 模块，`builtin/` 消失） | 已完成（166/166 全绿） | 12-29 08:20 | 12-29 09:05 | [S7c-3b-工具按域分家](S7c-3b-工具按域分家.md) |
 | S7c-4 | `ui/` 拆 shell / views / widgets / dialogs / theme（29 件搬迁 · 114 条引用 · 新增形状护栏） | 已完成（167/167 全绿） | 12-29 09:40 | 12-29 11:10 | [S7c-4-界面五件套](S7c-4-界面五件套.md) |
-| S7c-5 | `core/phone/` 三拆（server / remote / static） | 未开始 | | | |
+| S7c-5 | `core/phone/` 三拆（server / remote / static + netutil）· 新增手机形状护栏与源码路径活性护栏 | 已完成（169/169 全绿） | 12-29 11:20 | 12-29 12:05 | [S7c-5-手机层三拆](S7c-5-手机层三拆.md) |
 | S7c-6 | `mcp/` 每个 server 补 `manifest.json` | 未开始 | | | |
 | S7c-7 | `scripts/` 按 dev / bench / shots / ops 归位 | 未开始 | | | |
 | S7c–S7n | 单一编排入口 → 引擎抽象（以 `docs/architecture/架构方案-v1.3-定稿-2026-12-29.md` §8 为准） | 未开始 | | | 逐段另立日志 |

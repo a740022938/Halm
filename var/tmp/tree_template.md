@@ -11,12 +11,12 @@
 |---|---|
 | 项目根 | `D:\Halm` |
 | 顶层目录 | 15 个（其中 `data / engines / runtime / venv / work` 不进 git） |
-| 已对齐的新层 | `core/infra/`（L1，7 py）+ `core/agent/`（L3，9 py）+ `core/tools/_framework/`（6 py）+ `core/tools/<8 域>`（40 模块）+ `ui/`（五件套 46 py） |
+| 已对齐的新层 | `core/infra/`（L1，7 py）+ `core/agent/`（L3，9 py）+ `core/tools/_framework/`（6 py）+ `core/tools/<8 域>`（40 模块）+ `ui/`（五件套 46 py）+ `core/phone/`（server / remote / static + netutil） |
 | 还散在 `core/` 根下的扁平模块 | 61 个 `.py`（agent 八件已归位） |
 | 工具注册数 | 85（静态 `@tool(` 定义数同为 85） |
-| 回归 | 167 脚本全绿（363s，2 个环境噪声跳过） |
+| 回归 | 169 脚本全绿（2 个环境噪声跳过） |
 
-目标树 = **组装根 + 5 层（L1–L5）+ 用户插件位**。当前完成度 **4/6**——`core/infra/`（L1）、`core/agent/`（L3）、`core/tools/`（L2 全线：机制层 + 8 个能力域）、`ui/`（L4 五件套：shell / views / widgets / dialogs / theme）已落地。剩下 `core/phone/`（S7c-5）、`mcp/` manifest（S7c-6）。后面每一刀见 §5。
+目标树 = **组装根 + 5 层（L1–L5）+ 用户插件位**。当前完成度 **5/6**——`core/infra/`（L1）、`core/agent/`（L3）、`core/tools/`（L2 全线：机制层 + 8 个能力域）、`ui/`（L4 五件套）、`core/phone/`（L4 三拆：server / remote / static）已落地。剩下 `mcp/` manifest（S7c-6）与 `scripts/` 复核（S7c-7）。后面每一刀见 §5。
 
 ---
 
@@ -91,7 +91,7 @@ D:\Halm\                       ← 组装根（唯一可执行入口）
 | `core/tools/_framework/` | ✅ 五件套已归位 + `__init__.py`（6 个 py），门面不再外挂模块属性 | **已完成**（S7c-3a） |
 | `core/tools/<domain>/` | ✅ 8 域 40 模块 / 85 工具，`builtin/` 已消失，域间跨域 import 有白名单 | **已完成**（S7c-3b） |
 | `ui/shell` + `ui/views` | ✅ 根下只剩 `__init__.py`；五件套 22 / 6 / 12 / 5 / 1，`window/`、`panels/` 已删 | **已完成**（S7c-4） |
-| `core/phone/` | 目录已有，内部未三拆 | 待拆（S7c-5） |
+| `core/phone/` | ✅ 三拆落位：`server.py` / `remote.py` / `static/page.py`，`netutil.py` 留根共用 | **已完成**（S7c-5） |
 | `mcp/*/manifest.json` | 7 个扁平 server，无 manifest | 待补（S7c-6 · 只加文件不改码） |
 | `scripts/{dev,bench,shots,ops}` | 已按类分好 | 基本对齐，待复核（S7c-7） |
 | `core/runtime/` | 能力现在分散在 `engine.py`（已进 infra）/ `jobs.py` / `flows.py` / `execenv.py` | 设计期，S7d 再动 |
@@ -119,7 +119,7 @@ __PHONE__
 | S7c-3a ✅ | `core/tools/_framework/` | 中（改前缀 151 处 / 116 文件） | 166/166 + 工具数 85 |
 | S7c-3b ✅ | 85 个工具按域分目录 | 大（改前缀 54 处 / 40 文件搬迁） | 166/166 + 工具数 85 |
 | S7c-4 ✅ | `ui/` 拆 shell/views/widgets/dialogs/theme | 中（29 件搬迁 / 114 条引用） | 167/167 + 形状护栏 24 项 |
-| S7c-5 | `core/phone/` 三拆 | 中 | 手机 server 测试全绿 |
+| S7c-5 ✅ | `core/phone/` 三拆（server / remote / static） | 低（1 件搬迁 / 4 处引用） | 169/169 + 手机形状护栏 11 项 |
 | S7c-6 | `mcp/*/manifest.json` | 低 | mcp 测试全绿 |
 | S7c-7 | `scripts/` 复核归位 | 低 | 启动器/脚本路径测试全绿 |
 

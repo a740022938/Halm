@@ -164,7 +164,7 @@ def main():
     print("4. 页面不再回填明文")
     text = phone_page.HTML if hasattr(phone_page, "HTML") else ""
     if not text:
-        text = (ROOT / "core" / "phone" / "page.py").read_text(encoding="utf-8")
+        text = (ROOT / "core" / "phone" / "static" / "page.py").read_text(encoding="utf-8")
     check("页面里没有 inKey.value = settings/s.api_key",
           "inKey.value = s.api_key" not in text and "inKey.value = settings" not in text)
     check("有 keyHint（按状态给提示）", "function keyHint" in text)

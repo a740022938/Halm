@@ -44,7 +44,7 @@ def main():
 
     py = str(ROOT / "venv" / "Scripts" / "python.exe")
     bench = subprocess.Popen(
-        [py, str(ROOT / "scripts" / "bench_window.py"),
+        [py, str(ROOT / "scripts" / "bench" / "bench_window.py"),
          "--title", BENCH, "--text", WANT, "--out", str(HIT_FILE),
          "--secs", "300", "--top"],
         cwd=str(ROOT),
