@@ -123,6 +123,22 @@ def main():
     check("那个进程真退了", kid.poll() is not None, str(kid.poll()))
     kids.append(kid)
 
+    # ── 3d. 杀完给几拍宽限 ───────────────────────────────
+    # 现场踩过：taskkill 已经把进程干掉了，但进程表晚一拍才更新，立刻复查就报
+    # 「端口 8686 上还有 1 个没关掉（可能要管理员权限）」——明明端口已经空了。
+    print("3d. 宽限：进程正在退的时候别误报「关不掉」")
+    ticks = {"n": 0}
+
+    def slow_look():
+        ticks["n"] += 1
+        return {4242: "llama-server.exe"} if ticks["n"] <= 2 else {}
+
+    left = launchers._wait_gone(slow_look, [4242], budget=2.0, step=0.05)
+    check("前两拍还在、第三拍走了 → 算关掉", left == [], str(left))
+    check("确实等了几拍", ticks["n"] >= 3, str(ticks["n"]))
+    left = launchers._wait_gone(lambda: {4242: "x"}, [4242], budget=0.3, step=0.05)
+    check("一直不退就老实报还活着", left == [4242], str(left))
+
     # ── 3c. 同一个端口上跑的是哪一档 ───────────────────
     # 两条启动器共用一个 8686（本机只该跑一个模型），光看端口通不通分不出来。
     print("3c. expect：端点通着，但跑的不是我这条")
@@ -188,12 +204,20 @@ def main():
         check("清单里 canClose 是 false", item.get("canClose") is False, str(item))
 
         # ── 5. 页面钩子 ──────────────────────────────────
-        print("5. 页面：关闭按钮 / 会话搜索")
+        print("5. 页面：关闭按钮 / 会话搜索 / 起没起好")
         html = _get(base, "/", token).read().decode("utf-8")
         for mark in ("ai-close", "closeLauncher", "/api/launcher/close", "canClose"):
             check(f"首页含 {mark}", mark in html, mark)
         for mark in ('id="sessSearch"', "sessGroup", "dayStart"):
             check(f"首页含会话搜索 {mark}", mark in html, mark)
+        # 点启动之后要盯着端口真应答：计时器 + 超时上限 + 就绪后自动切过去
+        for mark in ("launchTimer", "function paintWatch", "\"正在起，已 \"",
+                     "deadline", "adoptProvider", "/api/switch-provider"):
+            check(f"首页含「起没起好」{mark}", mark in html, mark)
+        check("按钮会变成「起 Ns…」计时器", '"起 " + sec + "s…"' in html)
+        check("冷启动时长按档给（60 / 8）",
+              '"Q4_K_M" ? 60 :' in html)
+        check("旧的 4 秒一问已换成 2 秒细探", "}, 2000);" in html and "left -= 1" not in html)
     finally:
         ps.stop()
         for k in kids:

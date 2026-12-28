@@ -303,6 +303,21 @@ def _port_pid(port: int) -> list:
     return sorted(set(pids))
 
 
+def _wait_gone(look, pids, budget: float = 1.5, step: float = 0.3) -> list:
+    """等这几个 pid 真退干净，返回还活着的。
+
+    `taskkill /F` 是同步的，但 Windows 上进程对象会晚一点才从进程表里消失。杀完立刻
+    复查，常把「正在退」读成「关不掉」，凭空报一句「可能要管理员权限」——明明已经关了。
+    """
+    t0 = time.time()
+    while True:
+        now = look()
+        left = [p for p in pids if p in now]
+        if not left or time.time() - t0 >= budget:
+            return left
+        time.sleep(step)
+
+
 def close(cfg: dict, path: str, probe: str = "", table=None) -> tuple[bool, str]:
     """关掉「上次由这里起的那几个进程」，连带它们的子进程（`taskkill /T`）。
 
@@ -330,8 +345,7 @@ def close(cfg: dict, path: str, probe: str = "", table=None) -> tuple[bool, str]
                                    capture_output=True, timeout=10)
                 except (OSError, subprocess.SubprocessError) as e:
                     print(f"[launcher] 按端口关 {pid} 没成：{e}", file=sys.stderr)
-            after = look()
-            left = [p for p in pids if p in after]
+            left = _wait_gone(look, pids)
             if left:
                 return False, f"端口 {port} 上还有 {len(left)} 个没关掉（可能要管理员权限）"
             return True, f"这条没记进程，按端口 {port} 关掉了：{'、'.join(names) or '已退出'}"
@@ -356,9 +370,9 @@ def close(cfg: dict, path: str, probe: str = "", table=None) -> tuple[bool, str]
                            capture_output=True, timeout=10)
         except (OSError, subprocess.SubprocessError) as e:
             errs.append(str(e))
-    after = look()
-    left = [p for p in alive if p in after]
+    left = _wait_gone(look, alive)
     if left:
+        after = look()
         m[key] = [{"pid": p, "name": after.get(p, "")} for p in left]
         why = f"：{errs[0]}" if errs else "（可能要管理员权限）"
         return False, f"有 {len(left)} 个没关掉{why}"

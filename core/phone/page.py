@@ -1910,6 +1910,7 @@ function renderLaunchers(list) {
   list.forEach(l => {
     const item = document.createElement("div");
     item.className = "auto-item";
+    item.dataset.path = l.path;          // 「正在起」的进度要按路径找回这一行
     const main = document.createElement("div");
     main.className = "ai-main";
     main.innerHTML = `<div class="ai-t">${esc(l.label)}</div>` +
@@ -1944,22 +1945,111 @@ async function loadLaunchers(silent) {
     return null;
   }
 }
-let launchWatch = null;
+// ── 点「启动」之后：一直盯着，端口真应答了才算好 ──
+// 以前这里只 toast 一句就撒手，页面靠 4 秒一度的轮询自己变色。躺在床上的人
+// 根本盯不住那 8 秒（Q4_K_M 要 60 秒），点完就切过去，正好撞在端口还空着的窗口上，
+// 看到的就是「连不上」。所以改成：按钮变计时器、锁住，探到真就绪再自动切到这一档。
+let launchWatch = null, launchTimer = null;
+
 function fireLauncher(l, main, btn) {
   btn.disabled = true;
   btn.textContent = "起…";        // 起完要拍一次进程表记账，别让它静悄悄卡在那
+  const cold = l.expect === "Q4_K_M" ? 60 : (l.expect ? 8 : 15);
   postJSON("/api/launcher/fire", { path: l.path }).then(async r => {
     const j = await r.json().catch(() => ({}));
-    btn.disabled = false;
-    btn.textContent = "启动";
-    if (!j.ok) { toast(j.error || "起不来"); return; }
-    toast(j.message || "已交给它起");
-    const s = main.querySelector(".ai-s");
-    if (s) s.textContent = "已交给它起…" + (j.state === "ok" ? "（已应答）" : "");
-    loadLaunchers(true);        // 重绘：这次记到了进程，「关闭」跟着亮起来
-    if (j.state !== "ok") watchLauncher(l.path, l.label);
+    if (!j.ok) {
+      btn.disabled = false;
+      btn.textContent = "启动";
+      toast(j.error || "起不来");
+      return;
+    }
+    if (j.state === "ok") {                   // 已经在应答，不用等
+      btn.disabled = false;
+      btn.textContent = "启动";
+      toast((l.label || "") + " 已就绪");
+      loadLaunchers(true);
+      adoptProvider(l);
+      return;
+    }
+    toast(j.message || "交给电脑起了，起好了我叫你");
+    watchLauncher(l, cold);
   });
 }
+
+function finishWatch() {
+  launchWatch = null;
+  if (launchTimer) { clearInterval(launchTimer); launchTimer = null; }
+  loadLaunchers(true);
+}
+
+function paintWatch() {
+  const w = launchWatch;
+  if (!w) return;
+  const sec = Math.max(0, Math.round((Date.now() - w.t0) / 1000));
+  const item = Array.from(launchList.children).find(x => x.dataset.path === w.path);
+  if (!item) return;
+  const go = item.querySelector(".ai-go:not(.ai-close)");
+  if (go) { go.disabled = true; go.textContent = "起 " + sec + "s…"; }
+  const s = item.querySelector(".ai-s");
+  if (s) s.textContent = "正在起，已 " + sec + " 秒" +
+    (w.cold ? "（这档冷启动约 " + w.cold + " 秒）" : "");
+}
+
+function watchLauncher(l, cold) {
+  launchWatch = {
+    path: l.path, label: l.label || "", provider: l.provider || "", cold: cold || 0,
+    t0: Date.now(),
+    deadline: Date.now() + ((cold || 15) * 2500 + 30000),   // 冷启动的 2.5 倍，再留半分钟
+  };
+  if (launchTimer) clearInterval(launchTimer);
+  launchTimer = setInterval(paintWatch, 1000);
+  paintWatch();
+  tickLauncher();
+}
+
+function tickLauncher() {
+  const w = launchWatch;
+  if (!w) return;
+  setTimeout(async () => {
+    if (!launchWatch || launchWatch.path !== w.path) return;
+    if (Date.now() > w.deadline) {
+      finishWatch();
+      toast((w.label || "它") + " 还没起来——看一眼电脑上 llama.cpp\\logs 里的日志");
+      return;
+    }
+    const list = await loadLaunchers(true);
+    const hit = (list || []).find(x => x.path === w.path);
+    if (hit && hit.state === "ok") {
+      finishWatch();
+      const same = !w.provider || (settings && settings.provider === w.provider);
+      toast((w.label || "") + " 已就绪" + (same ? "" : "，正在切过去"));
+      if (!same) adoptProvider({ provider: w.provider });
+      return;
+    }
+    paintWatch();
+    tickLauncher();                   // 2 秒一问：够快看清就绪，也不至于把壳压住
+  }, 2000);
+}
+
+// 起好了就把当前服务商切到这一条（点启动的人就是要用它）
+async function adoptProvider(hit) {
+  const want = (hit && hit.provider) || "";
+  if (!want) return;
+  if (settings && settings.provider === want) return;
+  try {
+    const r = await postJSON("/api/switch-provider", { name: want });
+    const j = await r.json().catch(() => ({}));
+    if (j.ok) {
+      if (j.settings) applySettings(j.settings);
+      toast("已经切到 " + want);
+    } else {
+      toast("模型起好了，但这轮还在跑，没切过去" + (j.error ? "：" + j.error : ""));
+    }
+  } catch (_) {
+    // 切不过去不影响模型已经起来，不拿这个打扰人
+  }
+}
+
 async function closeLauncher(l, btn) {
   if (!l.canClose && l.state === "down") {
     toast("它没在跑，不用关");        // 端点连不上、账上又空：确实没有东西可关
@@ -1972,33 +2062,12 @@ async function closeLauncher(l, btn) {
     const j = await r.json().catch(() => ({}));
     if (!j.ok) { toast(j.error || "关不掉"); return; }
     toast(j.message || "已关掉");
-    if (launchWatch && launchWatch.path === l.path) launchWatch = null;  // 别关完了还追问「就绪没」
-    loadLaunchers(true);
+    if (launchWatch && launchWatch.path === l.path) finishWatch();   // 别关完了还追问「就绪没」
+    else loadLaunchers(true);
   } finally {
     btn.disabled = false;
     btn.textContent = "关闭";
   }
-}
-function watchLauncher(path, label) {
-  launchWatch = { path, label: label || "", left: 60 };   // 4 秒一问，约 4 分钟还不活就不再催（23G 那档加载慢）
-  tickLauncher();
-}
-function tickLauncher() {
-  const w = launchWatch;
-  if (!w) return;
-  w.left -= 1;
-  if (w.left <= 0) { launchWatch = null; return; }
-  setTimeout(async () => {
-    if (!launchWatch || launchWatch.path !== w.path) return;
-    const list = await loadLaunchers(true);
-    const hit = (list || []).find(x => x.path === w.path);
-    if (hit && (hit.state === "ok" || hit.state === "error")) {
-      if (hit.state === "ok") toast((w.label ? w.label + " " : "") + "已就绪");
-      launchWatch = null;
-      return;
-    }
-    tickLauncher();
-  }, 4000);
 }
 launchReload.onclick = () => { toast("正在探活…"); loadLaunchers(false); };
 
