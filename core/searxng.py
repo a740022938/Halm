@@ -43,7 +43,7 @@ def url(cfg: dict = None) -> str:
 def ping(cfg: dict = None, timeout: float = 2.0) -> bool:
     """只问一句「在不在」，不查东西（查东西费引擎额度、也慢）。"""
     try:
-        req = urllib.request.Request(url(cfg) + "/", headers={"User-Agent": "agent-shell"})
+        req = urllib.request.Request(url(cfg) + "/", headers={"User-Agent": "halm"})
         from . import httpopener
         with httpopener.open(url(cfg), req, timeout) as r:
             return r.status == 200
@@ -59,7 +59,7 @@ def search(query: str, cfg: dict = None, count: int = 6, language: str = "zh-CN"
         params["time_range"] = time_range
     req = urllib.request.Request(
         f"{url(cfg)}/search?" + urllib.parse.urlencode(params),
-        headers={"User-Agent": "agent-shell/0.1"},
+        headers={"User-Agent": "halm/0.1"},
     )
     from . import httpopener
     with httpopener.open(url(cfg), req, 25) as r:

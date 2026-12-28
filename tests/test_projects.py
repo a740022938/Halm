@@ -37,7 +37,7 @@ def main() -> int:
 
         print("— 写一张卡 —")
         out = projects.save(
-            name="agent-shell", path="D:\\agent-shell",
+            name="halm", path="D:\\Halm",
             stack="Python 3.13 / PySide6", entry="venv\\Scripts\\python.exe app.py",
             files="core\\agent.py、core\\projects.py", pitfalls="github.com:443 直连不通",
             open_issues="默认分支与 LICENSE 待定", last_change="调度层封板 #133")
@@ -48,25 +48,25 @@ def main() -> int:
         chk("list 带一句话概况", "#133" in rows[0]["gist"], rows[0])
 
         body = projects.PATH.read_text(encoding="utf-8")
-        chk("有项目名标题", "## agent-shell" in body, body)
+        chk("有项目名标题", "## halm" in body, body)
         chk("字段标签落盘", "技术栈：" in body and "已知坑：" in body, body)
 
         print("— 字段级合并 —")
-        projects.save(name="agent-shell", last_change="项目记忆层封板 #134")
-        card = projects.match_for("D:\\agent-shell")
+        projects.save(name="halm", last_change="项目记忆层封板 #134")
+        card = projects.match_for("D:\\Halm")
         chk("没填的字段保留", card["fields"]["stack"] == "Python 3.13 / PySide6", card)
         chk("填了的字段更新", card["fields"]["last_change"] == "项目记忆层封板 #134", card)
         chk("没堆第二张卡", len(projects.list_rows()) == 1, projects.list_rows())
 
         print("— 按路径命中 —")
-        chk("根目录命中", projects.match_for("D:\\agent-shell") is not None)
-        chk("子目录命中", projects.match_for("D:\\agent-shell\\core\\tools") is not None)
+        chk("根目录命中", projects.match_for("D:\\Halm") is not None)
+        chk("子目录命中", projects.match_for("D:\\Halm\\core\\tools") is not None)
         chk("不相干目录不命中", projects.match_for("D:\\other") is None)
 
         print("— 查卡 —")
-        out = projects.load(query="agent-shell")
+        out = projects.load(query="halm")
         chk("按名字查到", "Python 3.13" in out, out)
-        out = projects.load(path="D:\\agent-shell\\core")
+        out = projects.load(path="D:\\Halm\\core")
         chk("按路径前缀查到", "启动方式" in out, out)
         out = projects.load(query="不存在的项目")
         chk("查不到有提示", "没有匹配" in out, out)
@@ -78,8 +78,8 @@ def main() -> int:
         chk("多张不替人猜", "命中 2 个" in out, out)
 
         print("— 注入 —")
-        d = projects.digest_for("D:\\agent-shell\\core")
-        chk("digest 带项目标题", "## agent-shell" in d, d[:200])
+        d = projects.digest_for("D:\\Halm\\core")
+        chk("digest 带项目标题", "## halm" in d, d[:200])
         chk("digest 带口径提示", "冲突时" in d, d[:200])
         chk("不相干目录 digest 为空", projects.digest_for("D:\\zzz") == "")
 
@@ -96,7 +96,7 @@ def main() -> int:
         print("— 路径归一化 —")
         projects.save(name="归一化卡", path="D:\\Agent-Shell\\NORM\\")
         chk("尾分隔符仍命中", projects.match_for("D:\\Agent-Shell\\NORM") is not None)
-        chk("大小写等价命中", projects.match_for("d:\\agent-shell\\norm") is not None)
+        chk("大小写等价命中", projects.match_for("d:\\halm\\norm") is not None)
         chk("正斜杠等价命中", projects.match_for("D:/Agent-Shell/NORM") is not None)
 
         print("— 空字段不覆盖已有（显式断言） —")

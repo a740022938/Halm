@@ -317,7 +317,7 @@ class ObserverWindow(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Agent Shell · 执行观察窗")
+        self.setWindowTitle("Halm · 执行观察窗")
         self.setModal(False)
         self.resize(1080, 680)
 

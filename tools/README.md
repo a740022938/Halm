@@ -103,7 +103,7 @@ def my_tool(path: str) -> str:
 ```json
 "media": {
   "command": "E:\\AI\\工具箱Pro\\venv\\Scripts\\python.exe",
-  "args": ["D:\\agent-shell\\mcp\\media_server.py"],
+  "args": ["D:\\Halm\\mcp\\media_server.py"],
   "cwd": "E:\\AI\\工具箱Pro",
   "enabled": true, "mode": "write", "timeout": 3600,
   "tool_modes": {"browser_click": "write"}

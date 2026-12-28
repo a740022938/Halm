@@ -30,7 +30,7 @@ MARK）。下了视频/音频/图片，对话里就直接出缩略图或播放�
 
 协议：stdio，每行一个 JSON-RPC 2.0。stdout 只放协议消息，日志走 stderr。
 
-启动（agent-shell 的 config.json → mcp.servers.freedl）：
+启动（halm 的 config.json → mcp.servers.freedl）：
     <项目venv>/Scripts/python.exe mcp/freedl_server.py
 """
 import json

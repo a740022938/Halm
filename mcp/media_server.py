@@ -9,7 +9,7 @@
 为什么用工具箱自己的 venv 跑本文件：
     SPEC 里有些默认值是模块顶层算出来的（配音的默认音色要扫一遍 examples/），
     静态解析拿不到。得真 import。而 import 又要 pro_paths 在 sys.path 上。
-    所以本文件不归 agent-shell 的 venv 管，归工具箱的 3.13 管——
+    所以本文件不归 halm 的 venv 管，归工具箱的 3.13 管——
     它只做「读表 + 起子进程」，真正干活的是子进程，依赖还是各管各的。
 
 为什么不能直接 import pro_plugin 复用 argv()：
@@ -20,7 +20,7 @@
 
 协议：stdio，每行一个 JSON-RPC 2.0。stdout 只放协议消息，日志走 stderr。
 
-启动（agent-shell 的 config.json → mcp.servers.media）：
+启动（halm 的 config.json → mcp.servers.media）：
     <外部工具箱venv>/Scripts/python.exe mcp/media_server.py
     注：此插头依赖本机已有的多媒体工具箱及其 venv，未装工具箱时可在配置里停用。
 """
@@ -281,7 +281,7 @@ def run_spec(key, spec, args):
         out += [f"  {m}" for m in made]
         # 机器标记：agent 那侧靠它把这几个文件变成对话里的卡（图出缩略、音出播放条）。
         # 与 core/artifacts.py 的 MARK 必须一致——这里跑在工具箱的 venv 里，
-        # import 不了 agent-shell 的 core，只能靠约定对齐。
+        # import 不了 halm 的 core，只能靠约定对齐。
         out += [f"__ART__ {m}" for m in made]
     # 没出东西或者出了岔子，才把尾巴贴出来——正常出片时贴日志只是噪声
     if code not in (0, 1) or not made:

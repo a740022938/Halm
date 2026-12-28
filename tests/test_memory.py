@@ -51,12 +51,12 @@ def main() -> int:
         chk("限长内不补省略号", t("短", 20) == "短")
 
         print("— 记一条 —")
-        out = mem.remember("agent-shell", "回归脚本 tests\\regress.ps1，54 个，跑前把界面最小化")
+        out = mem.remember("halm", "回归脚本 tests\\regress.ps1，54 个，跑前把界面最小化")
         chk("写入成功", "已记入" in out, out)
         chk("文件真的落盘了", mem.PATH.exists())
         chk("count 是 1", mem.count() == 1, mem.count())
         body = mem.PATH.read_text(encoding="utf-8")
-        chk("有节标题", "## agent-shell" in body, body)
+        chk("有节标题", "## halm" in body, body)
         chk("条目带日期", "- 20" in body, body)
 
         print("— 查出来 —")
@@ -67,7 +67,7 @@ def main() -> int:
 
         print("— 重复与分节 —")
         before = mem.count()
-        mem.remember("agent-shell", "回归脚本 tests\\regress.ps1，54 个，跑前把界面最小化")
+        mem.remember("halm", "回归脚本 tests\\regress.ps1，54 个，跑前把界面最小化")
         chk("同一条不重复堆", mem.count() == before, mem.count())
         mem.remember("工具箱Pro", "独立磁盘 + 独立 venv，不并依赖")
         chk("分节生效", mem.count() == before + 1, mem.count())
@@ -107,7 +107,7 @@ def main() -> int:
 
         print("— 注入 —")
         d = mem.digest()
-        chk("digest 带节名", "### agent-shell" in d, d[:200])
+        chk("digest 带节名", "### halm" in d, d[:200])
         chk("digest 带正文", "regress.ps1" in d, d[:200])
         chk("digest 提醒可能过时", "过时" in d, d[:200])
 

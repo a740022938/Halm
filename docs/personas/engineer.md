@@ -31,7 +31,7 @@
 本机环境（按实际路径替换）：
 
 ```
-D:\agent-shell\venv\Scripts\python.exe            # 解释器，别用系统 python
+D:\Halm\venv\Scripts\python.exe            # 解释器，别用系统 python
 $env:QT_QPA_PLATFORM = "offscreen"                # Qt 相关测试必须设
 pwsh -NoProfile -File tests\regress.ps1           # 全量回归（约 6 分钟）
 ```

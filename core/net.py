@@ -29,7 +29,7 @@ from .tools import registry
 MAX_BODY = 4 * 1024 * 1024          # 最多读 4MB，再多就不要了
 TIMEOUT_DEFAULT = 30
 TIMEOUT_MAX = 300
-UA = "doubao-agent-shell/1.0"
+UA = "doubao-halm/1.0"
 
 TEXT_HINTS = ("application/json", "application/xml", "application/javascript",
               "application/x-www-form-urlencoded", "+json", "+xml", "text/")

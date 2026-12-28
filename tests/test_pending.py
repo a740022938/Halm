@@ -54,7 +54,7 @@ def main() -> int:
         pending.add(["回归脚本用 tests\\regress.ps1 跑全部用例，跑前把界面最小化"],
                     sid="sess-3")
         # 经工具真实入口 remember，成功后应回连候选账核销。
-        out = registry.call("remember", {"section": "agent-shell",
+        out = registry.call("remember", {"section": "halm",
                                          "text": "回归脚本用 tests\\regress.ps1 跑全部用例，跑前把界面最小化"})
         chk("remember 成功", "已记入" in out or "已经在" in out, out)
         left = [r["text"] for r in pending._read()]

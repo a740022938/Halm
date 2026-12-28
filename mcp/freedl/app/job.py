@@ -24,9 +24,9 @@ import urllib.request
 import uuid
 
 CODE = os.path.dirname(os.path.abspath(__file__))          # 代码目录（index.html 在这）
-# 数据目录：壳内副本用 FREEDL_DATA 指到 agent-shell/data/freedl，源码版自己原地
+# 数据目录：壳内副本用 FREEDL_DATA 指到 halm/data/freedl，源码版自己原地
 BASE = os.environ.get("FREEDL_DATA") or CODE
-# 引擎目录：壳内副本用 FREEDL_ROOT 指到 agent-shell/engines/freedl（里面有 tools/yt-dlp.exe）
+# 引擎目录：壳内副本用 FREEDL_ROOT 指到 halm/engines/freedl（里面有 tools/yt-dlp.exe）
 ROOT = os.environ.get("FREEDL_ROOT") or os.path.dirname(CODE)
 CONFIG_PATH = os.path.join(BASE, "config.json")
 IS_WIN = os.name == "nt"

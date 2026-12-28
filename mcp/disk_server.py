@@ -15,7 +15,7 @@
 
 协议：stdio，每行一个 JSON-RPC 2.0。stdout 只放协议消息，日志走 stderr。
 
-启动（agent-shell 的 config.json → mcp.servers.disk）：
+启动（halm 的 config.json → mcp.servers.disk）：
     <项目venv>/Scripts/python.exe mcp/disk_server.py
 """
 import ctypes
@@ -26,7 +26,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-REPORT_DIR = os.environ.get("CLEAN_REPORT_DIR", r"D:\agent-shell\data\clean")
+REPORT_DIR = os.environ.get("CLEAN_REPORT_DIR", r"D:\Halm\data\clean")
 LAST = os.path.join(REPORT_DIR, "last-scan.json")
 
 # 判定四档：能直接删的、要人点头的、只报大小不给删的、碰都不能碰的

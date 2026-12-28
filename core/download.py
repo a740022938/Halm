@@ -19,7 +19,7 @@ import urllib.request
 from pathlib import Path
 
 CHUNK = 1 << 20                  # 1MB 一读
-UA = "doubao-agent-shell/1.0 (+local agent)"
+UA = "doubao-halm/1.0 (+local agent)"
 TICK = 0.5                       # 进度回调最小间隔（秒），太密界面刷不动
 DISK_MARGIN = 64 << 20           # 给目标盘多留 64MB，别把系统盘钉死
 

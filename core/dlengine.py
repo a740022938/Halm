@@ -77,7 +77,7 @@ def version_key(v: str):
 def _latest_from_pypi() -> str:
     try:
         req = urllib.request.Request(PYPI_JSON,
-                                     headers={"User-Agent": "agent-shell-updater"})
+                                     headers={"User-Agent": "halm-updater"})
         with urllib.request.urlopen(req, timeout=6) as r:
             info = (json.loads(r.read().decode("utf-8") or "{}") or {}).get("info") or {}
         return str(info.get("version") or "")
@@ -88,7 +88,7 @@ def _latest_from_pypi() -> str:
 def _latest_from_mirror() -> str:
     try:
         req = urllib.request.Request(PIP_INDEX + "/yt-dlp/",
-                                     headers={"User-Agent": "agent-shell-updater"})
+                                     headers={"User-Agent": "halm-updater"})
         with urllib.request.urlopen(req, timeout=8) as r:
             html = r.read().decode("utf-8", "replace")
         best, best_key = "", None
@@ -157,7 +157,7 @@ def _download_exe(dest: str, url: str, timeout: int = 180,
     t0 = time.time()
     try:
         req = urllib.request.Request(
-            url, headers={"User-Agent": "agent-shell-updater"})
+            url, headers={"User-Agent": "halm-updater"})
         with urllib.request.urlopen(req, timeout=timeout) as r, open(tmp, "wb") as f:
             while True:
                 if time.time() - t0 > deadline:

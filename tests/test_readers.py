@@ -150,7 +150,7 @@ def test_tools(tmp: Path):
     out = tools.call("run_python", {"code": "raise SystemExit(3)"})
     chk("run_python 带退出码", "exit=3" in out, out.splitlines()[0])
     out = tools.call("run_python", {"code": "import sys;print(sys.executable)"})
-    chk("跑的是项目 venv", "agent-shell" in out and "venv" in out, out.splitlines()[-1][:60])
+    chk("跑的是项目 venv", "halm" in out and "venv" in out, out.splitlines()[-1][:60])
     out = tools.call("run_python", {})
     chk("两个参数都空要报错", "没法跑" in out)
     # 临时脚本不留垃圾

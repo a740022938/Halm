@@ -17,7 +17,7 @@ class TrayMixin:
         ico = config.ROOT / "assets" / "app.ico"
         icon = QIcon(str(ico)) if ico.exists() else self.windowIcon()
         self.tray = QSystemTrayIcon(icon, self)
-        self.tray.setToolTip("Agent Shell · 后台任务在跑")
+        self.tray.setToolTip("Halm · 后台任务在跑")
         menu = QMenu()
         act_show = menu.addAction("显示主窗口")
         act_show.triggered.connect(self._show_from_tray)

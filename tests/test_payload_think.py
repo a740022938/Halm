@@ -8,7 +8,7 @@
 import json
 import sys
 
-sys.path.insert(0, r"D:\agent-shell")
+sys.path.insert(0, r"D:\Halm")
 
 from core import config as cfgmod
 from core import httpopener

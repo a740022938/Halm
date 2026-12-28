@@ -54,7 +54,7 @@ def _esc(s) -> str:
 
 
 WELCOME = (
-    "**Agent Shell** 已就绪。\n\n"
+    "**Halm** 已就绪。\n\n"
     "把要做的事直接说给它，每一步工具调用会跟在回答里。"
 )
 

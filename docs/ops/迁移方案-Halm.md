@@ -1,7 +1,7 @@
-# 迁移方案：`agent-shell` → `AI-Agent`（六阶分层）
+# 迁移方案：`halm` → `Halm`（六阶分层）
 
 > 状态：**执行中** · 起草 2026-12-29 · 执行人：助手（用户只做拍板）
-> 基线：`baseline-2026-12-29`（commit `7f3cf2f`，四刀已修，166 回归全绿 382s）· 冷备 `D:\agent-shell-backup\baseline-2026-12-29`（81.3MB，含 .git）
+> 基线：`baseline-2026-12-29`（commit `7f3cf2f`，四刀已修，166 回归全绿 382s）· 冷备 `D:\Halm-backup\baseline-2026-12-29`（81.3MB，含 .git）
 > 配套：`docs/architecture/ADR-001-六阶分层.md`、`docs/ops/施工日志/`
 > 本文件是**唯一权威施工口径**。与本文冲突的任何口头讨论，以本文为准；要改口径，先改本文再施工。
 
@@ -9,7 +9,7 @@
 
 ## 0. 一句话
 
-把现有 `D:\agent-shell` **整棵复制**到 `D:\AI-Agent`，在新树里做目录重排 + A 版六阶落地；母项目从建树那一刻起**冻结为只读镜像**，新树验收通过后切主，母项目留 30 天再删。
+把现有 `D:\Halm` **整棵复制**到 `D:\Halm`，在新树里做目录重排 + A 版六阶落地；母项目从建树那一刻起**冻结为只读镜像**，新树验收通过后切主，母项目留 30 天再删。
 
 **目标**：加一个能力域 = 一个目录 + 一行注册；改一个域不出这个目录；删一个域 = 删目录 + 删注册。
 **非目标**：本次不动任何业务逻辑（除必要的路径改写），不做功能新增，不改架构行为。
@@ -21,7 +21,7 @@
 | # | 决策 | 结论 | 理由 |
 |---|---|---|---|
 | D1 | 架构形态 | 选 **A 版：分层六阶（Ports & Adapters）** | 加功能时只需在 L3 挂一格，L0–L2 零改动；B 版（能力总线）留作 L3 内部的组织方式 |
-| D2 | 是否改名根目录 | 改：`agent-shell` → `AI-Agent`（无空格） | 空格在 ffmpeg/正则/命令行里长期恶心；拼写统一 |
+| D2 | 是否改名根目录 | 改：`halm` → `Halm`（无空格） | 空格在 ffmpeg/正则/命令行里长期恶心；拼写统一 |
 | D3 | 是否改 Python 包名 | **不改**（`core` / `ui` / `mcp` / `tools` 原地不动） | 全仓 500+ 处 `from core import …`，改包名是审美，代价是整轮回归 |
 | D4 | `venv` 是否改名 `.venv` | **本轮不改** | pyvenv.cfg / 启动器 / 快捷方式三处引用，纯审美收益；等切主稳定后单独一刀 |
 | D5 | `docs/personas/` 是否挪 | **不挪** | `core/personas.py` 硬编码 `docs/personas`，挪要改代码 |
@@ -34,7 +34,7 @@
 ## 2. 目标目录树
 
 ```
-D:\AI-Agent\
+D:\Halm\
 ├─ app.py  ·  启动.bat                 唯一入口，原地不动
 ├─ README.md                          门面（190KB 手册拆薄，只留 30 行 + 指针）
 ├─ requirements.txt  ·  requirements-dev.txt  ·  .gitignore  ·  .editorconfig
@@ -81,8 +81,8 @@ D:\AI-Agent\
 
 | 阶段 | 目标 | 关键动作 | 产出 | 回滚 |
 |---|---|---|---|---|
-| **S0 基线冻结** | 母项目进入可复现的干净状态 | 四刀拆 4 commit → 全量回归 → 打 tag → 冷备一份 | tag `baseline-2026-12-29` + `D:\agent-shell-backup\baseline.zip` | 删 tag / 恢复 zip |
-| **S1 建树** | 新树出现且带完整历史 | `robocopy` 复制，排除 `venv/data/engines/runtime/work`，**保留 `.git`** | `D:\AI-Agent`（约 130MB） | 删目录 |
+| **S0 基线冻结** | 母项目进入可复现的干净状态 | 四刀拆 4 commit → 全量回归 → 打 tag → 冷备一份 | tag `baseline-2026-12-29` + `D:\Halm-backup\baseline.zip` | 删 tag / 恢复 zip |
+| **S1 建树** | 新树出现且带完整历史 | `robocopy` 复制，排除 `venv/data/engines/runtime/work`，**保留 `.git`** | `D:\Halm`（约 130MB） | 删目录 |
 | **S2 目录重排** | 树变干净 | docs/scripts/assets/config 分类；`data` 根散落文件搬 `scripts/dev` | 一次 `chore(tree)` 提交 | `git revert` |
 | **S3 环境重建** | 新树能自己跑 | 新建自持 venv（`_base` + requirements 4 个包）→ 改 pyvenv.cfg | venv 自检通过 | 删 venv 重来 |
 | **S4 验收** | 代码在新区位是对的 | import 检查 → 166 个回归脚本 → CLI 冒烟 | 全绿记录进日志 | 回 S2 |
@@ -95,15 +95,15 @@ D:\AI-Agent\
 
 ## 4. 硬编码路径清单（搬根必须改）
 
-实测：除 `venv/runtime/engines` 外，**52 个文件 / 171 行**写着 `agent-shell`。
+实测：除 `venv/runtime/engines` 外，**52 个文件 / 171 行**写着 `halm`。
 
 | 位置 | 处数 | 处理 |
 |---|---|---|
 | `venv\pyvenv.cfg` | 4 行（`home` / `executable` / `command`） | S3 重写为新路径 |
-| `config\config.json` | 5 处 `extra_roots` | 改 `D:\AI-Agent\…`；顺手删 `test-sessions-ui` 两条测试残留 |
+| `config\config.json` | 5 处 `extra_roots` | 改 `D:\Halm\…`；顺手删 `test-sessions-ui` 两条测试残留 |
 | `tests\test_tidy.py` / `tests\test_projects.py` | 各 15 处断言 | 改成新根；**这两个就是搬运验收器** |
 | `scripts\backup_local.py` | 9 处 | 改新根 |
-| 桌面 `Agent Shell.lnk` | 1 处目标 | S6 改指向 |
+| 桌面 `Halm.lnk` | 1 处目标 | S6 改指向 |
 | 启动器条目（config 内） | 若干 | S6 逐条核对 |
 | `README.md` / `docs\*.md` | 9+ 处示意路径 | 文档可最后批量替换，不影响运行 |
 
@@ -114,7 +114,7 @@ D:\AI-Agent\
 ## 5. 验收判据
 
 **S4 验收（全部满足才算过）**
-1. `D:\AI-Agent\venv\Scripts\python.exe -c "import core, ui"` 无异常；
+1. `D:\Halm\venv\Scripts\python.exe -c "import core, ui"` 无异常；
 2. `tests\regress.ps1` 166 个脚本全绿；
 3. `test_tidy.py` / `test_projects.py` 断言全过（路径口径正确）；
 4. 命令行冒烟：列目录、读文件、一次工具调用成功。

@@ -40,7 +40,7 @@ def main():
     d = wd / "_新工具样本"
     d.mkdir(parents=True, exist_ok=True)
     txt = d / "说明.txt"
-    txt.write_text("项目：Agent Shell\n脚本数：91\n下一步：加工具\n", encoding="utf-8")
+    txt.write_text("项目：Halm\n脚本数：91\n下一步：加工具\n", encoding="utf-8")
     doc = d / "三件套.docx"
     doc.unlink(missing_ok=True)
     print(f"样本：{d}")
@@ -81,7 +81,7 @@ def main():
     got = txt.read_text(encoding="utf-8")
     chk("那一行改了", NEW in got and OLD not in got, repr(got))
     chk("其余两行没动",
-        got.startswith("项目：Agent Shell") and got.endswith("下一步：加工具\n"), repr(got))
+        got.startswith("项目：Halm") and got.endswith("下一步：加工具\n"), repr(got))
     chk("走了 doc_write", "doc_write" in calls, calls)
 
     if doc.is_file():

@@ -623,7 +623,7 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
 
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Question)
-        box.setWindowTitle("退出 Agent Shell？")
+        box.setWindowTitle("退出 Halm？")
         box.setText("要直接退出程序（连同后台进程一起关掉），还是先缩到系统托盘？")
         b_quit = box.addButton("退出程序", QMessageBox.ButtonRole.AcceptRole)
         b_tray = box.addButton("系统托盘", QMessageBox.ButtonRole.ActionRole)

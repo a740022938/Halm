@@ -9,7 +9,7 @@
 | 日常使用、快捷键、权限档、手机端 | 根目录 `README.md` |
 | 项目为什么长这样、依赖方向、被否决的方案 | `architecture/ADR-001-六阶分层.md` |
 | 现网模块地图（谁调用谁、边界在哪） | `architecture/架构.md` |
-| 搬家与新架构施工的口径、阶段、验收、回滚 | `ops/迁移方案-AI-Agent.md` |
+| 搬家与新架构施工的口径、阶段、验收、回滚 | `ops/迁移方案-Halm.md` |
 | 现在做到哪一步了 | `ops/施工日志/README.md`（看板） |
 | 某一阶段到底改了啥、怎么验证的 | `ops/施工日志/S*.md` |
 | 还没修的问题 | `ops/待修清单.md` |
@@ -31,6 +31,6 @@
 & "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --headless `
   --window-size=1600,1088 --force-device-scale-factor=1.75 `
   --user-data-dir=$env:TEMP\edge-shot2 `
-  --screenshot="D:\AI-Agent\docs\architecture\A-layered.png" `
-  "file:///D:/AI-Agent/docs/architecture/src/A-layered.html"
+  --screenshot="D:\Halm\docs\architecture\A-layered.png" `
+  "file:///D:/Halm/docs/architecture/src/A-layered.html"
 ```

@@ -28,7 +28,7 @@ from pathlib import Path
 from .logging import problem
 
 PROTOCOL = "2025-06-18"
-CLIENT_INFO = {"name": "agent-shell", "version": "0.1"}
+CLIENT_INFO = {"name": "halm", "version": "0.1"}
 DEFAULT_CALL_TIMEOUT = 120
 HANDSHAKE_TIMEOUT = 30
 NAME_MAX = 64

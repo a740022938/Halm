@@ -1,9 +1,9 @@
-"""一个示例 MCP server：告诉你怎么自己造一个，也用来给 Agent Shell 做真机验证。
+"""一个示例 MCP server：告诉你怎么自己造一个，也用来给 Halm 做真机验证。
 
 它只做三件无害的事（看信息，不改任何东西）。要加自己的工具，照抄 TOOLS 那一段，
 在 call_tool() 里加一个分支就行。
 
-启动方式（Agent Shell 的 config.json → mcp.servers.demo）：
+启动方式（Halm 的 config.json → mcp.servers.demo）：
     <项目venv>/Scripts/python.exe mcp/demo_server.py
 
 协议：stdio，每行一个 JSON-RPC 2.0 消息。日志一律走 stderr，

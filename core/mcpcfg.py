@@ -388,7 +388,7 @@ def roots() -> dict:
     """占位符对照表。`config` 延迟导入，免得 mcpcfg 一进来就把配置系统拖醒。
 
     同时登记 `{shell}/`、`{shell}\\` 两种写法（换成「根目录 + 分隔符」）：
-    配置里习惯写正斜杠，但 Windows 上拼出来是 `D:\\agent-shell/mcp/x.py` 这种
+    配置里习惯写正斜杠，但 Windows 上拼出来是 `D:\\Halm/mcp/x.py` 这种
     混分隔符——能跑，可日志、报错、界面上看着别扭，且和 `str(Path)` 比不相等。
     """
     from . import config

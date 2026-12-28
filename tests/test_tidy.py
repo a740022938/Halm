@@ -53,7 +53,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory() as td:
         print("— 合并重复 —")
-        seed(td, f"""## agent-shell
+        seed(td, f"""## halm
 
 - {today} · 回归脚本是 tests\\regress.ps1，59 个脚本
 - {today} · 回归用 tests\\regress.ps1 跑，59 个脚本、约 139 秒
@@ -75,7 +75,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory() as td:
         print("— 数字打架的不许合并 —")
-        seed(td, f"""## agent-shell
+        seed(td, f"""## halm
 
 - {today} · 本地引擎 llama-server 端口 8686
 - {today} · 本地引擎 llama-server 端口 8188
@@ -88,7 +88,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory() as td:
         print("— 换了数字的同一件事也算「改了的事实」 —")
-        seed(td, f"""## agent-shell
+        seed(td, f"""## halm
 
 - {today} · 回归脚本是 tests\\regress.ps1，54 个脚本
 - {today} · 回归用 tests\\regress.ps1 跑，59 个脚本、约 139 秒
@@ -112,7 +112,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory() as td:
         print("— 过时只报不删 —")
-        seed(td, f"""## agent-shell
+        seed(td, f"""## halm
 
 - {long_ago} · 主力模型是 Qwen3-8B
 - {today} · 回归脚本是 tests\\regress.ps1 跑，59 个脚本
@@ -137,7 +137,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory() as td:
         print("— 只整一节 —")
-        seed(td, f"""## agent-shell
+        seed(td, f"""## halm
 
 - {today} · 回归脚本是 tests\\regress.ps1，59 个脚本
 - {today} · 回归用 tests\\regress.ps1 跑，59 个脚本、约 139 秒
@@ -151,31 +151,31 @@ def main() -> int:
         text = mem.PATH.read_text(encoding="utf-8")
         chk("指定的那节被整了", mem.count() == 3, str(mem.count()))
         chk("别的节原样没动", "回归脚本是 tests" in text, text)
-        chk("报告里没提 agent-shell 的重复", "agent-shell" not in out, out)
+        chk("报告里没提 halm 的重复", "halm" not in out, out)
 
     with tempfile.TemporaryDirectory() as td:
         print("— remember 撞上同一件事算改写（数字变了也要改） —")
-        seed(td, "## agent-shell\n\n")
-        mem.remember("agent-shell", "回归脚本是 tests\\regress.ps1，54 个脚本，约两分钟")
-        out = mem.remember("agent-shell", "回归脚本是 tests\\regress.ps1，59 个脚本，约两分钟")
+        seed(td, "## halm\n\n")
+        mem.remember("halm", "回归脚本是 tests\\regress.ps1，54 个脚本，约两分钟")
+        out = mem.remember("halm", "回归脚本是 tests\\regress.ps1，59 个脚本，约两分钟")
         chk("没新增第二条", mem.count() == 1, str(mem.count()))
         chk("说了是改写", "本来就有" in out or "已经在" in out, out)
         chk("正文换成新的", "59 个" in mem.PATH.read_text(encoding="utf-8"))
 
     with tempfile.TemporaryDirectory() as td:
         print("— 补了个括号也算改写 —")
-        seed(td, "## agent-shell\n\n")
-        mem.remember("agent-shell", "回归是 tests\\regress.ps1：54 个脚本、约 2 分钟，跑前把界面最小化")
-        out = mem.remember("agent-shell",
+        seed(td, "## halm\n\n")
+        mem.remember("halm", "回归是 tests\\regress.ps1：54 个脚本、约 2 分钟，跑前把界面最小化")
+        out = mem.remember("halm",
                            "回归是 tests\\regress.ps1：60 个脚本、约 2 分钟（134 秒），跑前把界面最小化")
         chk("没堆成两条", mem.count() == 1, str(mem.count()))
         chk("说了是改写", "本来就有" in out or "已经在" in out, out)
 
     with tempfile.TemporaryDirectory() as td:
         print("— 不相干的绝不合并 —")
-        seed(td, "## agent-shell\n\n")
-        mem.remember("agent-shell", "入口 app.py，venv 在 venv\\Scripts\\python.exe")
-        out = mem.remember("agent-shell", "本地引擎 llama-server 在端口 8686，启动器 launcher.ps1")
+        seed(td, "## halm\n\n")
+        mem.remember("halm", "入口 app.py，venv 在 venv\\Scripts\\python.exe")
+        out = mem.remember("halm", "本地引擎 llama-server 在端口 8686，启动器 launcher.ps1")
         chk("两条各是各的", mem.count() == 2, str(mem.count()))
         chk("说的是记入不是改写", "已记入" in out, out)
 

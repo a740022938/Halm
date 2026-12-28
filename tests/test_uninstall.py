@@ -213,7 +213,7 @@ def main() -> int:
     ok(un.check_gone(f"file:{gone_file}")[0], "文件不在 → 通过")
     ok(not un.check_gone(f"file:{live_file}")[0], "文件还在 → 不通过")
 
-    nokey = "HKCU\\Software\\__agent_shell_no_such_key__"
+    nokey = "HKCU\\Software\\__halm_no_such_key__"
     ok(un.check_gone(f"reg:{nokey}")[0], "注册表键没有 → 通过")
 
     ok(un.check_gone("cmd:definitely_not_a_command_xyz --version")[0],
@@ -279,7 +279,7 @@ def main() -> int:
 
     # ---------------------------------------------------- 11. 删之前必须备份
     print("\n[11] 删之前先备份（备份不成就别删）")
-    TESTKEY = r"HKCU\Software\__agent_shell_un_test__"
+    TESTKEY = r"HKCU\Software\__halm_un_test__"
     bak_dir = tmp / "bak"
     subprocess.run(f'reg add "{TESTKEY}\\sub" /v a /t REG_SZ /d 1 /f', shell=True,
                    capture_output=True)
@@ -295,7 +295,7 @@ def main() -> int:
            "备份文件真写出来了（有内容就算数）")
         text = bak.read_bytes().decode("utf-16", "replace") if bak else ""
         ok("HKEY_CURRENT_USER" in text.upper(), "备份里是真正的 .reg 内容（含键路径）")
-        ok("agent_shell_un_test" in (bak.name if bak else ""),
+        ok("halm_un_test" in (bak.name if bak else ""),
            "文件名带着键名（事后翻得到是哪个键）")
 
         good, why = un.delete_reg(TESTKEY, bak_dir)
@@ -306,7 +306,7 @@ def main() -> int:
         ok(bak.exists(), "备份还在（后悔能 import 回来）")
 
         # 备份失败 → 不许删
-        bad_key = r"HKCU\Software\__agent_shell_no_such_key__"
+        bad_key = r"HKCU\Software\__halm_no_such_key__"
         bak2, why2 = un.backup_reg(bad_key, bak_dir)
         ok(bak2 is None, "键不存在 → 导不出备份")
         ok("不动它" in why2, "备份失败时说明白「不动它」")
@@ -324,7 +324,7 @@ def main() -> int:
 
     # ------------------------------------------------ 12. 没有卸载器时只清残留
     print("\n[12] 没卸载器：只按 own 认残留")
-    RKEY = r"HKCU\Software\__agent_shell_res_test__"
+    RKEY = r"HKCU\Software\__halm_res_test__"
     subprocess.run(f'reg delete "{RKEY}" /f', shell=True, capture_output=True)
     subprocess.run(f'reg add "{RKEY}\\sub" /f', shell=True, capture_output=True)
     subprocess.run(f'reg add "{RKEY}" /v dead /t REG_SZ /d "D:\\__no_such_dir__\\x.dll" /f',
@@ -347,7 +347,7 @@ def main() -> int:
                         f"只剩空子键 {[h['path'] for h in hits2]}")
 
         # 整个键不存在 → 什么都不报（干净最理想）
-        ok(un.residue(un.snapshot([r"reg:HKCU\Software\__agent_shell_no_such_at_all__"])) == [],
+        ok(un.residue(un.snapshot([r"reg:HKCU\Software\__halm_no_such_at_all__"])) == [],
            "键压根不存在 → 不报残留")
     finally:
         subprocess.run(f'reg delete "{RKEY}" /f', shell=True, capture_output=True)

@@ -18,7 +18,7 @@ DEFAULT_COUNT = 6
 MAX_COUNT = 10
 SNIP = 260          # 每条摘要截断，别让一次搜索吃掉几千 token
 
-UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) agent-shell/0.1"
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) halm/0.1"
 FETCH_MAX_BYTES = 3_000_000        # 单页最多读 3MB，超了就是下载不是读网页
 FETCH_CHARS = 6000                 # 默认给模型多少字正文
 FETCH_CHARS_MAX = 20000
@@ -44,7 +44,7 @@ def _get(query: str, lang: str = None, time_range: str = None,
     if categories:
         params["categories"] = categories
     url = f"{_endpoint()}/search?" + urllib.parse.urlencode(params)
-    req = urllib.request.Request(url, headers={"User-Agent": "agent-shell/0.1"})
+    req = urllib.request.Request(url, headers={"User-Agent": "halm/0.1"})
     from ... import httpopener, proxy
     opener = (httpopener.direct_opener() if httpopener.is_local_url(url)
               else proxy.proxy_opener())

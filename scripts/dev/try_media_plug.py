@@ -39,7 +39,7 @@ cfg = config.load()
 servers = (cfg.get("mcp") or {}).get("servers") or {}
 if "media" not in servers:
     print("还没插上多媒体工具箱。先到「设置 → 插头 → ＋ 添加插头」插一个，或者：")
-    print("  venv\\Scripts\\python.exe -c \"import sys;sys.path.insert(0,r'D:\\\\agent-shell');"
+    print("  venv\\Scripts\\python.exe -c \"import sys;sys.path.insert(0,r'D:\\\\halm');"
           "from core import config,mcpcfg;from ui.dialogs.mcp_manage import PRESETS;"
           "c=config.load();s=mcpcfg.servers_of(c);sp=mcpcfg.default();"
           "sp.update(PRESETS['media']['spec']);s['media']=mcpcfg.clean(sp);"

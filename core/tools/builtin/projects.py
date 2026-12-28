@@ -26,7 +26,7 @@ _FIELDS_SCHEMA = {
     {
         "type": "object",
         "properties": {
-            "name": {"type": "string", "description": "项目名，如 agent-shell；没给就从路径末尾目录取"},
+            "name": {"type": "string", "description": "项目名，如 halm；没给就从路径末尾目录取"},
             "path": {"type": "string", "description": "项目根目录绝对路径"},
             **_FIELDS_SCHEMA,
         },
@@ -48,7 +48,7 @@ def save_project(name: str = "", path: str = "", stack: str = "", entry: str = "
     {
         "type": "object",
         "properties": {
-            "query": {"type": "string", "description": "项目名关键词，如 工具箱、agent-shell"},
+            "query": {"type": "string", "description": "项目名关键词，如 工具箱、halm"},
             "path": {"type": "string", "description": "项目路径，给了就按路径匹配"},
         },
     },

@@ -1,13 +1,13 @@
 """本地离线备份：一键导出完整 git 仓库 + 工作区快照，防 GitHub 账号丢失。
 
-产物落在备份目录（默认 ~/agent-shell-backups/，项目外，不会打包进自己）：
+产物落在备份目录（默认 ~/halm-backups/，项目外，不会打包进自己）：
 
-  agent-shell-<时间戳>.bundle      完整仓库（所有分支、tag、提交历史），可直接 clone
-  agent-shell-<时间戳>-files.zip   工作区代码快照（含未提交改动，排除 venv/data/runtime）
+  halm-<时间戳>.bundle      完整仓库（所有分支、tag、提交历史），可直接 clone
+  halm-<时间戳>-files.zip   工作区代码快照（含未提交改动，排除 venv/data/runtime）
 
 用法：
   venv\\Scripts\\python.exe scripts\\backup_local.py
-  venv\\Scripts\\python.exe scripts\\backup_local.py --out D:\\备份\\agent-shell
+  venv\\Scripts\\python.exe scripts\\backup_local.py --out D:\\备份\\halm
 
 恢复：
   git clone <bundle 文件> <目录>        # 拉回完整历史和分支
@@ -41,14 +41,14 @@ def _git(*args: str) -> str:
 
 
 def create_bundle(out: Path, ts: str) -> Path:
-    bundle = out / f"agent-shell-{ts}.bundle"
+    bundle = out / f"halm-{ts}.bundle"
     # --all：所有分支 + tag；含完整提交历史
     _git("bundle", "create", str(bundle), "--all")
     return bundle
 
 
 def create_files_zip(out: Path, ts: str) -> Path:
-    zpath = out / f"agent-shell-{ts}-files.zip"
+    zpath = out / f"halm-{ts}-files.zip"
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         for f in ROOT.rglob("*"):
             if not f.is_file():
@@ -68,12 +68,12 @@ def create_files_zip(out: Path, ts: str) -> Path:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="本地离线备份 agent-shell 仓库与工作区")
+    ap = argparse.ArgumentParser(description="本地离线备份 halm 仓库与工作区")
     ap.add_argument("--out", default=None,
-                    help="备份目录，默认 ~/agent-shell-backups/")
+                    help="备份目录，默认 ~/halm-backups/")
     args = ap.parse_args()
 
-    out = Path(args.out).expanduser() if args.out else Path.home() / "agent-shell-backups"
+    out = Path(args.out).expanduser() if args.out else Path.home() / "halm-backups"
     out.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
 

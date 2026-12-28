@@ -6,7 +6,7 @@
 
 协议：stdio，每行一个 JSON-RPC 2.0 消息；日志走 stderr，stdout 只放协议消息。
 启动（config.json → mcp.servers.beer）：
-    D:\\agent-shell\\venv\\Scripts\\python.exe D:\\agent-shell\\mcp\\beer_server.py
+    D:\\Halm\\venv\\Scripts\\python.exe D:\\Halm\\mcp\\beer_server.py
 
 环境变量：
     BEER_API    后端地址，默认 http://127.0.0.1:8000

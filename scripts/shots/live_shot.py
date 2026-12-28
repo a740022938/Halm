@@ -15,7 +15,7 @@ cfg = json.loads((ROOT / "config" / "config.json").read_text(encoding="utf-8"))
 registry.configure(cfg)
 loader.load_all()
 
-win = sys.argv[1] if len(sys.argv) > 1 else "Agent Shell"
+win = sys.argv[1] if len(sys.argv) > 1 else "Halm"
 name = sys.argv[2] if len(sys.argv) > 2 else "live-shot.png"
 out = registry.call("screen_shot", {"window": win})
 print(out, flush=True)

@@ -227,7 +227,7 @@ def to_markdown(s: Session) -> str:
         text = (m.get("content") or "").strip()
         if not text:
             continue
-        who = "你" if m.get("role") == "user" else "Agent Shell"
+        who = "你" if m.get("role") == "user" else "Halm"
         lines += [f"## {who}", "", text, ""]
     return "\n".join(lines).rstrip() + "\n"
 

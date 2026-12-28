@@ -14,8 +14,8 @@
   "enabled": true,
   "mode": "write",
   "timeout": 60,
-  "command": "D:\\agent-shell\\venv\\Scripts\\python.exe",
-  "args": ["D:\\agent-shell\\mcp\\beer_server.py"],
+  "command": "D:\\Halm\\venv\\Scripts\\python.exe",
+  "args": ["D:\\Halm\\mcp\\beer_server.py"],
   "env": {
     "BEER_AI_USER": "assistant",
     "BEER_AI_PASSWORD": "<正式库里 assistant 账号的口令>"

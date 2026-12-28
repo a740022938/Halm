@@ -257,7 +257,7 @@ from ui.dialogs.mcp_manage import PRESETS  # noqa: E402
 
 flat = " ".join(str(v["spec"]) for v in PRESETS.values()).replace("\\\\", "\\")
 chk("常备插头里没有写死的仓库路径",
-    "agent-shell\\mcp" not in flat and "agent-shell/mcp" not in flat, flat[:200])
+    "halm\\mcp" not in flat and "halm/mcp" not in flat, flat[:200])
 for k, pre in PRESETS.items():
     spec = mcpcfg.render(pre["spec"])
     chk(f"{k} 渲染出来的脚本真在", Path(spec["args"][0]).exists(), spec["args"][0])

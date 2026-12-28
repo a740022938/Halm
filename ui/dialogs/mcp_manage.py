@@ -28,7 +28,7 @@ ROLE = Qt.UserRole
 
 # 「＋ 添加」里那几样常备插头。
 # 只填机器上真实存在的东西，填错的留给探测去报错——猜路径比留空更坑。
-# 路径一律写占位符：`{py}` 壳的解释器、`{shell}` 仓库根。写死 D:\agent-shell
+# 路径一律写占位符：`{py}` 壳的解释器、`{shell}` 仓库根。写死 D:\Halm
 # 的话仓库一搬家、换台机器，这四台全废，而且界面上看不出是哪儿不对。
 # 工具箱那个解释器是它自己的 venv，本来就住在仓库外，照实写。
 PRESETS = {
@@ -647,7 +647,7 @@ class McpDialog(QDialog):
         spec = dict(self.servers.get(self._cur) or {})
         if self._owner(self._cur) == "shell":
             # 壳自带的命令/参数/工作目录是随壳发行的事实：界面上是只读的，
-            # 但真正保命的是这一句——写回时原样留着占位符，绝不把 {shell} 落成 D:\agent-shell
+            # 但真正保命的是这一句——写回时原样留着占位符，绝不把 {shell} 落成 D:\Halm
             spec["command"] = str(spec.get("command") or "")
             spec["args"] = list(spec.get("args") or [])
         else:

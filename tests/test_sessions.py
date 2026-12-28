@@ -65,7 +65,7 @@ def main():
 
     md = dst.read_text(encoding="utf-8")
     check("一级标题是会话标题", md.startswith("# 帮我把"), md[:40])
-    check("两个角色都写进去了", "## 你" in md and "## Agent Shell" in md)
+    check("两个角色都写进去了", "## 你" in md and "## Halm" in md)
     check("原话没被改写", "体积降了 62%" in md)
     check("正文顺序是「先你后它」",
           md.index("压一下") < md.index("压好了"), "顺序反了会读成自问自答")

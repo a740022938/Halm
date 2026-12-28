@@ -184,7 +184,7 @@ try:
     os.remove(dk.LAST)
     raises(lambda: dk.t_clean({"ids": "1"}), "先 scand 再 clean", "还没扫过")
 finally:
-    dk.REPORT_DIR = os.environ.get("CLEAN_REPORT_DIR", r"D:\agent-shell\data\clean")
+    dk.REPORT_DIR = os.environ.get("CLEAN_REPORT_DIR", r"D:\Halm\data\clean")
     dk.LAST = os.path.join(dk.REPORT_DIR, "last-scan.json")
     shutil.rmtree(box, ignore_errors=True)
 

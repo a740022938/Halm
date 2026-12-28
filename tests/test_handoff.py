@@ -83,18 +83,18 @@ tls.call = boom
 try:
     out, imgs = a._exec_one(
         {"id": "1", "function": {"name": "read_file",
-                                 "arguments": '{"path": "D:\\\\agent-shell\\\\data\\\\backups\\\\x.txt"}'}},
+                                 "arguments": '{"path": "D:\\\\halm\\\\data\\\\backups\\\\x.txt"}'}},
         [])
     chk("越界错误后面跟了换手建议", "换手" in out and "shell" in out, out)
     chk("没夹带图", imgs == [])
 
     out2, _ = a._exec_one(
         {"id": "2", "function": {"name": "read_file",
-                                 "arguments": '{"path": "D:\\\\agent-shell\\\\data\\\\backups\\\\x.txt"}'}},
+                                 "arguments": '{"path": "D:\\\\halm\\\\data\\\\backups\\\\x.txt"}'}},
         [])
     out3, _ = a._exec_one(
         {"id": "3", "function": {"name": "read_file",
-                                 "arguments": '{"path": "D:\\\\agent-shell\\\\data\\\\backups\\\\x.txt"}'}},
+                                 "arguments": '{"path": "D:\\\\halm\\\\data\\\\backups\\\\x.txt"}'}},
         [])
     chk("同样参数第 3 次把话说死", "已经连续失败 3 次" in out3, out3)
     chk("第 2 次还只是建议", "已经连续失败" not in out2, out2)
@@ -102,7 +102,7 @@ try:
     # 参数顺序不同算同一组（防止模型换个键序绕过计数）
     out4, _ = a._exec_one(
         {"id": "4", "function": {"name": "read_file",
-                                 "arguments": '{"path": "D:\\\\agent-shell\\\\data\\\\backups\\\\x.txt"}'}},
+                                 "arguments": '{"path": "D:\\\\halm\\\\data\\\\backups\\\\x.txt"}'}},
         [])
     chk("第 4 次仍然在提醒", "已经连续失败 4 次" in out4, out4)
 

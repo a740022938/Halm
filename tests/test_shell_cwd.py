@@ -29,7 +29,7 @@ def ok(cond, title, extra=""):
         print("  FAIL ", title, extra)
 
 
-tmp = Path(tempfile.mkdtemp(prefix="agent-shell-cwd-"))
+tmp = Path(tempfile.mkdtemp(prefix="halm-cwd-"))
 cfg = config.load()
 cfg["work_dir"] = str(tmp)
 cfg["enable_shell"] = True

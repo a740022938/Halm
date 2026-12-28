@@ -170,7 +170,7 @@ old = {"mcp": {"servers": {
     "browser": {"command": sys.executable,
                 "args": [str(ROOT / "mcp" / "browser_server.py")], "mode": "read"},
     "media": {"command": r"E:\AI\工具箱Pro\venv\Scripts\python.exe",
-              "args": [r"D:\agent-shell\mcp\media_server.py"], "mode": "write"},
+              "args": [r"D:\Halm\mcp\media_server.py"], "mode": "write"},
     "freedl": {"command": sys.executable, "args": [str(ROOT / "mcp" / "freedl_server.py")],
                "health": {"url": "http://127.0.0.1:{port}/api/ping",
                           "port_of": "C:\\a\\config.json", "label": "下载器"}},

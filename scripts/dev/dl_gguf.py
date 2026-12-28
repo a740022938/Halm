@@ -15,7 +15,7 @@ import urllib.request
 from pathlib import Path
 
 CHUNK = 1 << 20                 # 1MB 一读，进度够细也够快
-UA = "doubao-agent-shell/1.0"
+UA = "doubao-halm/1.0"
 
 
 def human(n: float) -> str:
