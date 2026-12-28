@@ -302,6 +302,7 @@ PAGE = r"""<!DOCTYPE html>
       </div>
     </div>
     <div class="chips">
+      <button class="chip ghost" id="chipPersona" title="切换角色">角色</button>
       <button class="chip" id="chipModel" title="切换模型">模型</button>
       <button class="chip ghost" id="chipThink" title="切换思考">思考 自动</button>
       <button class="chip ghost" id="chipTask" style="display:none" title="自治任务">任务</button>
@@ -321,6 +322,12 @@ PAGE = r"""<!DOCTYPE html>
     <div class="head"><h3>会话</h3><button class="close" id="closeSessions" title="关闭">×</button></div>
     <div class="sess-list" id="sessList"></div>
     <div class="row"><button class="act primary" id="newSession">＋ 新对话</button></div>
+  </div>
+
+  <div class="drawer" id="personaSheet">
+    <div class="head"><h3>切换角色</h3><button class="close" id="closePersona" title="关闭">×</button></div>
+    <div class="meta" id="personaMeta"></div>
+    <div class="pick" id="personaPick"></div>
   </div>
 
   <div class="drawer" id="modelSheet">
@@ -411,6 +418,10 @@ PAGE = r"""<!DOCTYPE html>
         <option value="fast">快</option>
       </select>
     </label>
+    <div class="sect">本机启动器</div>
+    <div class="meta">点了就交给电脑那边自己起，这儿不等；起没起来看下面的状态（电脑去探端点）。</div>
+    <div class="sess-list" id="launchList"><div class="meta">点开设置时读一次…</div></div>
+    <div class="row"><button class="act" id="launchReload">刷新状态</button></div>
     <div id="voiceDiag" class="meta"></div>
     <div class="meta" id="setMeta"></div>
     <div class="note-err" id="setErr"></div>
@@ -442,7 +453,9 @@ const gearBtn = $("gear"), settingsBox = $("settings"), mask = $("mask");
 const closeBtn = $("closeSettings"), sessionsBtn = $("sessionsBtn"), sessionsBox = $("sessions");
 const closeSessionsBtn = $("closeSessions"), sessList = $("sessList");
 const modelSheet = $("modelSheet"), modelPick = $("modelPick"), modelMeta = $("modelMeta"), closeModel = $("closeModel");
-const chipModel = $("chipModel"), chipThink = $("chipThink"), chipTask = $("chipTask");
+const personaSheet = $("personaSheet"), personaPick = $("personaPick"), personaMeta = $("personaMeta"), closePersona = $("closePersona");
+const chipModel = $("chipModel"), chipThink = $("chipThink"), chipTask = $("chipTask"), chipPersona = $("chipPersona");
+const launchList = $("launchList"), launchReload = $("launchReload");
 const chipCtx = $("chipCtx"), chipPerf = $("chipPerf");
 const sessTitle = $("sessTitle"), titleBtn = $("titleBtn"), jump = $("jump"), toastEl = $("toast");
 const selTheme = $("selTheme"), selFs = $("selFs");
@@ -465,6 +478,8 @@ let curReason = null;
 let curFlow = null;
 let pendingImgs = [];
 let providers = [];
+let personas = [];
+let personaKey = "general";
 let settings = null;
 let currentSid = "";
 let roundStart = 0;       // 本轮开始时间，用于「已用 x 秒」
@@ -1333,6 +1348,16 @@ function applySettings(s) {
   chipModel.textContent = shortModel(s.model) || "模型";
   chipThink.textContent = "思考 " + thinkLabel(s.thinking);
   chipThink.classList.toggle("em", s.thinking === true || s.thinking === "on");
+  if (s.persona) applyPersona(s.persona);
+}
+// 角色只定「怎么说、按什么流程干」，不改模型、不改工具组
+function applyPersona(key) {
+  personaKey = key || "general";
+  if (settings) settings.persona = personaKey;   // 设置草稿里也跟上，免得点「取消」把胶囊名字倒回去
+  const p = personas.find(x => x.key === personaKey);
+  chipPersona.textContent = "角色 · " + (p ? p.name : "通用助理");
+  chipPersona.classList.toggle("em", personaKey !== "general");
+  if (p && p.hint) chipPersona.title = p.hint;
 }
 function fmtTime(epoch) {
   if (!epoch) return "";
@@ -1416,6 +1441,7 @@ async function loadSession(sid) {
     setTitle(j.session);
     renderHistory(j.history);
     renderSessions(j.sessions, currentSid);
+    if (j.persona) applyPersona(j.persona);   // 角色是跟着会话走的
     toggleDrawer(sessionsBox, false);
   } else {
     setErr.textContent = j.error || "切换失败";
@@ -1429,6 +1455,7 @@ async function deleteSession(sid) {
   if (j.ok) {
     currentSid = j.session.id;
     renderSessions(j.sessions, currentSid);
+    if (j.persona) applyPersona(j.persona);   // 删的是当前会话时角色回全局那一档
     if (sid !== currentSid) return;
     renderHistory(j.history || []);
   } else {
@@ -1516,17 +1543,22 @@ stopBtn.onclick = async () => {
 };
 
 // ── 抽屉 ──────────────────────────────────────────────
-const DRAWERS = [settingsBox, sessionsBox, modelSheet, autoSheet];
+const DRAWERS = [settingsBox, sessionsBox, modelSheet, personaSheet, autoSheet];
 function toggleDrawer(box, open) {
   const on = open == null ? !box.classList.contains("open") : open;
   DRAWERS.forEach(b => b.classList.remove("open"));
   if (on) box.classList.add("open");
   mask.classList.toggle("open", on);
 }
-gearBtn.onclick = () => toggleDrawer(settingsBox);
+gearBtn.onclick = () => {
+  const willOpen = !settingsBox.classList.contains("open");
+  toggleDrawer(settingsBox);
+  if (willOpen) loadLaunchers(true);      // 展开时顺手读一次启动器状态
+};
 sessionsBtn.onclick = () => { renderSessions(lastSessions, currentSid); toggleDrawer(sessionsBox); };
 titleBtn.onclick = () => { renderSessions(lastSessions, currentSid); toggleDrawer(sessionsBox); };
 closeModel.onclick = () => toggleDrawer(modelSheet, false);
+closePersona.onclick = () => toggleDrawer(personaSheet, false);
 mask.onclick = () => {
   DRAWERS.forEach(b => b.classList.remove("open"));
   mask.classList.remove("open");
@@ -1720,6 +1752,106 @@ chipThink.onclick = async () => {
   } else toast(j.error || "切换失败");
 };
 
+// 角色快切
+chipPersona.onclick = () => {
+  personaMeta.textContent = personas.length
+    ? "角色只改怎么说、按什么流程干，不动模型、不动工具组。切了下一句生效。"
+    : "还没拿到角色清单（连接断了？）";
+  personaPick.innerHTML = personas.map(p =>
+    `<button data-k="${esc(p.key)}" class="${p.key === personaKey ? "on" : ""}">` +
+    `${esc(p.name)}${p.hint ? `<span class="meta"> · ${esc(p.hint)}</span>` : ""}</button>`).join("");
+  personaPick.querySelectorAll("button").forEach(b => {
+    b.onclick = async () => {
+      const r = await postJSON("/api/persona", { key: b.dataset.k });
+      const j = await r.json().catch(() => ({}));
+      if (j.ok) {
+        applyPersona(j.persona);
+        toggleDrawer(personaSheet, false);
+        toast("角色已切到 " + (j.name || "这档"));
+      } else toast(j.error || "切换失败");
+    };
+  });
+  toggleDrawer(personaSheet);
+};
+
+// 本机启动器：手机叫醒电脑那边的模型。探活由电脑那侧做——
+// 手机上的 127.0.0.1 是手机自己，这儿只管把请求递过去。
+const LAUNCH_STATE = { ok: "在线", loading: "正在加载", down: "没起", error: "应答不对" };
+function launchText(l) {
+  if (!l.probe) return "没配探活地址，起了也看不出活没活";
+  const t = LAUNCH_STATE[l.state] || "看不出来";
+  return l.detail && l.state !== "ok" ? t + " · " + l.detail : t;
+}
+function renderLaunchers(list) {
+  launchList.innerHTML = "";
+  if (!list || !list.length) {
+    launchList.innerHTML = `<div class="meta">电脑上还没登记启动器（在电脑「设置·插件」里加）</div>`;
+    return;
+  }
+  list.forEach(l => {
+    const item = document.createElement("div");
+    item.className = "auto-item";
+    const main = document.createElement("div");
+    main.className = "ai-main";
+    main.innerHTML = `<div class="ai-t">${esc(l.label)}</div>` +
+      `<div class="ai-s">${esc(launchText(l))}</div>`;
+    const go = document.createElement("button");
+    go.className = "act ai-go";
+    go.textContent = "启动";
+    go.onclick = () => fireLauncher(l, main, go);
+    item.appendChild(main); item.appendChild(go);
+    launchList.appendChild(item);
+  });
+}
+async function loadLaunchers(silent) {
+  const q = TOKEN ? "?token=" + encodeURIComponent(TOKEN) : "";
+  try {
+    const r = await fetch("/api/launchers" + q);
+    if (r.status === 401) { if (!silent) toast("令牌失效，回电脑重扫码"); return null; }
+    const j = await r.json();
+    renderLaunchers(j.launchers || []);
+    return j.launchers || [];
+  } catch (_) {
+    if (!silent) toast("读不到启动器清单（连接断了？）");
+    return null;
+  }
+}
+let launchWatch = null;
+function fireLauncher(l, main, btn) {
+  btn.disabled = true;
+  postJSON("/api/launcher/fire", { path: l.path }).then(async r => {
+    const j = await r.json().catch(() => ({}));
+    btn.disabled = false;
+    if (!j.ok) { toast(j.error || "起不来"); return; }
+    toast(j.message || "已交给它起");
+    const s = main.querySelector(".ai-s");
+    if (s) s.textContent = "已交给它起…" + (j.state === "ok" ? "（已应答）" : "");
+    if (j.state !== "ok") watchLauncher(l.path);
+  });
+}
+function watchLauncher(path) {
+  launchWatch = { path, left: 60 };        // 4 秒一问，约 4 分钟还不活就不再催（23G 那档加载慢）
+  tickLauncher();
+}
+function tickLauncher() {
+  const w = launchWatch;
+  if (!w) return;
+  w.left -= 1;
+  if (w.left <= 0) { launchWatch = null; return; }
+  setTimeout(async () => {
+    if (!launchWatch || launchWatch.path !== w.path) return;
+    const list = await loadLaunchers(true);
+    const hit = (list || []).find(x => x.path === w.path);
+    if (hit && (hit.state === "ok" || hit.state === "error")) {
+      if (hit.state === "ok") toast("模型已就绪");
+      launchWatch = null;
+      return;
+    }
+    tickLauncher();
+  }, 4000);
+}
+launchReload.onclick = () => { toast("正在探活…"); loadLaunchers(false); };
+
 selProvider.onchange = () => fillProviderForm(selProvider.value);
 selSpeak.value = autoRead ? "auto" : "off";
 selSpeak.onchange = () => {
@@ -1764,6 +1896,7 @@ newSessionBtn.onclick = async () => {
     setTitle(j.session);
     renderHistory(j.history || []);
     renderSessions(j.sessions, currentSid);
+    if (j.persona) applyPersona(j.persona);   // 新会话按全局那一档开
     setBusy(false);
     toggleDrawer(sessionsBox, false);
   } else {
@@ -1778,6 +1911,7 @@ async function loadState() {
   const s = await r.json();
   currentSid = s.session ? s.session.id : "";
   lastSessions = s.sessions || [];
+  personas = s.personas || [];
   setTitle(s.session);
   renderHistory(s.history);
   renderSessions(lastSessions, currentSid);

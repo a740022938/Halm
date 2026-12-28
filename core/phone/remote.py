@@ -39,8 +39,13 @@ class RemoteAgent:
 
     def _build_agent(self, cfg: dict):
         from core.agent import Agent
+        from core import personas
         # 对齐桌面口径：启动载入最近一条会话，没有就开空会话
-        return Agent(cfg, self._on_event, session=self._load_last_session())
+        sess = self._load_last_session()
+        # 加角色这一栏之前存的会话里没这个字段：按全局那一栏补齐（同桌面 _switch_session 口径）
+        if not getattr(sess, "persona", ""):
+            sess.persona = personas.normalize(cfg.get("persona"))
+        return Agent(cfg, self._on_event, session=sess)
 
     @staticmethod
     def _load_last_session():
@@ -96,6 +101,31 @@ class RemoteAgent:
 
     def history(self) -> list:
         return self._agent.session.messages
+
+    # ── 角色（这一场按哪一档的协议干活）────────────────────
+    #
+    # 会话里记的那一份优先，没记过就跟配置里全局那一栏。**不改模型、不改工具组**，
+    # 只是把那一档的硬约束拼到 system 末尾（桌面端 core/personas.block 同一条路）。
+
+    def persona(self) -> str:
+        from core import personas
+        cur = getattr(self._agent.session, "persona", "")
+        return personas.normalize(cur or self.cfg.get("persona"))
+
+    def set_persona(self, key: str) -> dict:
+        """切档：写进当前会话，也写进配置（下次开新会话照这档开）。
+
+        正在跑的那一轮 system 已经拼好了，改的是下一句——前端 toast 要说清楚。
+        """
+        from core import personas
+        k = str(key or "").strip()
+        if k not in personas.keys():
+            raise ValueError("没有这一档角色")
+        self._agent.session.persona = k
+        self.cfg["persona"] = k
+        config.save(self.cfg)
+        self._save_session()
+        return {"persona": k, "name": personas.name(k), "busy": self._busy}
 
     # ── 动作 ──────────────────────────────────────────────────
 
@@ -195,6 +225,7 @@ class RemoteAgent:
         self._save_session()
         sess = Session()
         sess.mode = "autonomous"
+        sess.persona = self.persona()      # 自治任务按当前这一档的协议跑
         self._agent.use_session(sess)
         self._buffer.clear()
         self._rt = Runtime(self._agent, self._on_event)
@@ -335,9 +366,12 @@ class RemoteAgent:
     def new_session(self) -> None:
         if self._busy:
             raise RuntimeError("这一轮还没跑完，等它说完再开新对话")
+        from core import personas
         from core.session import Session
         self._save_session()
-        self._agent.use_session(Session())
+        sess = Session()
+        sess.persona = personas.normalize(self.cfg.get("persona"))
+        self._agent.use_session(sess)
         self._buffer.clear()
 
     def delete_session(self, sid: str) -> None:
@@ -346,8 +380,11 @@ class RemoteAgent:
             raise ValueError("会话编号不对")
         store.delete(sid)
         if sid == self._agent.session.id:
+            from core import personas
             from core.session import Session
-            self._agent.use_session(Session())
+            sess = Session()
+            sess.persona = personas.normalize(self.cfg.get("persona"))
+            self._agent.use_session(sess)
             self._buffer.clear()
 
     # ── 运行时设置（草稿：前端选好后一次性保存，取消不发请求）──
@@ -376,7 +413,7 @@ class RemoteAgent:
         return out
 
     def current(self) -> dict:
-        """当前服务商/模型/地址/Key/思考 + 忙碌态，给前端设置面板回填。"""
+        """当前服务商/模型/地址/Key/思考 + 角色 + 忙碌态，给前端设置面板回填。"""
         act = config.active(self.cfg)
         return {
             "provider": act["name"],
@@ -388,6 +425,7 @@ class RemoteAgent:
             "temperature": act["temperature"],
             "request_timeout": act["request_timeout"],
             "thinking": (self.cfg.get("ui") or {}).get("thinking", False),
+            "persona": self.persona(),
             "providers": self.providers(),
             "busy": self._busy,
         }

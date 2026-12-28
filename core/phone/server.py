@@ -4,12 +4,15 @@
 路由：
   GET  /              手机对话页（内嵌 HTML）
   GET  /events        SSE 长连接，回流内核事件
-  GET  /api/state     空闲/忙碌 + 会话历史
+  GET  /api/state     空闲/忙碌 + 会话历史 + 角色清单
+  GET  /api/launchers 本机启动器清单 + 各自探活（探活在电脑这侧做）
   GET  /qr            二维码 PNG（软导入 qrcode，缺库回 404）
   POST /api/chat      发消息
   POST /api/approval  审批回送（允许/拒绝）
   POST /api/answer    提问选项回送
   POST /api/grant     目录授权回送
+  POST /api/persona   切角色档（下一句生效）
+  POST /api/launcher/fire  点「启动」，只认清单里登记过的路径
 
 鉴权：token 走 query `?token=` 或请求头 `X-Token`；局域网内只防随手连，
 真要暴露公网必须再加白名单/HTTPS（第二阶段的事，先不做）。
@@ -25,7 +28,8 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from core import artifacts, attach, config, convert, events, tools, tts as tts_engine
+from core import (artifacts, attach, config, convert, events, launchers, personas,
+                  tools, tts as tts_engine)
 from core.phone import netutil, page
 from core.phone.remote import RemoteAgent
 
@@ -230,6 +234,40 @@ class PhoneServer:
     def page_url(self) -> str:
         return f"{self.base_url()}/?token={self.token}"
 
+    # ── 本机启动器（手机上叫醒电脑那边的模型）──────────────────
+    #
+    # 探活必须在**电脑进程**里做：手机上访问 127.0.0.1 指的是手机自己，
+    # 前端不能自己探，只能问这里。
+
+    def launchers_view(self) -> list[dict]:
+        """清单 + 各自端点活没活（没配 probe 的给空状态，前端画成没配）。"""
+        out = []
+        for it in launchers.entries(self.cfg):
+            kind, text = launchers.probe(it["probe"])
+            out.append({**it, "state": kind, "detail": text})
+        return out
+
+    def launcher_fire(self, path: str) -> dict:
+        """点「启动」：只认配置里登记过的那几条。
+
+        `launchers.fire` 本质是「在这台电脑上执行一个程序」，而手机端 token 只防
+        局域网随手连（见本模块开头）。所以路径必须是白名单里的，**不接受前端传
+        任意路径来执行**——否则拿到这个链接的人在手机上就能起任意 exe。
+        """
+        low = str(path or "").strip().lower()
+        if not low:
+            raise ValueError("没给要起哪一条")
+        hit = next((it for it in launchers.entries(self.cfg)
+                    if it["path"].lower() == low), None)
+        if not hit:
+            raise ValueError("这条启动器不在电脑的清单里，先在电脑「设置·插件」里加")
+        ok, msg = launchers.fire(hit["path"])
+        if not ok:
+            raise RuntimeError(msg)
+        kind, text = launchers.probe(hit["probe"])
+        return {"path": hit["path"], "label": hit["label"], "message": msg,
+                "state": kind, "detail": text}
+
 
 class _Handler(BaseHTTPRequestHandler):
     server: ThreadingHTTPServer
@@ -310,11 +348,14 @@ class _Handler(BaseHTTPRequestHandler):
                 "busy": r.busy,
                 "history": self._phone()._wrap_history(r.history()),
                 "settings": r.current(),
+                "personas": personas.items(),
                 "session": r.current_session(),
                 "sessions": r.list_sessions(),
             })
         elif path == "/api/sessions":
             self._json({"sessions": self._phone().remote.list_sessions()})
+        elif path == "/api/launchers":
+            self._json({"launchers": self._phone().launchers_view()})
         elif path == "/api/auto":
             snap = self._phone().remote.auto_snapshot()
             snap["current"] = self._phone()._wrap_auto(snap.get("current"))
@@ -501,12 +542,32 @@ class _Handler(BaseHTTPRequestHandler):
             self._json({"ok": True, "settings": remote.current()})
             return
 
+        if path == "/api/persona":
+            try:
+                self._json({"ok": True, **remote.set_persona(str(body.get("key", "")))})
+            except ValueError as e:
+                self._json({"ok": False, "error": str(e)}, 400)
+            except RuntimeError as e:
+                self._json({"ok": False, "error": str(e)}, 409)
+            return
+
+        if path == "/api/launcher/fire":
+            try:
+                self._json({"ok": True, **self._phone().launcher_fire(
+                    str(body.get("path", "")))})
+            except ValueError as e:
+                self._json({"ok": False, "error": str(e)}, 400)
+            except RuntimeError as e:
+                self._json({"ok": False, "error": str(e)}, 409)
+            return
+
         if path == "/api/new-session":
             try:
                 remote.new_session()
                 self._json({"ok": True, "session": remote.current_session(),
                             "history": self._phone()._wrap_history(remote.history()),
-                            "sessions": remote.list_sessions()})
+                            "sessions": remote.list_sessions(),
+                            "persona": remote.persona()})
             except RuntimeError as e:
                 self._json({"ok": False, "error": str(e)}, 409)
             return
@@ -516,7 +577,8 @@ class _Handler(BaseHTTPRequestHandler):
                 remote.load_session(str(body.get("sid", "")))
                 self._json({"ok": True, "session": remote.current_session(),
                             "history": self._phone()._wrap_history(remote.history()),
-                            "sessions": remote.list_sessions()})
+                            "sessions": remote.list_sessions(),
+                            "persona": remote.persona()})
             except ValueError as e:
                 self._json({"ok": False, "error": str(e)}, 400)
             except RuntimeError as e:
@@ -527,7 +589,8 @@ class _Handler(BaseHTTPRequestHandler):
             try:
                 remote.delete_session(str(body.get("sid", "")))
                 self._json({"ok": True, "session": remote.current_session(),
-                            "sessions": remote.list_sessions()})
+                            "sessions": remote.list_sessions(),
+                            "persona": remote.persona()})
             except ValueError as e:
                 self._json({"ok": False, "error": str(e)}, 400)
             return
