@@ -310,12 +310,12 @@ class SettingsDialog(QDialog):
 
         _mem_prov = ((self.cfg.get("providers") or {}).get(
             self.cfg.get("provider") or "local") or {})
-        mem_hint = QLabel(
-            f"正在设置「{_mem_prov.get('label') or (self.cfg.get('provider') or 'local')}」"
-            f"这一档：{config.MEMORY_MODE_LABELS[config.memory_mode(self.cfg)]}。"
-            "换服务商会换成它自己的档。")
-        mem_hint.setObjectName("muted")
-        mem_hint.setWordWrap(True)
+        # 这段文案由 _fill_mem 跟着当前选中的服务商走。
+        # 以前是在这里写死一次（用的是保存时的 provider），
+        # 于是在下拉里切到别家，这行还停在「正在设置 DeepSeek」——看的人当场就懵。
+        self.mem_hint = QLabel("")
+        self.mem_hint.setObjectName("muted")
+        self.mem_hint.setWordWrap(True)
 
         # --- 额外目录已并进上面的列表，这里只留最大步数往后 ---
         form.addRow("可访问目录", rwrap)
@@ -326,7 +326,7 @@ class SettingsDialog(QDialog):
         form.addRow("预留回复", self.ctx_reserve)
         form.addRow("", self.ctx_hint)
         form.addRow("跨会话记忆", self.mem_mode)
-        form.addRow("", mem_hint)
+        form.addRow("", self.mem_hint)
         form.addRow("", self.shell)
         form.addRow("托盘气泡", self.notify_tray)
         form.addRow("提示音", self.notify_sound)
@@ -481,6 +481,7 @@ class SettingsDialog(QDialog):
         self._fill_caps(name, cur)
         self._fill_steps(name, cur)
         self._fill_key_hint(name, p)
+        self._fill_mem(name)
         if skip_auto:
             self._set_models_hint(f"线上 {len(p.get('models') or [])} 个模型，已按服务端对齐。")
         elif self._auto_ok:
@@ -600,6 +601,24 @@ class SettingsDialog(QDialog):
             config.set_model_steps(self.cfg, name, cur, self.max_steps.value())
         # 全局那份跟着当前这档走：新模型还没单独记过时，先沿用的就是它
         self.cfg["max_steps"] = self.max_steps.value()
+
+    def _fill_mem(self, name: str) -> None:
+        """跨会话记忆是按服务商分档的：切过来就换成这一家的，别拿上一家的显示。
+
+        以前下拉只在构造时按保存的那个 provider 设一次，切过去不改——
+        界面上看着是 DeepSeek 的档、保存却写进 local，两家的档就这么串了。
+        """
+        if not name:
+            self.mem_hint.setText("")
+            return
+        mode = config.memory_mode(self.cfg, name)
+        idx = self.mem_mode.findData(mode)
+        self.mem_mode.setCurrentIndex(max(0, idx))
+        p = (self.cfg.get("providers") or {}).get(name) or {}
+        label = p.get("label") or name
+        self.mem_hint.setText(
+            f"正在设置「{label}」这一档：{config.MEMORY_MODE_LABELS.get(mode, mode)}。"
+            "换服务商会换成它自己的档。")
 
     def _fill_key_hint(self, name: str, p: dict) -> None:
         """说清这把 Key 从哪来、能不能用。猜不出来就直说，别让人以为「配了」。"""
@@ -829,7 +848,24 @@ class SettingsDialog(QDialog):
 
         p["models"] = list(server)
         if cur_gone or not cur:
-            p["model"] = server[0]
+            # 改名搬家：旧名下线、新名还没记过时，把这一档的窗口/能力/步数带过去。
+            # 不然模型改个名字（llama.cpp 报整条 gguf 路径、上游换 alias），
+            # 你调好的 65K、勾好的能力、999 步全丢，还得重设一遍。
+            newm = server[0]
+            if cur and cur != newm:
+                old_ctx = config.model_ctx(self.cfg, name, cur)
+                if old_ctx.get("max_tokens") and \
+                        not config.model_ctx(self.cfg, name, newm).get("max_tokens"):
+                    config.set_model_ctx(self.cfg, name, newm, old_ctx["max_tokens"],
+                                         old_ctx.get("reserve", 8192))
+                if config.model_steps(self.cfg, name, newm) == 0:
+                    old_st = config.model_steps(self.cfg, name, cur)
+                    if old_st:
+                        config.set_model_steps(self.cfg, name, newm, old_st)
+                raw_caps = (p.get("model_caps") or {})
+                if cur in raw_caps and newm not in raw_caps:
+                    config.set_model_caps(self.cfg, name, newm, dict(raw_caps[cur]))
+            p["model"] = newm
         self._load_provider(skip_auto=True)
         QMessageBox.information(
             self, "同步完成",

@@ -105,6 +105,35 @@ chk("当前模型跟着切到第一个", p["model"] == "m1", p["model"])
 chk("界面也换过去了", d._model_value() == "m1", d._model_value())
 chk("提示里警告了要换", any("不在服务端清单里" in t for t in _asked))
 
+print("— 改名搬家：旧名下线，按档记录跟着新名走 —")
+d = _dlg(["qwen4"], "qwen4")
+P = d.cfg["providers"]["local"]
+P["model_steps"] = {"qwen4": 999}
+P["model_ctx"] = {"qwen4": {"max_tokens": 65536, "reserve": 8192}}
+P["model_caps"] = {"qwen4": {"tools": True, "json": True, "vision": True}}
+NEW = "Qwen4-35B-A3B-Uncensored-AD-IQ2_XS"
+d._on_synced(True, [NEW], "local", "http://x/v1")
+P = d.cfg["providers"]["local"]
+chk("新名接到步数", P["model_steps"].get(NEW) == 999, P["model_steps"])
+chk("新名接到窗口",
+    (P["model_ctx"].get(NEW) or {}).get("max_tokens") == 65536, P["model_ctx"])
+chk("新名接到能力位",
+    (P["model_caps"].get(NEW) or {}).get("vision") is True, P["model_caps"])
+chk("当前模型换成新名", P["model"] == NEW, P["model"])
+chk("界面也换成新名", d._model_value() == NEW, d._model_value())
+
+print("— 新名自己已有记录时，不许被旧名盖掉 —")
+d = _dlg(["old"], "old")
+P = d.cfg["providers"]["local"]
+P["model_ctx"] = {"old": {"max_tokens": 1024, "reserve": 512},
+                  "new": {"max_tokens": 128000, "reserve": 8000}}
+P["model_steps"] = {"old": 30, "new": 999}
+d._on_synced(True, ["new"], "local", "http://x/v1")
+P = d.cfg["providers"]["local"]
+chk("新名原有窗口没被冲掉",
+    P["model_ctx"]["new"]["max_tokens"] == 128000, P["model_ctx"])
+chk("新名原有步数没被冲掉", P["model_steps"]["new"] == 999, P["model_steps"])
+
 print("— 失败 / 空清单：一个字节都别动 —")
 d = _dlg(["a", "b"], "a")
 orig = copy.deepcopy(d.cfg["providers"]["local"])

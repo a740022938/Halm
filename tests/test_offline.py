@@ -74,7 +74,7 @@ def main():
     # 本机地址一律给死端口（9 号从来没人听）：测试自己造"都没起"，不借这台机器的现状——
     # 演练当晚 Strata 真起着，这三条立刻挂过。
     print("\n2. 本机没起时，提示指向启动器")
-    c = cfg_with("http://127.0.0.1:8686/v1")
+    c = cfg_with("http://127.0.0.1:9/v1")     # 死端口，别借这台机器的现状
     say = offline.hint(c, "deepseek", "<urlopen error [Errno 11001] getaddrinfo failed>")
     chk("认成「没网」", "没网" in say, say)
     chk("说了云端要网、该换本机", "换本机" in say, say)
@@ -99,7 +99,7 @@ def main():
 
     print("\n4. 真打客户端：异常文本是人话")
     # .invalid 是保留域名，永远解析不出来——这就是"没网"那一刻的真实样子
-    c3 = cfg_with("http://127.0.0.1:8686/v1", cloud_url="http://no-such-host.invalid/v1")
+    c3 = cfg_with("http://127.0.0.1:9/v1", cloud_url="http://no-such-host.invalid/v1")
     cli = LLMClient(c3)
     try:
         cli.stream([{"role": "user", "content": "在吗"}], [])
