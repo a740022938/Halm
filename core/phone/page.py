@@ -10,7 +10,7 @@ PAGE = r"""<!DOCTYPE html>
 <html lang="zh-CN" data-theme="light" data-fs="md">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#ffffff" id="themeMeta">
 <title>Agent 手机端</title>
 <style>
@@ -30,13 +30,14 @@ PAGE = r"""<!DOCTYPE html>
   html[data-fs="lg"] { --fs: 17px; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { height: 100%; }
-  /* 手机键盘：body 钉死在视口上。Android 输入框获得焦点时浏览器会整页上推，
-     body 不 fixed 的话顶栏被推出屏幕、收起键盘也不归位（得两指缩放才回正常比例）。
-     --vvh 由脚本按 visualViewport 高度写入，键盘收起后回满屏。 */
+  html { -webkit-text-size-adjust: 100%; }
+  /* 手机键盘：高度跟着「看得见的那块」（visualViewport）走。
+     别用 position:fixed 钉 body —— iPhone 上 fixed 的 body 在键盘起落或页面缩放时会错位
+     （顶栏被顶出屏幕、按钮跑到边上，收起键盘也不复原）。 */
   body { margin: 0; background: var(--bg); color: var(--ink); font-size: var(--fs);
     font-family: -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
     display: flex; flex-direction: column; overflow: hidden;
-    position: fixed; inset: 0; width: 100%; height: var(--vvh, 100%);
+    height: var(--vvh, 100%);
     touch-action: manipulation; overscroll-behavior: none; }
   .wrap { width: 100%; max-width: 720px; margin: 0 auto; height: 100%; display: flex; flex-direction: column; min-height: 0; }
 
@@ -217,6 +218,12 @@ PAGE = r"""<!DOCTYPE html>
   #stop { flex: 0 0 auto; background: none; color: var(--warn); border: 1px solid var(--warn); border-radius: 12px;
     padding: 9px 13px; font-size: var(--fs); white-space: nowrap; font-family: inherit; }
   #attach { flex: 0 0 auto; background: var(--chip); border: 1px solid var(--line); border-radius: 12px; width: 40px; height: 38px; font-size: 17px; color: var(--ink); }
+  /* iPhone：输入控件字号低于 16px 时，Safari 一聚焦就自动放大整页，收起键盘也不还原
+     ——表现就是「打完字画面变大、顶栏跑没、得两指缩放才回正常比例」。
+     把可聚焦控件的字号兜到 16px，这个自动缩放就不会触发。 */
+  @supports (-webkit-touch-callout: none) {
+    input, textarea, select { font-size: max(16px, var(--fs)); }
+  }
   .thumbs { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 0 8px; }
   .thumbs .thumb { position: relative; width: 62px; height: 62px; }
   .thumbs .thumb img { width: 62px; height: 62px; object-fit: cover; border-radius: 10px; display: block; }
@@ -477,16 +484,19 @@ const voiceDiag = $("voiceDiag"), setMeta = $("setMeta"), setErr = $("setErr");
 const probeBtn = $("probeModels"), probeMeta = $("probeMeta");
 let probedModels = [];       // 这次探测捞回来的清单，点「保存」才一起入库
 
-// ── 视口：软键盘弹起/收起时把壳钉在「看得见的那块」上 ──────────
+// ── 视口：软键盘弹起/收起时把壳对齐到「看得见的那块」 ──────────
 // 手机浏览器弹键盘时 layout viewport 不动、visualViewport 缩小，还会把整页偷偷上推；
-// 这里按可视高度写 --vvh，并每次把页面滚回原点，键盘收起后自动复原。
+// 这里按可视高度写 --vvh，并（只在没缩放时）把页面推回原点，键盘收起后自动复原。
 const vv = window.visualViewport;
 function fixViewport() {
-  const h = Math.round(vv ? vv.height : window.innerHeight);
+  const h = Math.round(vv && vv.height ? vv.height : window.innerHeight);
   document.documentElement.style.setProperty("--vvh", h + "px");
-  if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
-  const se = document.scrollingElement;
-  if (se && (se.scrollTop || se.scrollLeft)) { se.scrollTop = 0; se.scrollLeft = 0; }
+  // 页面被缩放时（scale≠1）不能硬归零：那时 fixed/absolute 的基准已经变了，归零只会更错位
+  if (!vv || Math.abs((vv.scale || 1) - 1) < 0.01) {
+    if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+    const se = document.scrollingElement;
+    if (se && (se.scrollTop || se.scrollLeft)) { se.scrollTop = 0; se.scrollLeft = 0; }
+  }
 }
 if (vv) {
   vv.addEventListener("resize", fixViewport);
@@ -494,6 +504,10 @@ if (vv) {
 }
 window.addEventListener("resize", fixViewport);
 window.addEventListener("orientationchange", () => setTimeout(fixViewport, 260));
+// iPhone 键盘起落时 visualViewport 的回调有时晚一拍，聚焦/失焦后再补两次
+document.addEventListener("focusin", () => { setTimeout(fixViewport, 120); setTimeout(fixViewport, 420); });
+document.addEventListener("focusout", () => { setTimeout(fixViewport, 120); setTimeout(fixViewport, 420); });
+// 双指缩放故意不拦：万一页面还是被缩放（系统级的放大手势），留着这个手势让人能自己缩回来。
 fixViewport();
 const btnSave = $("btnSave"), btnCancel = $("btnCancel"), newSessionBtn = $("newSession");
 const autoBtn = $("autoBtn"), autoSheet = $("autoSheet"), closeAuto = $("closeAuto");
