@@ -15,9 +15,9 @@ import re
 import time
 from pathlib import Path
 
-from ...readers import size_text
-from ..registry import resolve, tool, resolve_write
-from . import fs as _fs
+from core.readers import size_text
+from core.tools.registry import resolve, tool, resolve_write
+from core.tools.builtin import fs as _fs
 
 DOCX = ".docx"
 XLSX = ".xlsx"

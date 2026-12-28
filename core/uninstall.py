@@ -396,7 +396,7 @@ def backup_root() -> Path:
     就是这么干的——一次全量回归把卸载护栏刚导出的 `.reg` 全抹了，连目录都没了）。
     真备份不能住在随时会被清理的房子里，所以物理隔开。
     """
-    from . import config
+    from core.infra import config
     return Path(config.data_dir("regbackups"))
 
 

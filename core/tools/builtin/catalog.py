@@ -9,9 +9,9 @@
 **中文名从哪来**：借 `core/toolnames.py` 那张界面表。这样做是故意的——模型说出口
 的中文名和你在设置页看到的一致，两边对得上账。
 """
-from ... import toolnames
-from .. import registry
-from ..registry import tool
+from core import toolnames
+from core.tools import registry
+from core.tools.registry import tool
 
 BRIEF = 26          # 每行描述的字数上限：全量列出来也不能把上下文吃穿
 

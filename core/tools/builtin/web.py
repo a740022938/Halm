@@ -10,8 +10,8 @@ import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 
-from .. import registry
-from ..registry import tool
+from core.tools import registry
+from core.tools.registry import tool
 
 DEFAULT_URL = "http://127.0.0.1:8888"
 DEFAULT_COUNT = 6
@@ -45,7 +45,7 @@ def _get(query: str, lang: str = None, time_range: str = None,
         params["categories"] = categories
     url = f"{_endpoint()}/search?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={"User-Agent": "halm/0.1"})
-    from ... import httpopener, proxy
+    from core import httpopener, proxy
     opener = (httpopener.direct_opener() if httpopener.is_local_url(url)
               else proxy.proxy_opener())
     with opener.open(req, timeout=25) as r:
@@ -242,7 +242,7 @@ def _fetch(url: str) -> tuple:
         "Accept": "text/html,application/xhtml+xml,text/plain;q=0.8,*/*;q=0.5",
         "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.7",
     })
-    from ... import proxy
+    from core import proxy
     with proxy.proxy_opener().open(req, timeout=20) as r:
         ctype = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         charset = r.headers.get_content_charset()

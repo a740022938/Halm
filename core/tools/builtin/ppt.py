@@ -12,10 +12,10 @@ PPT 文字住在「幻灯片 → 形状 → 文本框 → 段落 → 字符块(r
 import re
 from pathlib import Path
 
-from ...readers import size_text
-from ..registry import resolve, tool
-from . import fs as _fs
-from .office_patch import _cant_write, _show
+from core.readers import size_text
+from core.tools.registry import resolve, tool
+from core.tools.builtin import fs as _fs
+from core.tools.builtin.office_patch import _cant_write, _show
 
 PPTX = ".pptx"
 

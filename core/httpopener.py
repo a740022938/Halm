@@ -21,7 +21,7 @@ from __future__ import annotations
 import urllib.parse
 import urllib.request
 
-from . import proxy
+from core import proxy
 
 # 回环与本机占位地址。口径与 engine.LOCAL_HOSTS 对齐，别两边各说一套。
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1", "0.0.0.0", "127.0.0.0",

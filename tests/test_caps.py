@@ -15,7 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PySide6.QtWidgets import QApplication                       # noqa: E402
 
-from core import config, events, tools                           # noqa: E402
+from core import tools
+from core.infra import config, events
 from core.agent import Agent, SYSTEM_CHAT_TMPL, SYSTEM_TMPL      # noqa: E402
 import ui.dialogs.settings as S                                  # noqa: E402
 

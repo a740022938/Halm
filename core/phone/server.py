@@ -30,8 +30,8 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from core import (artifacts, attach, config, convert, events, launchers, personas,
-                  tools, tts as tts_engine)
+from core import artifacts, attach, convert, launchers, personas, tools, tts as tts_engine
+from core.infra import config, events
 from core.phone import netutil, page
 from core.phone.remote import RemoteAgent
 

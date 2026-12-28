@@ -66,9 +66,9 @@ class LLMClient:
         on_reasoning(piece) 只在服务端返回推理内容时被调用。
         on_metrics(meta) 报这一轮的速度账：流式里约 0.25s 一次，final=True 那次定稿。
         """
-        from . import attach
-        from . import config as cfgmod
-        from . import engine
+        from core import attach
+        from core.infra import config as cfgmod
+        from core.infra import engine
 
         p = cfgmod.active(self.cfg)
         idle = float(p.get("idle_timeout") or 180)
@@ -119,7 +119,7 @@ class LLMClient:
                 method="POST",
             )
             # 本机模型直连，绕过任何代理；云端端点仍走环境/系统代理。
-            from . import httpopener
+            from core import httpopener
             return httpopener.open(url, req, p["request_timeout"])
 
         def explain(e, body: str) -> ModelError:
@@ -229,7 +229,7 @@ class LLMClient:
                             slot["function"]["arguments"] += fn["arguments"]
 
         except urllib.error.URLError as e:
-            from . import offline
+            from core import offline
             raise ModelError(
                 offline.hint(self.cfg, p["name"], e.reason,
                              url=p.get("base_url", ""))) from None

@@ -19,7 +19,7 @@ sys.path.insert(0, ".")
 
 from PIL import Image, ImageDraw, ImageFont, ImageFilter  # noqa: E402
 
-from core import config                               # noqa: E402
+from core.infra import config
 from core.client import LLMClient                     # noqa: E402
 
 FONT = "C:/Windows/Fonts/arial.ttf"

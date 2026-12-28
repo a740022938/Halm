@@ -20,8 +20,8 @@ import sys
 import time
 from datetime import datetime
 
-from .. import registry
-from ..registry import tool
+from core.tools import registry
+from core.tools.registry import tool
 
 # 显卡类在注册表里的固定路径（Display 适配器类 GUID）
 _GPU_CLASS = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
@@ -88,7 +88,7 @@ def _gb(n) -> str:
 
 def _run_ps(script: str, timeout: int = _PS_TIMEOUT) -> str:
     """跑一段 PowerShell，回 stdout 文本。解释器挑选复用 shell 工具那一套。"""
-    from . import shell as shell_mod
+    from core.tools.builtin import shell as shell_mod
     exe = shell_mod._shell_exe()
     p = subprocess.run(
         [exe, "-NoProfile", "-NonInteractive", "-Command", script],

@@ -13,7 +13,7 @@
 """
 import re
 
-from . import artifacts
+from core import artifacts
 
 MAX_GOAL_CHARS = 200      # 最初目标留多长
 MAX_ARTIFACTS = 6

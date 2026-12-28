@@ -8,7 +8,8 @@ import threading
 from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtWidgets import QApplication, QMenu
 
-from core import config, discover, engine, tools
+from core import discover, tools
+from core.infra import config, engine
 from ui import theme
 
 

@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from .logging import problem
+from core.infra.logging import problem
 
 DEFAULT_URL = "http://127.0.0.1:8888"
 STATE: dict = {"tried": None, "ok": None, "why": ""}   # 本进程只尝试拉起一次
@@ -29,7 +29,7 @@ def _cfg(cfg: dict = None) -> dict:
     if cfg is not None:
         return dict(cfg.get("web") or {})
     try:
-        from . import config
+        from core.infra import config
 
         return dict((config.load().get("web") or {}))
     except Exception:                                       # noqa: BLE001
@@ -44,7 +44,7 @@ def ping(cfg: dict = None, timeout: float = 2.0) -> bool:
     """只问一句「在不在」，不查东西（查东西费引擎额度、也慢）。"""
     try:
         req = urllib.request.Request(url(cfg) + "/", headers={"User-Agent": "halm"})
-        from . import httpopener
+        from core import httpopener
         with httpopener.open(url(cfg), req, timeout) as r:
             return r.status == 200
     except Exception:                                       # noqa: BLE001
@@ -61,7 +61,7 @@ def search(query: str, cfg: dict = None, count: int = 6, language: str = "zh-CN"
         f"{url(cfg)}/search?" + urllib.parse.urlencode(params),
         headers={"User-Agent": "halm/0.1"},
     )
-    from . import httpopener
+    from core import httpopener
     with httpopener.open(url(cfg), req, 25) as r:
         return json.loads(r.read().decode("utf-8", "replace"))
 

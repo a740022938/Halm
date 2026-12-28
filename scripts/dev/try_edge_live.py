@@ -27,7 +27,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from core import config, events, tools          # noqa: E402
+from core import tools
+from core.infra import config, events
 
 _TMP = Path(tempfile.mkdtemp(prefix="edge-"))
 config.DATA_DIR = _TMP / "data"

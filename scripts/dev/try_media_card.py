@@ -23,7 +23,8 @@ from PySide6.QtWidgets import QApplication, QLabel        # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 
-from core import config, events, mcp, tools               # noqa: E402
+from core import mcp, tools
+from core.infra import config, events
 from core.agent import Agent                              # noqa: E402
 from ui.widgets.chat_view import ArtifactCard, ChatView    # noqa: E402
 

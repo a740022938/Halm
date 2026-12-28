@@ -18,7 +18,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 os.chdir(ROOT)
 
-from core import config, mcp, tools                      # noqa: E402
+from core import mcp, tools
+from core.infra import config
 
 ok = fail = 0
 fails = []

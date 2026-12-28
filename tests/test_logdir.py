@@ -16,7 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core import config, logging as logmod, batch, fsbatch, jobs  # noqa: E402
+from core import batch, fsbatch, jobs
+from core.infra import config, logging as logmod
 
 ok = 0
 bad = 0

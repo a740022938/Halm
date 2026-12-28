@@ -15,7 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core import attach, config, tools, tts  # noqa: E402
+from core import attach, tools, tts
+from core.infra import config
 from core.phone import PhoneServer, RemoteAgent  # noqa: E402
 
 checks = []

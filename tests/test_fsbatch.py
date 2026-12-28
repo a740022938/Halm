@@ -254,7 +254,7 @@ def main() -> int:
 
     # ---------------------------------------------------------- 12. 产物目录图片补标记
     print("\n[12] 拷进产物目录的图片登记成产物卡")
-    from core import config as cfg_mod
+    from core.infra import config as cfg_mod
     from core import artifacts as art_mod
     old_data_dir = cfg_mod.DATA_DIR
     cfg_mod.DATA_DIR = tmp

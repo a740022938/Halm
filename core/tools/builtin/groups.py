@@ -10,9 +10,9 @@
     挂起（这里）      只是这一轮没下发，省上下文；挂上就走，下次任务回到默认
     权限（ACCESS）    挡住了不给用，报错时说明该升到哪一档
 """
-from ... import toolnames
-from .. import registry
-from ..registry import tool
+from core import toolnames
+from core.tools import registry
+from core.tools.registry import tool
 
 PARAMS = {
     "type": "object",

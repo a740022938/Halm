@@ -4,7 +4,7 @@
 """
 from PySide6.QtCore import QTimer
 
-from core import config
+from core.infra import config
 
 
 class NoteMixin:

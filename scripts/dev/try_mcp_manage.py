@@ -19,7 +19,8 @@ from PySide6.QtCore import Qt, QTimer  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QCheckBox, QLabel,  # noqa: E402
                                QScrollArea)
 
-from core import config, tools  # noqa: E402
+from core import tools
+from core.infra import config
 from ui import theme  # noqa: E402
 from ui.dialogs.settings import SettingsDialog  # noqa: E402
 from ui.main_window import MainWindow  # noqa: E402

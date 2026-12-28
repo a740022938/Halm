@@ -11,8 +11,8 @@
 """
 import time
 
-from ... import store
-from ..registry import tool
+from core.infra import store
+from core.tools.registry import tool
 
 ROLE_ZH = {"user": "用户", "assistant": "我", "note": "系统提示"}
 MSG_CAP = 500          # 单条消息回给模型的上限

@@ -22,7 +22,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from core import config, desktop, events, tools  # noqa: E402
+from core import desktop, tools
+from core.infra import config, events
 from core.agent import Agent  # noqa: E402
 from core.session import Session  # noqa: E402
 

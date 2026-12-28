@@ -9,12 +9,12 @@ import shutil
 import time
 from pathlib import Path
 
-from ...readers import dispatch as read_any
-from ...readers import size_text
-from .. import registry
-from ..registry import resolve, resolve_write, tool
-from ... import config
-from ...logging import problem
+from core.readers import dispatch as read_any
+from core.readers import size_text
+from core.tools import registry
+from core.tools.registry import resolve, resolve_write, tool
+from core.infra import config
+from core.infra.logging import problem
 
 BACKUP_ROOT = config.ROOT / "data" / "backups"
 MAX_BACKUPS = 100                      # 保留最近多少个备份批次

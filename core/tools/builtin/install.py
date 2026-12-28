@@ -7,9 +7,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ... import install
-from ..registry import tool
-from .jobs import job_run
+from core import install
+from core.tools.registry import tool
+from core.tools.builtin.jobs import job_run
 
 
 @tool(
@@ -45,7 +45,7 @@ def install_app(path: str, silent: str = "", verify: str = "",
     dst = Path(str(path or "").strip().strip('"')).expanduser()
     if not dst.is_absolute():
         # 相对路径按工作目录算（和别的文件工具一致），绝对路径原样用
-        from ..registry import WORK_DIR
+        from core.tools.registry import WORK_DIR
         dst = WORK_DIR / dst
     msi_log = str(dst) + ".install.log" if str(dst).lower().endswith(".msi") else ""
     try:

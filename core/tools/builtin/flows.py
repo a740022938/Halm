@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import json
 
-from ... import flows
-from ..registry import tool
+from core import flows
+from core.tools.registry import tool
 
 
 @tool(

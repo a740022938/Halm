@@ -28,7 +28,7 @@ import socket
 from ctypes import wintypes
 from pathlib import Path
 
-from . import desktop
+from core import desktop
 
 # ---------------------------------------------------------------- 进程列表
 

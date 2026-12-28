@@ -13,10 +13,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ...readers import size_text
-from ..registry import resolve, tool
-from . import fs as _fs
-from .office import _num
+from core.readers import size_text
+from core.tools.registry import resolve, tool
+from core.tools.builtin import fs as _fs
+from core.tools.builtin.office import _num
 
 # 纯色板：多系列时按顺序取，不至于每次都是默认那几条撞色
 _PALETTE = ["#4C78A8", "#F58518", "#54A24B", "#E45756", "#72B7B2", "#B279A2"]

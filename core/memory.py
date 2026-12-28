@@ -14,8 +14,8 @@ import shutil
 import time
 from pathlib import Path
 
-from . import config
-from .logging import problem
+from core.infra import config
+from core.infra.logging import problem
 
 PATH: Path = config.ROOT / "data" / "memory.md"
 BACKUP_DIR: Path = config.ROOT / "data" / "memory.bak"

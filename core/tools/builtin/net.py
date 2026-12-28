@@ -5,8 +5,8 @@
 """
 from __future__ import annotations
 
-from ... import net
-from ..registry import tool
+from core import net
+from core.tools.registry import tool
 
 MAX_SHOW = 3000          # 正文给模型看的上限字数，剩下的说「还有多少字」
 
@@ -29,7 +29,7 @@ def _auth_headers(url: str, headers: dict | None) -> dict:
     if any(k.lower() == "authorization" for k in h):
         return h
     try:
-        from ... import config
+        from core.infra import config
         cfg = config.load()
     except Exception:                                # noqa: BLE001
         return h

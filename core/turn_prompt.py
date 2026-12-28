@@ -16,12 +16,12 @@
 """
 import json
 
-from . import (abilities, artifacts, context, events, jobs, journal, personas,
-               summary, tools, toolnames)
-from .agent_prompt import (SMALL_TMPL, SYSTEM_CHAT_TMPL, SYSTEM_TMPL, _local_identity,
+from core import abilities, artifacts, context, jobs, personas, summary, tools, toolnames
+from core.infra import events, journal
+from core.agent_prompt import (SMALL_TMPL, SYSTEM_CHAT_TMPL, SYSTEM_TMPL, _local_identity,
                            jobs_brief, wire_message)
-from .logging import log, problem
-from .tools import registry as treg
+from core.infra.logging import log, problem
+from core.tools import registry as treg
 
 
 class TurnScaffold:

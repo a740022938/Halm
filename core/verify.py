@@ -201,7 +201,7 @@ def _check_memory(a: dict, lines: list, bad: list) -> None:
     forget 说删了 → 文件里就不该再有；remember 说记了 → 文件里该有。
     措辞被改过（remember 有时会顺手改写）不算假账，记一笔「没核」就够。
     """
-    from . import memory        # 放在函数里：别让 verify 和 memory 在导入期互相牵
+    from core import memory        # 放在函数里：别让 verify 和 memory 在导入期互相牵
 
     want = _squash(a.get("memory"))
     if not want:

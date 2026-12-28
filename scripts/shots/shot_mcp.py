@@ -8,7 +8,8 @@ sys.path.insert(0, str(ROOT))
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from core import config, mcpcfg  # noqa: E402
+from core import mcpcfg
+from core.infra import config
 from ui import theme  # noqa: E402
 from ui.dialogs.mcp_manage import McpDialog  # noqa: E402
 

@@ -16,8 +16,8 @@
     grant  临时放行一个目录（需用户确认，回执通道在 agent 侧）
     revoke 移除本次会话的一个临时放行
 """
-from .. import registry
-from ..registry import tool, list_roots, grant_root, revoke_root
+from core.tools import registry
+from core.tools.registry import tool, list_roots, grant_root, revoke_root
 
 PARAMS = {
     "type": "object",

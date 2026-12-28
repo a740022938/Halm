@@ -24,7 +24,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from .logging import problem
+from core.infra.logging import problem
 
 # 语言优先级：中文优先（我们主要读中文资料），再退英文
 LANG_ORDER = ("zh-Hans-CN", "zh-Hans", "en-US")

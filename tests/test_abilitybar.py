@@ -19,7 +19,8 @@ sys.path.insert(0, str(ROOT))
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from core import abilities, agent_prompt, config, presets  # noqa: E402
+from core import abilities, agent_prompt, presets
+from core.infra import config
 from core.session import Session  # noqa: E402
 from core.tools import registry as treg  # noqa: E402
 from core.tools.loader import load_builtin  # noqa: E402

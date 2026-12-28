@@ -9,7 +9,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core import config                                    # noqa: E402
+from core.infra import config
 
 PASS = FAIL = 0
 

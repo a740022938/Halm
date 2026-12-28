@@ -13,7 +13,7 @@ import hashlib
 import re
 from pathlib import Path
 
-from .logging import problem
+from core.infra.logging import problem
 
 PREFIX = "att://"
 
@@ -36,7 +36,7 @@ DIR: Path | None = None
 
 
 def root() -> Path:
-    from . import config
+    from core.infra import config
     p = Path(DIR) if DIR else config.data_dir() / "attachments"
     p.mkdir(parents=True, exist_ok=True)
     return p

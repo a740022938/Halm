@@ -8,10 +8,11 @@
 """
 import time
 
-from . import config, context, discover, events, journal, memory, store, tools
-from .agent_prompt import _is_local_endpoint
-from .logging import log
-from .session import Session
+from core import context, discover, memory, tools
+from core.infra import config, events, journal, store
+from core.agent_prompt import _is_local_endpoint
+from core.infra.logging import log
+from core.session import Session
 
 
 class StateMixin:

@@ -4,7 +4,7 @@ import os
 import time
 from pathlib import Path
 
-from . import config
+from core.infra import config
 
 
 def log_dir() -> Path:

@@ -21,7 +21,8 @@ from PySide6.QtWidgets import (
     QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from core import config, dlengine, mcpcfg
+from core import dlengine, mcpcfg
+from core.infra import config
 from ui.widgets.launch_bar import LauncherBar
 
 ROLE = Qt.UserRole

@@ -11,7 +11,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QPlainTextEdit, QScrollArea,
                                QVBoxLayout, QWidget)
 
-from core import config
+from core.infra import config
 
 ACCESS_ITEMS = [
     ("read", "只读"),

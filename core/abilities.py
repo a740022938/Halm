@@ -89,7 +89,7 @@ def available(group: str) -> bool:
     没有就是那台插头没配（或没起来注册），按钮点亮了也调不到一件东西——
     界面要照着这个说实话，而不是让用户点开一片空。
     """
-    from .tools import registry as treg
+    from core.tools import registry as treg
 
     return group in treg.groups()
 

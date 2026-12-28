@@ -260,7 +260,7 @@ def pick(text: str, cfg: dict = None, base=None) -> tuple:
 
     None 表示「全量下发」（配置里关掉了懒加载）；场景名列表空着表示没认出来、用的基础组。
     """
-    from . import config as _cfg
+    from core.infra import config as _cfg
 
     cfg = cfg or {}
     lazy = _cfg.lazy_groups(cfg)          # false 时给 None：老行为，全量

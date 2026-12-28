@@ -14,7 +14,7 @@ import os
 import re
 from pathlib import Path
 
-from .validate import validate
+from core.tools.validate import validate
 
 REGISTRY: dict = {}
 WORK_DIR = Path.cwd()
@@ -169,7 +169,7 @@ def configure(cfg: dict) -> None:
     ACCESS = a if a in ALLOWED_MODES else "standard"
     # 调度层（超时 / 缓存 / 重试）跟着同一份配置走；延迟导入避免循环依赖。
     try:
-        from . import dispatch
+        from core.tools import dispatch
         dispatch.configure(cfg)
     except Exception:                    # noqa: BLE001
         pass
@@ -281,7 +281,7 @@ def is_inside(path_str: str) -> bool:
 def _guard_root() -> Path:
     """写禁区的基准目录：项目根（延迟导入，避免 registry ↔ config 循环依赖）。"""
     try:
-        from .. import config
+        from core.infra import config
         return Path(config.ROOT)
     except Exception:                    # noqa: BLE001
         return Path.cwd()

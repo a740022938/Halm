@@ -18,7 +18,8 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QMessageBox,
                                QPushButton, QVBoxLayout, QWidget)
 
-from core import attach, config, profile, store
+from core import attach, profile
+from core.infra import config, store
 
 
 def _size(n: int) -> str:

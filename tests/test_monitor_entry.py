@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from core import config  # noqa: E402
+from core.infra import config
 
 _tmp = Path(tempfile.mkdtemp(prefix="agent-mon-"))
 config.CONFIG_FILE = _tmp / "config.json"

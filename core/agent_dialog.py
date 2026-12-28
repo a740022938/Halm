@@ -8,9 +8,9 @@
 """
 import time
 
-from . import events
-from .logging import log
-from .tools import registry as treg
+from core.infra import events
+from core.infra.logging import log
+from core.tools import registry as treg
 
 
 class DialogsMixin:

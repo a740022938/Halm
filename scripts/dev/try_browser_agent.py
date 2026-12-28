@@ -4,7 +4,7 @@ import time
 
 sys.path.insert(0, ".")
 
-from core import config                                    # noqa: E402
+from core.infra import config
 import core.mcp as mcp                                     # noqa: E402
 import core.tools as tools                                 # noqa: E402
 from core.agent import Agent                               # noqa: E402

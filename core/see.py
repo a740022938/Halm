@@ -30,7 +30,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from . import desktop, ocr
+from core import desktop, ocr
 
 # 一次最多报多少行字给模型。整屏密密麻麻几百行全倒过去，等于把上下文填满还看不清重点
 SHOW_LINES = 40

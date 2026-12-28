@@ -15,8 +15,8 @@ from __future__ import annotations
 import re
 import time
 
-from ... import jobs
-from ..registry import tool
+from core import jobs
+from core.tools.registry import tool
 
 # 非画面信号：跟 core/probes.py 的类型一一对应。
 SIGNALS = (
@@ -385,7 +385,7 @@ def job_tail(id: str = "", lines: int = 12) -> str:
     if state in ("done", "failed") and code is not None:
         facts.append(f"退出码 {code}")
         try:
-            from ... import install
+            from core import install
             cmd_s = str(job.get("cmd") or "")
             facts.append(install.explain(int(code), install.kind_of(cmd_s)))
         except Exception:                                # noqa: BLE001

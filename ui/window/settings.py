@@ -5,7 +5,8 @@
 """
 from PySide6.QtWidgets import QDialog
 
-from core import config, tools
+from core import tools
+from core.infra import config
 from ui.dialogs.settings import SettingsDialog
 
 

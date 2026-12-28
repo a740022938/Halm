@@ -78,7 +78,7 @@ def _probe(url: str, timeout: float) -> tuple[str, int, str]:
     try:
         req = urllib.request.Request(url, headers={"Accept": "application/json"})
         # 本机端点直连绕代理，避免回环请求被外部代理劫持回 503。
-        from . import httpopener
+        from core import httpopener
         with httpopener.open(url, req, timeout) as r:
             if r.status == 200:
                 return ("ok", 200, "")

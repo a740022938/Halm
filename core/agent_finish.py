@@ -8,8 +8,9 @@
 """
 import json
 
-from . import events, handoff, journal, pending
-from .logging import log
+from core import handoff, pending
+from core.infra import events, journal
+from core.infra.logging import log
 
 
 class FinishMixin:

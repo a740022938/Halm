@@ -18,7 +18,7 @@ import ctypes
 import threading
 import time
 
-from . import desktop
+from core import desktop
 
 _u32 = ctypes.windll.user32
 _u32.GetForegroundWindow.restype = ctypes.c_void_p

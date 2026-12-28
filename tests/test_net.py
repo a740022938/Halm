@@ -246,7 +246,7 @@ def main() -> int:
 
     # ---------------------------------------------------------- 9b. 自动带 key
     print("\n[9b] 命中已登记服务自动带 key")
-    from core import config
+    from core.infra import config
     real_load = config.load
     config.load = lambda: {"providers": {
         "loc": {"base_url": "http://127.0.0.1:8080/v1", "api_key": "sk-test-123"},

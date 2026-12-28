@@ -10,8 +10,8 @@ Qt 的富文本是 HTML 子集，不支持 flex、line-height 之外的复杂 CS
 import html
 import re
 
-from . import syntax
-from .palette import LIGHT
+from core import syntax
+from core.palette import LIGHT
 
 _CODE = re.compile(r"`([^`\n]+)`")
 _BOLD = re.compile(r"\*\*(.+?)\*\*")

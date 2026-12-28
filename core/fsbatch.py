@@ -20,8 +20,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from .logging import log_dir
-from .tools import registry
+from core.infra.logging import log_dir
+from core.tools import registry
 
 MAX_ITEMS = 500                 # 一次最多动这么多，防手滑
 # 日志/撤销账不再写死 data/logs：走 logging.log_dir()，测试期间指到临时目录
@@ -244,7 +244,7 @@ def run(p: dict) -> dict:
                 if p["on_exists"] != "overwrite":
                     res["failed"].append({**r, "why": "目标已存在，没覆盖"})
                     continue
-                from .tools.builtin.fs import _backup
+                from core.tools.builtin.fs import _backup
                 backup = _backup(dst) or ""
 
             if op == "rename":

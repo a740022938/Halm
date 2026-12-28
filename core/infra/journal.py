@@ -16,9 +16,9 @@ import os
 import time
 from pathlib import Path
 
-from .logging import problem
+from core.infra.logging import problem
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 DIR = ROOT / "data" / "runs"
 
 # 同一轮最多自动接几次。接不动的原因往往是模型本身卡死，
@@ -62,7 +62,7 @@ def clear(session_id: str) -> None:
         _path(session_id).unlink(missing_ok=True)
     except Exception as e:                    # noqa: BLE001
         # 删不掉就留着一份旧账，下次可能被当成「还能接」的断点——要留痕。
-        problem("core.journal.clear", f"{session_id} {type(e).__name__}: {e}")
+        problem("core.infra.journal.clear", f"{session_id} {type(e).__name__}: {e}")
 
 
 def usable(rec: dict, session) -> bool:
@@ -87,7 +87,7 @@ def usable(rec: dict, session) -> bool:
         if int(rec.get("answered", -1)) != n:
             return False
     except Exception as e:                    # noqa: BLE001
-        problem("core.journal.usable", e)
+        problem("core.infra.journal.usable", e)
         return False
     msgs = session.messages
     # 末尾可能挂着 note（自检证据、上一轮"接上断点"的提示），它们不是对话内容，
@@ -146,7 +146,7 @@ def usable_open(rec: dict, session) -> bool:
     except Exception as e:                    # noqa: BLE001
         # 判不出来就按「没在继续」走是对的，但要留痕：会话/账目结构变了样
         # 会让用户明明说了「继续」，壳却当没这回事。
-        problem("core.journal.usable_open", e)
+        problem("core.infra.journal.usable_open", e)
         return False
 
 

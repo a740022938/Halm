@@ -23,9 +23,10 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import config, desktop, execenv, execproc, flows, logging as logmod, probes
-from .logging import problem
-from .tools import registry
+from core import desktop, execenv, execproc, flows, probes
+from core.infra import config, logging as logmod
+from core.infra.logging import problem
+from core.tools import registry
 
 ROOT = Path(__file__).resolve().parents[1]
 # 测试期间（回归脚本设了 AGENT_LOG_DIR）任务账和跑批产物也一起改道，
@@ -843,7 +844,7 @@ class Scheduler:
         check_note = ""
         if ok and str(j.get("verify") or "").strip():
             try:
-                from . import install
+                from core import install
                 good, check_note = install.check(j.get("verify") or "")
                 ok = good
             except Exception as e:                       # noqa: BLE001

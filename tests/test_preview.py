@@ -162,7 +162,7 @@ ok(not calls, "双击不闪预览——这就是「点一下闪两次」那个 b
 
 print("\n[7] 主窗口：出产物 → 右栏换预览、底行出角标")
 from ui.main_window import MainWindow                            # noqa: E402
-from core import events                                          # noqa: E402
+from core.infra import events
 
 w = MainWindow()
 w.resize(1280, 900)

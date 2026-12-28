@@ -103,7 +103,7 @@ ROOT_NAME = "artifacts"
 
 def dir_of(session_id: str, create: bool = False) -> Path:
     """这个会话的产物目录。不建目录也能算出来（提示词里要提前告诉模型）。"""
-    from core import config
+    from core.infra import config
 
     sid = str(session_id or "").strip() or "_"
     d = Path(config.DATA_DIR) / ROOT_NAME / sid

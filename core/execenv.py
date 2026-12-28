@@ -44,7 +44,7 @@ def _apply_proxies(out: dict) -> None:
     原环境里可能挂着已经失效的代理地址（换网后旧手机共享地址），子进程的
     git / pip / 脚本不能跟着走死代理，先剥干净再按探测结果重写。
     """
-    from . import proxy
+    from core import proxy
 
     for k in list(out):
         if k.lower() in _PROXY_KEYS:

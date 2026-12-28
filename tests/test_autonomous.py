@@ -17,7 +17,8 @@ sys.path.insert(0, str(ROOT))
 
 from core.tools import registry                      # noqa: E402
 from core.tools.loader import load_builtin           # noqa: E402
-from core import projects, pending, events, config          # noqa: E402
+from core import projects, pending
+from core.infra import events, config
 from core.autonomous import critic, guard, task as taskmod  # noqa: E402
 from core.autonomous.runtime import (                # noqa: E402
     Runtime, clean_plan, _plan_tool_allow)

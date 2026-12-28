@@ -21,7 +21,8 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core import attach, config, execproc  # noqa: E402
+from core import attach, execproc
+from core.infra import config
 from core.tools import registry  # noqa: E402
 from core.tools.registry import report, resolve, tool  # noqa: E402
 

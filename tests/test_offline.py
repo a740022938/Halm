@@ -14,7 +14,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core import config, offline  # noqa: E402
+from core import offline
+from core.infra import config
 from core.client import LLMClient, ModelError  # noqa: E402
 
 checks = []

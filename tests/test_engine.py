@@ -1,4 +1,4 @@
-"""core.engine：端点抽象。界面不该知道谁在监听那个 URL。
+"""core.infra.engine：端点抽象。界面不该知道谁在监听那个 URL。
 
 第八十四刀起这一层**只连、不起、也不杀**：`profiles/switch/stop/status` 连同
 `core/llamasrv.py`、`ui/srv_worker.py` 一起拆了。所以末尾那组「启停」用例换成了
@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core import engine                                        # noqa: E402
+from core.infra import engine
 
 N = 0
 

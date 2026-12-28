@@ -17,8 +17,8 @@ OCR 一个都认不出来（真机实测，放大 1/2/4/6 倍，纯数字块 0 �
 """
 from __future__ import annotations
 
-from ... import uia
-from ..registry import tool
+from core import uia
+from core.tools.registry import tool
 
 
 @tool(

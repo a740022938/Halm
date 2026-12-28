@@ -24,7 +24,8 @@ sys.path.insert(0, str(ROOT))
 
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QSlider   # noqa: E402
 
-from core import artifacts, events                                        # noqa: E402
+from core import artifacts
+from core.infra import events
 from core.agent import Agent                                              # noqa: E402
 from ui.widgets import chat_view as cv                                    # noqa: E402
 from ui.widgets.chat_view import ArtifactCard, ChatView                    # noqa: E402

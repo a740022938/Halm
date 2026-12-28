@@ -12,7 +12,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from core import config, discover                            # noqa: E402
+from core import discover
+from core.infra import config
 
 ok = 0
 bad = []

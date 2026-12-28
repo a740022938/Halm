@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core import config  # noqa: E402
+from core.infra import config
 
 OK = 0
 BAD = 0

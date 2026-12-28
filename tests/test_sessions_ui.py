@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox  # noqa: E402
 
-from core import config, store  # noqa: E402
+from core.infra import config, store
 from core.session import Session  # noqa: E402
 
 checks = []

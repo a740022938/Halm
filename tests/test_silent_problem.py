@@ -24,7 +24,8 @@ sys.path.insert(0, str(ROOT))
 _TMP = Path(tempfile.mkdtemp(prefix="silenttest-"))
 os.environ["AGENT_LOG_DIR"] = str(_TMP)
 
-from core import attach, config, execproc, jobs, journal, logging as logmod  # noqa: E402
+from core import attach, execproc, jobs
+from core.infra import config, journal, logging as logmod
 from core import mcp, memory, pending, searxng  # noqa: E402
 
 ok = 0
@@ -161,7 +162,7 @@ logmod.clear_problems()
 bad_cfg = _TMP / "cfg-broken.json"
 bad_cfg.write_text("{坏", encoding="utf-8")
 chk("config._read 坏文件还是返回空 dict", config._read(bad_cfg) == {})
-chk("config._read 出声（带文件名）", last_where() == "core.config._read[cfg-broken.json]",
+chk("config._read 出声（带文件名）", last_where() == "core.infra.config._read[cfg-broken.json]",
     last_where())
 logmod.clear_problems()
 chk("config._read 文件不存在时返回空", config._read(_TMP / "nope.json") == {})
@@ -225,7 +226,7 @@ journal._path = lambda sid: BoomPath(f"{sid}.json")
 try:
     journal.clear("s1")                       # 不抛就是对的
     chk("journal.clear 降级不抛", True)
-    chk("journal.clear 出声", last_where() == "core.journal.clear", last_where())
+    chk("journal.clear 出声", last_where() == "core.infra.journal.clear", last_where())
 finally:
     journal._path = saved_jpath
 

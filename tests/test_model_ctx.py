@@ -13,7 +13,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PySide6.QtWidgets import QApplication                      # noqa: E402
 
-from core import config, context                                # noqa: E402
+from core import context
+from core.infra import config
 import ui.dialogs.settings as S                                 # noqa: E402
 
 ok = 0

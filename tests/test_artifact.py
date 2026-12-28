@@ -28,7 +28,8 @@ sys.path.insert(0, str(ROOT))
 from PySide6.QtWidgets import QApplication                              # noqa: E402
 from PIL import Image                                                  # noqa: E402
 
-from core import artifacts, attach, events, tools                        # noqa: E402
+from core import artifacts, attach, tools
+from core.infra import events
 from core.agent import Agent                                            # noqa: E402
 from ui.main_window import MainWindow                                   # noqa: E402
 from ui.widgets import chat_view as cv                                  # noqa: E402

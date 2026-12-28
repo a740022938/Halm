@@ -10,7 +10,7 @@ import importlib.util
 import sys
 from pathlib import Path
 
-from .. import config
+from core.infra import config
 
 _LOADED: set = set()
 

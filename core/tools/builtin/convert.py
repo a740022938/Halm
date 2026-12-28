@@ -4,10 +4,10 @@
   模型这一轮想要什么，看后缀就知道（`to="mp3"` 就是抽音轨），分三个反而要它先判
   「这是视频还是音频」——它判错就白跑一趟。一个工具，后缀即命令。
 """
-from ... import convert as _c
-from ... import media as _m
-from ...readers import size_text
-from ..registry import resolve, tool
+from core import convert as _c
+from core import media as _m
+from core.readers import size_text
+from core.tools.registry import resolve, tool
 
 
 def _pct(before: int, after: int) -> str:

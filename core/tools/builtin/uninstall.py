@@ -10,8 +10,8 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from ... import uninstall
-from ..registry import tool
+from core import uninstall
+from core.tools.registry import tool
 
 
 @tool(

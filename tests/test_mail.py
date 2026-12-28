@@ -91,7 +91,8 @@ class Server(socketserver.ThreadingTCPServer):
 
 
 def main():
-    from core import config, mail
+    from core import mail
+    from core.infra import config
     from core.tools import loader, registry
     from core.toolnames import ZH
 

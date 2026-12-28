@@ -19,7 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from core.agent import Agent            # noqa: E402
-from core import events, tools, watchdog  # noqa: E402
+from core import tools, watchdog
+from core.infra import events
 
 PASS = FAIL = 0
 
@@ -75,7 +76,7 @@ def call(name, args=None, cid="c1"):
 
 
 def main() -> int:
-    from core import config
+    from core.infra import config
     cfg = config.load()
     # 真实工作目录是 D:\agent-work，读项目里的 README 会越界；
     # 这里照界面上「额外目录」的做法把项目根加进去，不绕开权限闸门。

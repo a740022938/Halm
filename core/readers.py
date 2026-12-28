@@ -13,7 +13,7 @@ from pathlib import Path
 
 import time
 
-from . import attach, ocr, shortcut
+from core import attach, ocr, shortcut
 
 MAX_FILE_MB = 80                       # 超过这个大小直接拒绝，读进来也是灾难
 MAX_TEXT = 200_000                     # 解析出的全文上限（字符）
@@ -68,7 +68,7 @@ def read_pdf(f: Path, max_chars: int, offset: int, pages: str = "") -> str:
     """
     from pypdf import PdfReader
 
-    from . import ocr
+    from core import ocr
 
     r = PdfReader(str(f))
     total = len(r.pages)

@@ -8,7 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from core import config, tools  # noqa: E402
+from core import tools
+from core.infra import config
 
 checks = []
 

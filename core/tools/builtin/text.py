@@ -1,5 +1,5 @@
 """文本统计类工具。"""
-from ..registry import resolve, tool
+from core.tools.registry import resolve, tool
 
 
 @tool(

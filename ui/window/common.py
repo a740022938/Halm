@@ -2,7 +2,7 @@
 
 被探针、状态条、模型菜单、发送链路等多个簇共用，抽到最底层 mixin。
 """
-from core import config
+from core.infra import config
 
 
 class CommonMixin:

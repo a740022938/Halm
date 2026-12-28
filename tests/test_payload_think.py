@@ -10,7 +10,7 @@ import sys
 
 sys.path.insert(0, r"D:\Halm")
 
-from core import config as cfgmod
+from core.infra import config as cfgmod
 from core import httpopener
 from core.client import LLMClient
 

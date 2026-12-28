@@ -10,7 +10,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core import config, readers, shortcut, toolnames, tools  # noqa: E402
+from core import readers, shortcut, toolnames, tools
+from core.infra import config
 from core import attach                                 # noqa: E402
 
 # 截图 / 存图的测试要改道：不改的话每跑一次就往 data\attachments 落几张哈希命名的孤儿。

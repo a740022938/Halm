@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..tools import registry
+from core.tools import registry
 
 EVIDENCE_LINES = 30
 
@@ -151,7 +151,7 @@ def _artifact_set(artifacts: list[dict] | None) -> set[str]:
 
 def _default_runner(cmd: str, cwd: str, timeout: int) -> dict:
     """默认执行通道：复用 shell 的一次性进程，不另起 subprocess。"""
-    from ..tools.builtin import shell
+    from core.tools.builtin import shell
     return shell.exec_once(cmd, cwd=cwd, timeout=timeout)
 
 

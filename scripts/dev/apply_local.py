@@ -6,7 +6,8 @@ import sys
 
 sys.path.insert(0, ".")
 
-from core import config, discover                            # noqa: E402
+from core import discover
+from core.infra import config
 
 P = "config/config.json"
 cfg = config.load()

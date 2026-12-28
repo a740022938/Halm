@@ -8,9 +8,10 @@ import time
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QInputDialog, QMessageBox
 
-from core import attach, journal, store
+from core import attach
+from core.infra import journal, store
 from core.autonomous import task as auto_task
-from core.logging import log
+from core.infra.logging import log
 from core.session import Session
 
 from ui.autonomous_worker import AutonomousWorker

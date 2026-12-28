@@ -12,7 +12,8 @@ from PySide6.QtWidgets import (
     QScrollArea, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from core import abilities, config, jobs, mcpcfg, searxng, store, tools
+from core import abilities, jobs, mcpcfg, searxng, tools
+from core.infra import config, store
 from core.agent import Agent
 from core.phone import PhoneServer, netutil
 from core.session import Session

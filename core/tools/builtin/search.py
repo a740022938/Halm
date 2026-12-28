@@ -13,8 +13,8 @@ import os
 import re
 from pathlib import Path
 
-from ..registry import resolve, tool
-from .fs import NOISE_DIRS
+from core.tools.registry import resolve, tool
+from core.tools.builtin.fs import NOISE_DIRS
 
 # 默认只搜这些后缀：源码、文档、配置、日志。要别的就自己传 glob
 TEXT_EXT = {

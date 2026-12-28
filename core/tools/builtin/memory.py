@@ -3,9 +3,9 @@
 开工时记忆已经自动注入 system prompt，不用模型主动查；
 recall 是给「想找更早某条细节」用的。
 """
-from ... import memory as mem
-from ... import pending
-from ..registry import tool
+from core import memory as mem
+from core import pending
+from core.tools.registry import tool
 
 
 @tool(

@@ -18,7 +18,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from . import media as _m
+from core import media as _m
 
 VIDEO_OUT = {".mp4", ".mkv", ".mov", ".webm", ".avi", ".flv"}
 AUDIO_OUT = {".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus", ".wma"}

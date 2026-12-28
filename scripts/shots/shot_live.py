@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT))
 from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from core import config, events  # noqa: E402
+from core.infra import config, events
 from core.session import Session  # noqa: E402
 from ui import i18n, theme  # noqa: E402
 

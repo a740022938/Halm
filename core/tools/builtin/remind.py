@@ -11,8 +11,8 @@ from __future__ import annotations
 import time
 from datetime import datetime, timedelta
 
-from ... import jobs
-from ..registry import tool
+from core import jobs
+from core.tools.registry import tool
 
 
 def _parse_when(at: str, in_minutes: int, daily: str) -> dict:

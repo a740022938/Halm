@@ -4,7 +4,8 @@
 不反向改内核状态。需要人工拍板的（危险操作、多选提问、目录放行）走模态弹窗，
 工作线程在那边等结果。
 """
-from core import artifacts, attach, config, events
+from core import artifacts, attach
+from core.infra import config, events
 from core.autonomous import task as auto_task
 
 from ui.dialogs.approval import build as build_approval

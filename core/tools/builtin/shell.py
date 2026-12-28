@@ -18,9 +18,10 @@ import threading
 import time
 from pathlib import Path
 
-from ... import config, execenv, execproc
-from .. import registry
-from ..registry import tool
+from core import execenv, execproc
+from core.infra import config
+from core.tools import registry
+from core.tools.registry import tool
 
 MARK = "__DOUBAO_SHELL_END__"
 MAX_OUT = config.exec_cfg("max_out", 6000)
@@ -319,7 +320,7 @@ class _Session:
         head = " ".join((text.splitlines() or [""])[0].split())[:24]
         title = f"转后台·{head}" if head else "前台超时转后台"
         try:
-            from ... import jobs
+            from core import jobs
             job = jobs.add("run", cmd=run_cmd, cwd=cwd,
                            timeout=config.exec_cfg("background_timeout", 3600),
                            title=title)

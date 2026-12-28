@@ -7,7 +7,8 @@ sys.path.insert(0, ".")
 
 from PIL import Image, ImageDraw                             # noqa: E402
 
-from core import attach, config, context                   # noqa: E402
+from core import attach, context
+from core.infra import config
 import core.tools as tools                                  # noqa: E402
 from core.agent import Agent                                 # noqa: E402
 from core.session import Session                             # noqa: E402

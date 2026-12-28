@@ -14,7 +14,8 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ROOT = Path(__file__).resolve().parents[1]
 
-from core import execenv, logging as logmod  # noqa: E402
+from core import execenv
+from core.infra import logging as logmod
 from core import proxy  # noqa: E402
 
 OK = 0

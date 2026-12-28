@@ -15,7 +15,7 @@ import urllib.request                                        # noqa: E402
 
 from PIL import Image, ImageDraw                             # noqa: E402
 
-from core import config                                      # noqa: E402
+from core.infra import config
 from core.client import LLMClient                            # noqa: E402
 
 # 服务端真实 id

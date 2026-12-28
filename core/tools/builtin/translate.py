@@ -1,8 +1,9 @@
 """整篇文档翻译工具：一份文件进，一份译文副本出。"""
 from pathlib import Path
 
-from ... import config, translate
-from ..registry import resolve, tool
+from core import translate
+from core.infra import config
+from core.tools.registry import resolve, tool
 
 
 @tool(

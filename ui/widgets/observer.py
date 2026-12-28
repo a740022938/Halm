@@ -17,7 +17,8 @@ from PySide6.QtWidgets import (
     QScrollArea, QSplitter, QVBoxLayout, QWidget,
 )
 
-from core import artifacts, attach, events
+from core import artifacts, attach
+from core.infra import events
 from core.autonomous import task as taskmod
 from ui import theme
 from ui.widgets.chat_view import (

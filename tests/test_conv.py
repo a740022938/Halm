@@ -11,7 +11,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core import config, convert, media, tools  # noqa: E402
+from core import convert, media, tools
+from core.infra import config
 from core.tools import registry  # noqa: E402
 from core.tools.builtin import fs  # noqa: E402
 

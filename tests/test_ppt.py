@@ -11,7 +11,8 @@ sys.path.insert(0, str(ROOT))
 
 from pptx import Presentation  # noqa: E402
 
-from core import config, tools, verify  # noqa: E402
+from core import tools, verify
+from core.infra import config
 from core.tools import registry  # noqa: E402
 from core.tools.builtin import fs  # noqa: E402
 

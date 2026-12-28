@@ -19,7 +19,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from core import config, discover, events                      # noqa: E402
+from core import discover
+from core.infra import config, events
 from core.agent import Agent, wire_message                     # noqa: E402
 
 OK = 0

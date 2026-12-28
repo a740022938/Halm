@@ -61,7 +61,7 @@ from PySide6.QtMultimedia import QMediaPlayer                    # noqa: E402
 from PySide6.QtTest import QTest                                 # noqa: E402
 from PySide6.QtWidgets import QApplication                       # noqa: E402
 
-from core import config                                          # noqa: E402
+from core.infra import config
 from ui.widgets import chat_view                                 # noqa: E402
 from ui.widgets.player import MediaPane                          # noqa: E402
 from ui.widgets.preview import PreviewPanel                      # noqa: E402

@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit,
 )
 
-from core import config
+from core.infra import config
 
 
 class NewProviderDialog(QDialog):

@@ -10,7 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core import config, events, tools  # noqa: E402
+from core import tools
+from core.infra import config, events
 from core.agent import Agent  # noqa: E402
 
 TASK = ("三步走：① 列一下工作目录里有哪些文件；② 统计每个 .txt 文件各多少行；"

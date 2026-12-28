@@ -4,7 +4,8 @@
 """
 import threading
 
-from core import config, discover, engine, mcp, searxng, tools
+from core import discover, mcp, searxng, tools
+from core.infra import config, engine
 
 
 class ProbesMixin:

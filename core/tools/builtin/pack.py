@@ -17,9 +17,9 @@ import time
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from ...readers import size_text
-from ..registry import resolve, tool, resolve_write
-from . import fs as _fs
+from core.readers import size_text
+from core.tools.registry import resolve, tool, resolve_write
+from core.tools.builtin import fs as _fs
 
 # 单个条目超过这个尺寸就不解（正常文档不会有，防的是恶意的"解出来撑爆盘"）
 MAX_ENTRY = 4 * 1024 * 1024 * 1024

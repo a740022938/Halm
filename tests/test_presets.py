@@ -21,7 +21,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core import config, presets  # noqa: E402
+from core import presets
+from core.infra import config
 from core import tools  # noqa: E402
 from core.tools import registry as treg  # noqa: E402
 from core.tools.loader import load_builtin  # noqa: E402

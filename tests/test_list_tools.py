@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import core.tools as tools                                  # noqa: E402
-from core import config                                     # noqa: E402
+from core.infra import config
 from core.tools import registry as treg                      # noqa: E402
 from core.tools.loader import load_builtin                   # noqa: E402
 

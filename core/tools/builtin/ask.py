@@ -4,8 +4,8 @@
 ASK_HANDLER：那边会把当前线程挂起，等界面把答案送回来。
 所以没有界面（纯命令行、测试脚本）时调用它会直接报错。
 """
-from .. import registry
-from ..registry import tool
+from core.tools import registry
+from core.tools.registry import tool
 
 
 def _norm(options) -> list:

@@ -5,7 +5,8 @@ data\\artifacts\\<会话id> 这个专用目录，目录外的文件一个不碰�
 """
 from PySide6.QtWidgets import QMessageBox
 
-from core import artifacts, personas, store
+from core import artifacts, personas
+from core.infra import store
 from core.tools import registry as tools
 
 from ui.window.controls import _human_size

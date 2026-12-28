@@ -1,8 +1,9 @@
 """邮件工具：出草稿（.eml）、看邮件文件、真发（SMTP，需授权码）。"""
 from pathlib import Path
 
-from ... import config, mail
-from ..registry import resolve, tool
+from core import mail
+from core.infra import config
+from core.tools.registry import resolve, tool
 
 
 def _mail_cfg() -> dict:
@@ -48,7 +49,7 @@ def mail_draft(to: str, subject: str, body: str, attach: str = "", cc: str = "",
     if (out or "").strip():
         dst = resolve(out)
     else:
-        from .. import registry
+        from core.tools import registry
         dst = Path(registry.WORK_DIR) / f"草稿-{mail.safe_name(subject)}.eml"
     try:
         mail.write_draft(m, dst)

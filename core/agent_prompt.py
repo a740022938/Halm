@@ -19,8 +19,9 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from . import abilities, attach, config, memory, ocr, pending, presets, projects, store
-from .tools import registry as treg
+from core import abilities, attach, memory, ocr, pending, presets, projects
+from core.infra import config, store
+from core.tools import registry as treg
 
 def jobs_brief(ev: list) -> str:
     """把「后台任务跑完了」的待播报整理成给模型看的一小段话。

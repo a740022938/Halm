@@ -29,7 +29,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from core import config, events, pending, projects, tools  # noqa: E402
+from core import pending, projects, tools
+from core.infra import config, events
 from core.autonomous import guard, task as taskmod         # noqa: E402
 from core.autonomous.runtime import Runtime                 # noqa: E402
 from core.session import Session                            # noqa: E402

@@ -25,7 +25,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from core.agent import Agent        # noqa: E402
-from core import events, watchdog   # noqa: E402
+from core import watchdog
+from core.infra import events
 
 PASS = FAIL = 0
 

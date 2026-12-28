@@ -18,7 +18,7 @@ from types import SimpleNamespace  # noqa: E402
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from core import events  # noqa: E402
+from core.infra import events
 from core.autonomous import task as taskmod  # noqa: E402
 from ui.main_window import MainWindow  # noqa: E402
 import ui.widgets.observer as obsmod  # noqa: E402

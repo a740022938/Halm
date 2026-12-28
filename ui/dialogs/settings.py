@@ -17,7 +17,8 @@ from PySide6.QtWidgets import (
     QTabWidget, QVBoxLayout, QWidget,
 )
 
-from core import config, discover
+from core import discover
+from core.infra import config
 from core.client import LLMClient
 from ui.dialogs.mcp_manage import McpDialog
 from ui.dialogs.new_provider import NewProviderDialog

@@ -5,8 +5,8 @@
 - 项目卡记这个项目本身：路径、技术栈、启动方式、关键文件、已知坑、未决问题。
 开工时当前工作目录命中的那张卡已经自动带上，load_project 是给「翻别的项目卡」用的。
 """
-from ... import projects
-from ..registry import tool
+from core import projects
+from core.tools.registry import tool
 
 _FIELDS_SCHEMA = {
     "stack": {"type": "string", "description": "技术栈 / 依赖，如 Python 3.13、PySide6、纯标准库内核"},

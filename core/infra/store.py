@@ -17,8 +17,9 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, secret
-from .session import Session, gist_of
+from core import secret
+from core.infra import config
+from core.session import Session, gist_of
 
 SUBDIR = "sessions"
 # id 会被拼进路径，先验再用：只认自家生成的样子（时间戳 + 随机尾巴）

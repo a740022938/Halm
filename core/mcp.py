@@ -25,7 +25,7 @@ import threading
 import time
 from pathlib import Path
 
-from .logging import problem
+from core.infra.logging import problem
 
 PROTOCOL = "2025-06-18"
 CLIENT_INFO = {"name": "halm", "version": "0.1"}
@@ -58,7 +58,7 @@ class Server:
     """一个 MCP server 进程。懒启动：第一次真要用了才拉。"""
 
     def __init__(self, name: str, spec: dict, log_dir: Path = None):
-        from . import mcpcfg
+        from core import mcpcfg
         self.name = name
         # 占位符（{py}/{shell}/{data}）在这里换一次真路径：全仓只有 `Server` 会开进程，
         # 收在这一处才不会出现「探测看到的是 A、真跑起来是 B」。配置里照旧存占位符。
@@ -212,7 +212,7 @@ class Server:
         # 优雅退出后仍没散：按进程树杀透，别留孙进程孤儿
         try:
             if p.poll() is None:
-                from . import execproc
+                from core import execproc
                 execproc.kill_tree(pid)
         except Exception:                                 # noqa: BLE001
             pass
@@ -332,7 +332,7 @@ def _save_image(item: dict) -> str:
         data = base64.b64decode(raw)
         if len(data) < 64:                 # 空图或坏图，别当附件塞进去
             return ""
-        from . import attach
+        from core import attach
         return attach.save_bytes(data, ext)
     except Exception as e:                     # noqa: BLE001
         # 存不下不该让整轮崩，但也不能当没发生过：界面上凭空少一张图，
@@ -350,8 +350,8 @@ class Manager:
 
     def load(self, cfg: dict, log_dir: Path = None) -> list:
         """按配置建 server 对象并尽量握手。返回错误列表（不抛）。"""
-        from . import mcpcfg
-        from .tools import registry
+        from core import mcpcfg
+        from core.tools import registry
 
         mcpcfg.migrate(cfg)                  # 就地升级（幂等），返回值只是「动过没有」
         spec_all = (cfg.get("mcp") or {}).get("servers") or {}

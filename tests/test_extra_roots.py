@@ -14,7 +14,8 @@ sys.path.insert(0, str(ROOT))
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from core import config, tools  # noqa: E402
+from core import tools
+from core.infra import config
 from core.tools import registry as treg  # noqa: E402
 import ui.dialogs.settings as S  # noqa: E402
 

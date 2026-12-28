@@ -16,9 +16,9 @@ import tempfile
 import time
 from pathlib import Path
 
-from ... import attach, desktop, flows, uia
-from .. import registry
-from ..registry import tool
+from core import attach, desktop, flows, uia
+from core.tools import registry
+from core.tools.registry import tool
 
 # 最近一次截图的原点（虚拟桌面上的坐标）和放大倍数。
 # 多屏时图上坐标要加这个偏移才能落到真屏幕；用 region 截小块时会放大 2 倍，
@@ -220,7 +220,7 @@ def _ocr_lines_for(im, scale: int) -> str:
     **坐标不除缩放**：这里给的就是图上坐标，和模型点图报的坐标同一套；
     缩放和原点都由 mouse_act 的 _abs 统一换算。这里再除一遍就是除两次，点会偏到左上角。
     """
-    from ... import see
+    from core import see
     try:
         boxes = see.from_image(im)
     except Exception as e:                        # noqa: BLE001
@@ -262,7 +262,7 @@ def _ocr_lines_for(im, scale: int) -> str:
 )
 def click_text(text: str, window: str = "", index: int = 0, button: str = "left",
                exact: bool = False, dry_run: bool = False, wait: float = 0.8) -> str:
-    from ... import see
+    from core import see
     want = str(text or "").strip()
     if not want:
         return "要给 text——画面上那段字是什么。"
@@ -386,7 +386,7 @@ def clip_ocr() -> str:
     im, note = desktop.clipboard_image()
     if im is None:
         return note or "剪贴板里读不到图。"
-    from ... import ocr as _ocr
+    from core import ocr as _ocr
     err = _ocr.available()
     if err:
         return f"图上不了——{err}"

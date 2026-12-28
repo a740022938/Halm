@@ -7,7 +7,8 @@ import time
 
 sys.path.insert(0, ".")
 
-from core import config, searxng                             # noqa: E402
+from core import searxng
+from core.infra import config
 import core.tools as tools                                   # noqa: E402
 from core.agent import Agent                                 # noqa: E402
 from core.session import Session                             # noqa: E402

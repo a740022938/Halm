@@ -45,7 +45,7 @@ VISION_HINTS = ("vision", "-vl", "vl-", "4o", "omni", "llava", "minicpm-v", "gem
 def _get(url: str, key: str, timeout: float = 10) -> dict:
     req = urllib.request.Request(
         url, headers={"Authorization": f"Bearer {key or 'sk-local'}"})
-    from . import httpopener
+    from core import httpopener
     with httpopener.open(url, req, timeout) as r:
         return json.loads(r.read().decode("utf-8", "replace"))
 
@@ -56,7 +56,7 @@ def _post(url: str, key: str, body: dict, timeout: float = 10) -> dict:
         headers={"Content-Type": "application/json",
                  "Authorization": f"Bearer {key or 'sk-local'}"},
         method="POST")
-    from . import httpopener
+    from core import httpopener
     with httpopener.open(url, req, timeout) as r:
         return json.loads(r.read().decode("utf-8", "replace"))
 
@@ -261,7 +261,7 @@ def guess_vision(model: str) -> bool:
 def probe_tools(base_url: str, api_key: str = "", model: str = "",
                 timeout: float = 60.0):
     """实测会不会调工具。返回 (bool, 说明)。"""
-    from .client import LLMClient
+    from core.client import LLMClient
 
     cfg = {"provider": "probe", "providers": {"probe": {
         "label": "probe", "base_url": base_url, "model": model,

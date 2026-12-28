@@ -27,30 +27,30 @@ UI / 测试 / 脚本照旧 `agent._ask(...)`、`from core.agent import wire_mess
 import threading
 import time
 
-from . import (config, context, events, journal, nudge, route, secret, smalltalk,
-               tools, verify, watchdog)
-from .client import LLMClient
-from .logging import log
-from .session import Session
-from .tools import registry as treg
-from .tools import dispatch
+from core import context, nudge, route, secret, smalltalk, tools, verify, watchdog
+from core.infra import config, events, journal
+from core.client import LLMClient
+from core.infra.logging import log
+from core.session import Session
+from core.tools import registry as treg
+from core.tools import dispatch
 
 # 提示词模板、消息拼装、记忆/会话摘要——搬家到 agent_prompt（纯函数，不碰 self）。
 # 这里保留同名 re-export：测试与脚本一直 `from core.agent import wire_message`，
 # 拆分不该让它们改一行。新代码请直接从 core.agent_prompt 取。
-from .agent_prompt import (ATTACH_RE, EMPTY_RETRY, SMALL_TMPL, SYSTEM_CHAT_TMPL,
+from core.agent_prompt import (ATTACH_RE, EMPTY_RETRY, SMALL_TMPL, SYSTEM_CHAT_TMPL,
                            SYSTEM_TMPL, _cap_digest, _groups_for,
                            _is_local_endpoint, _local_identity, images_text,
                            jobs_brief, memory_digest, _ui_args, wire_message)
 
 # mixin：`Agent` 只剩循环骨架，四块各自可单独读、单独改（成员名一个没变，
 # UI/测试/脚本照旧 `agent._ask(...)`）。
-from .agent_dialog import DialogsMixin
-from .agent_emit import EmitMixin
-from .agent_finish import FinishMixin
-from .agent_state import StateMixin
-from .agent_tools import LoopToolsMixin
-from .turn_prompt import TurnScaffold
+from core.agent_dialog import DialogsMixin
+from core.agent_emit import EmitMixin
+from core.agent_finish import FinishMixin
+from core.agent_state import StateMixin
+from core.agent_tools import LoopToolsMixin
+from core.turn_prompt import TurnScaffold
 
 
 class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,

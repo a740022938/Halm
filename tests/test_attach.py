@@ -15,7 +15,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PIL import Image                                        # noqa: E402
 
-from core import agent, attach, config, context, session      # noqa: E402
+from core import agent, attach, context, session
+from core.infra import config
 
 # 附件库改到临时目录：这里要存好几张图验证去重，落进用户真正的 data\attachments
 # 就是几张按哈希命名的孤儿（每跑一次多一点，没人会去手工清）。

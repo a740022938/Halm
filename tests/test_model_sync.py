@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from PySide6.QtGui import QShowEvent                        # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox           # noqa: E402
 
-from core import config                                        # noqa: E402
+from core.infra import config
 import ui.dialogs.settings as S                                 # noqa: E402
 
 ok = 0

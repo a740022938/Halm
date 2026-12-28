@@ -42,7 +42,7 @@ def human(n: float) -> str:
 
 
 def _opener(allow_insecure: bool):
-    from . import proxy
+    from core import proxy
     ctx = None
     if allow_insecure:
         ctx = ssl.create_default_context()

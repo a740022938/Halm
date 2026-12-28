@@ -10,7 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from core import attach, config, events, tools  # noqa: E402
+from core import attach, tools
+from core.infra import config, events
 from core.agent import Agent  # noqa: E402
 from core.session import Session  # noqa: E402
 

@@ -11,9 +11,10 @@ import os
 import subprocess
 import sys
 
-from ... import config, execenv, execproc
-from .. import registry
-from ..registry import resolve, tool
+from core import execenv, execproc
+from core.infra import config
+from core.tools import registry
+from core.tools.registry import resolve, tool
 
 _seq = itertools.count(1)
 MAX_OUT = config.exec_cfg("max_out", 6000)

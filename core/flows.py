@@ -16,7 +16,8 @@ import re
 import time
 from pathlib import Path
 
-from . import attach, desktop, logging as logmod
+from core import attach, desktop
+from core.infra import logging as logmod
 
 ROOT = Path(__file__).resolve().parents[1]
 DIR = ROOT / "data" / "flows"           # live：用户自己录的，面板上只列这里
@@ -172,14 +173,14 @@ def _window_boxes(window: str):
     实现在 core/see.py，工具层的 click_text 用的是同一份——两份实现一定会漂移。
     这里要的是**窗口内相对坐标**（录制时记的 dx,dy 就是相对的），所以 absolute=False。
     """
-    from . import see                                        # 延迟导入，别拖慢启动
+    from core import see                                        # 延迟导入，别拖慢启动
     boxes, origin, _title, _size = see.window_boxes(str(window or ""), absolute=False)
     return boxes, origin
 
 
 def _text_hits(window: str, needle: str) -> list[tuple[int, int]]:
     """窗口里这段字在哪（屏幕坐标，取每行中心）。找不到就是空列表。"""
-    from . import see
+    from core import see
     boxes, (wx, wy) = _window_boxes(str(window or ""))
     return [(wx + h["cx"], wy + h["cy"]) for h in see.match(boxes, needle)]
 
@@ -546,7 +547,7 @@ def _one(do: str, st: dict, vars: dict) -> str:
     if do == "click_ui":
         win = render(st.get("window") or "", vars)
         want = render(st.get("name") or "", vars)
-        from . import uia                       # 延迟导入：comtypes 起得慢，不用不加载
+        from core import uia                       # 延迟导入：comtypes 起得慢，不用不加载
         if not uia.available():
             raise StepFail(uia.status())
         ok, say, _pt = uia.click(win, want, exact=bool(st.get("exact")))
@@ -557,7 +558,7 @@ def _one(do: str, st: dict, vars: dict) -> str:
     if do == "expect_ui":
         win = render(st.get("window") or "", vars)
         want = render(st.get("contains") or st.get("name") or "", vars)
-        from . import uia
+        from core import uia
         if not uia.available():
             raise StepFail(uia.status())
         names = [i["name"] for i in uia.controls(win)]
@@ -570,7 +571,7 @@ def _one(do: str, st: dict, vars: dict) -> str:
         win = render(st.get("window") or "", vars)
         who = render(st.get("name") or "", vars)
         val = render(st.get("text", ""), vars)
-        from . import uia                       # 延迟导入：comtypes 起得慢
+        from core import uia                       # 延迟导入：comtypes 起得慢
         if not uia.available():
             raise StepFail(uia.status())
         ok, say, _pt = uia.set_value(win, who, val,
@@ -582,7 +583,7 @@ def _one(do: str, st: dict, vars: dict) -> str:
     if do == "expect_value":
         win = render(st.get("window") or "", vars)
         who = render(st.get("name") or "", vars)
-        from . import uia
+        from core import uia
         if not uia.available():
             raise StepFail(uia.status())
         got_ok, got = uia.read_value(win, who)
@@ -681,7 +682,7 @@ def _one(do: str, st: dict, vars: dict) -> str:
         cmd = render(st.get("command", ""), vars)
         if not cmd.strip():
             return ""
-        from .tools.builtin import shell                 # 延迟导入，避开循环
+        from core.tools.builtin import shell                 # 延迟导入，避开循环
         try:
             out = shell.run_shell(cmd, timeout=int(st.get("timeout") or 120))
         except Exception as e:                           # noqa: BLE001
@@ -691,7 +692,7 @@ def _one(do: str, st: dict, vars: dict) -> str:
 
     if do == "shot":
         im, ox, oy = desktop.grab()
-        from . import attach
+        from core import attach
         import io
         buf = io.BytesIO()
         im.save(buf, "PNG")

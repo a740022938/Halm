@@ -179,7 +179,7 @@ with mock.patch.object(st.config, "data_dir", return_value=tmp), \
     chk("宽限期里按钮也是灰的", not panel_y.clean.isEnabled())
 
 print("— 设置页第四页 —")
-from core import config as cfg_mod  # noqa: E402
+from core.infra import config as cfg_mod
 from ui.dialogs.settings import SettingsDialog  # noqa: E402
 
 sd = SettingsDialog({"providers": {}, "provider": "local"})

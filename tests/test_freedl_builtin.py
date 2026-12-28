@@ -66,7 +66,7 @@ ok(fd.PORT != 8787, "壳内副本不占 8787（那是用户自己那份 FreeDL �
 eq(fd.BASE, "http://127.0.0.1:%d" % fd.PORT, "BASE 跟着 PORT 走")
 
 print("— 插头身份 —")
-from core import config as shellcfg                                   # noqa: E402
+from core.infra import config as shellcfg
 spec = (mcpcfg.servers_of(shellcfg.load()) or {}).get("freedl") or {}
 eq(spec.get("owner"), "shell", "配置里标成壳自带")
 ok(mcpcfg.looks_builtin("freedl", spec), "形状上也认成壳自带")

@@ -5,7 +5,7 @@ import sys
 
 sys.path.insert(0, ".")
 
-from core import config                                  # noqa: E402
+from core.infra import config
 from core.client import LLMClient                        # noqa: E402
 
 cfg = config.load()

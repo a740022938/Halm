@@ -8,8 +8,8 @@ import ctypes
 import subprocess
 from ctypes import wintypes
 
-from . import config
-from .logging import problem
+from core.infra import config
+from core.infra.logging import problem
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 

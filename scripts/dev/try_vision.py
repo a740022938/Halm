@@ -8,7 +8,7 @@ sys.path.insert(0, ".")
 
 from PIL import Image, ImageDraw                             # noqa: E402
 
-from core import config                                      # noqa: E402
+from core.infra import config
 from core.client import LLMClient, ModelError                 # noqa: E402
 
 # 画一张只有数字的图，答对才算真看见（猜不出来）

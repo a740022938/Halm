@@ -17,10 +17,10 @@ import sys
 import time
 from pathlib import Path
 
-from ... import config
-from ...readers import size_text
-from .. import registry
-from ..registry import resolve, tool
+from core.infra import config
+from core.readers import size_text
+from core.tools import registry
+from core.tools.registry import resolve, tool
 
 _seq = itertools.count(1)
 MAX_TIMEOUT = 600

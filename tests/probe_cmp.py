@@ -53,9 +53,9 @@ def prep():
 
 
 def main():
-    from core import config
+    from core.infra import config
     from core import agent as agent_mod
-    from core import events as ev
+    from core.infra import events as ev
     from core.session import Session
     from core.tools import loader, registry
 

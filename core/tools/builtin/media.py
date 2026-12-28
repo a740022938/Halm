@@ -13,11 +13,12 @@ import re
 import time
 from pathlib import Path
 
-from ... import artifacts, asr, config, convert, mic, tts as tts_engine
-from ... import media as _m
-from ...readers import size_text
-from .. import registry
-from ..registry import resolve, tool
+from core import artifacts, asr, convert, mic, tts as tts_engine
+from core.infra import config
+from core import media as _m
+from core.readers import size_text
+from core.tools import registry
+from core.tools.registry import resolve, tool
 
 FRAME_W = 768          # 帧的长边。再大模型也看不细，只是白占上下文
 MAX_FRAMES = 12
@@ -131,7 +132,7 @@ def video_frames(path: str, n: int = 6, start: str = "", end: str = "",
 
     _m.stamp_frames(got)
     diffs = _m.diff_hint(got)
-    from ... import attach
+    from core import attach
     lines = [f"{_m.summary(info)}｜抽了 {len(got)} 帧（长边 {max(320, min(1280, int(width or FRAME_W)))}px）"]
     if sheet:
         # 联系表：变化看一张就够。单帧仍照给——认字、看细节还得靠原尺寸。

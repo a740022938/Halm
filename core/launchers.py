@@ -36,7 +36,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from core import engine
+from core.infra import engine
 
 # 单独抽出来是为了测试能换掉它——os.startfile 只有 Windows 有，换掉就不用真弹窗口
 _startfile = getattr(os, "startfile", None)

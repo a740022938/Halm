@@ -4,7 +4,7 @@
 """
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from core import config
+from core.infra import config
 
 
 class TrayMixin:

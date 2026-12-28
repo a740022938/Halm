@@ -23,8 +23,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import attach
-from .tools import registry
+from core import attach
+from core.tools import registry
 
 MAX_BODY = 4 * 1024 * 1024          # 最多读 4MB，再多就不要了
 TIMEOUT_DEFAULT = 30
@@ -159,7 +159,7 @@ def request(url: str, method: str = "GET", headers: dict | None = None,
     req = urllib.request.Request(full, data=body, method=m, headers=hdrs)
     t0 = time.time()
     # 本机/回环端点直连绕代理；外部端点走探测到的可用代理（全不通则直连）。
-    from . import httpopener, proxy
+    from core import httpopener, proxy
     try:
         if httpopener.is_local_url(full):
             resp = httpopener.direct_opener().open(req, timeout=to)   # noqa: S310

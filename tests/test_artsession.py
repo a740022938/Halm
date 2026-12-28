@@ -27,7 +27,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")      # 不弹窗
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from core import artifacts, config, store                      # noqa: E402
+from core import artifacts
+from core.infra import config, store
 from core.agent import SYSTEM_CHAT_TMPL, SYSTEM_TMPL, _local_identity  # noqa: E402
 from core.session import Session                               # noqa: E402
 

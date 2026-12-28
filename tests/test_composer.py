@@ -16,7 +16,8 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from core import config, tools  # noqa: E402
+from core import tools
+from core.infra import config
 from core.tools import registry as treg  # noqa: E402
 
 # 别动用户真正的 config.json

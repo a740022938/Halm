@@ -17,10 +17,11 @@ import shutil
 import time
 from pathlib import Path
 
-from .. import config, events, memory, projects
-from ..tools import registry as treg
-from . import critic, guard, task as taskmod
-from .guard import Guard
+from core import memory, projects
+from core.infra import config, events
+from core.tools import registry as treg
+from core.autonomous import critic, guard, task as taskmod
+from core.autonomous.guard import Guard
 
 # 规划轮只给只读工具。下列 read 档工具会挂起等人 / 写记忆 / 改计划面板 /
 # 动态挂组，规划轮一并不给——尤其 enable_group 是放开写工具的口子，不能留。

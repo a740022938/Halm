@@ -64,7 +64,7 @@ def paragraphs(body: str) -> list[str]:
 
 
 def _chat(cfg: dict, lang: str, user_text: str, timeout: float = 180.0) -> str:
-    from .client import LLMClient
+    from core.client import LLMClient
     c = dict(cfg or {})
     prov = (c.get("providers") or {}).get(c.get("provider") or "")
     if isinstance(prov, dict):
@@ -197,7 +197,7 @@ def translate_file(path, to: str, out=None, cfg: dict = None, on_step=None) -> d
         return {"error": f"这篇 {len(text)} 字，超过一次能翻的上限（{MAX_CHARS}）。"
                          "先拆成几篇再来，或者先用 read_file 只取要翻的那几章。"}
     if cfg is None:
-        from . import config as cfgmod
+        from core.infra import config as cfgmod
         cfg = cfgmod.load()
     res = translate_text(text, to, cfg, on_step=on_step)
     if res.get("error"):

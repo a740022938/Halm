@@ -12,7 +12,7 @@ import os
 import re
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 CONFIG_DIR = ROOT / "config"
 CONFIG_FILE = CONFIG_DIR / "config.json"
 DEFAULTS_FILE = CONFIG_DIR / "defaults.json"
@@ -203,8 +203,8 @@ def _read(path: Path) -> dict:
         # 配置文件坏了不能把壳带塌，但**也不能静悄悄当没配过**：整份 providers/key
         # 会退回默认，界面上只是「模型连不上」，根因在这行日志里。
         # 这里延迟导入：logging 模块加载时要 import 本模块。
-        from .logging import problem
-        problem(f"core.config._read[{path.name}]", e)
+        from core.infra.logging import problem
+        problem(f"core.infra.config._read[{path.name}]", e)
         return {}
 
 

@@ -19,7 +19,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import core.tools as tools                                  # noqa: E402
-from core import config, events, toolnames                   # noqa: E402
+from core import toolnames
+from core.infra import config, events
 from core.tools import registry as treg                      # noqa: E402
 from core.tools.loader import load_builtin                   # noqa: E402
 

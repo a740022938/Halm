@@ -15,7 +15,8 @@ import time
 import uuid
 from pathlib import Path
 
-from .. import config, secret
+from core import secret
+from core.infra import config
 
 SUBDIR = "autonomous"
 _TID_OK = re.compile(r"^a[0-9A-Za-z][0-9A-Za-z\-]*$")

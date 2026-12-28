@@ -14,8 +14,9 @@ import threading
 import time
 from typing import Callable
 
-from core import config, context, discover, events, store
-from core.logging import problem
+from core import context, discover
+from core.infra import config, events, store
+from core.infra.logging import problem
 
 # 本地口用的占位密钥：它就是个「不用校验」的记号，不是真钥匙。
 LOCAL_PLACEHOLDER = "sk-local"

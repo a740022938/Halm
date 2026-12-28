@@ -45,7 +45,7 @@ _SICK = {
 
 def _local_others(cfg: dict, used: str) -> list:
     """除当前这台以外的本机后端（只认 127.0.0.1 / localhost 这类地址）。"""
-    from . import engine
+    from core.infra import engine
 
     out = []
     for name in (cfg.get("providers") or {}):
@@ -75,7 +75,7 @@ def hint(cfg: dict, used: str, reason, url: str = "") -> str:
     if kind == "offline" and used != "local":
         say += "云端要网，断了就换本机那条路。"
 
-    from . import engine
+    from core.infra import engine
 
     ups, downs = [], []
     for name, lab, url in _local_others(cfg, used):

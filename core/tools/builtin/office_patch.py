@@ -24,10 +24,10 @@ import os
 import re
 from pathlib import Path
 
-from ...readers import size_text
-from ..registry import resolve, tool, resolve_write
-from . import fs as _fs
-from .office import _num
+from core.readers import size_text
+from core.tools.registry import resolve, tool, resolve_write
+from core.tools.builtin import fs as _fs
+from core.tools.builtin.office import _num
 
 DOCX = ".docx"
 XLSX = ".xlsx"

@@ -5,8 +5,8 @@
 """
 from __future__ import annotations
 
-from ... import batch as batch_mod
-from ..registry import tool
+from core import batch as batch_mod
+from core.tools.registry import tool
 
 
 @tool(

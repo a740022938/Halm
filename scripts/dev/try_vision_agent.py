@@ -11,7 +11,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PIL import Image, ImageDraw                           # noqa: E402
 
-from core import attach, config                             # noqa: E402
+from core import attach
+from core.infra import config
 from core.agent import Agent                                # noqa: E402
 from core.session import Session                            # noqa: E402
 

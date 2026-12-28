@@ -46,7 +46,7 @@ def main() -> int:
 
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     sys.path.insert(0, str(ROOT))
-    from core import config, events            # noqa: E402
+    from core.infra import config, events
 
     config.CONFIG_FILE = cfg_copy
     config.DATA_DIR = tmp / "data"

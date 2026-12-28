@@ -163,7 +163,7 @@ def calibrate(ratio: float, real: int, est: int) -> float:
 # 学过一次就存下来，下次开新会话直接站在正确答案上。
 
 def _ratio_path():
-    from . import config
+    from core.infra import config
     return config.data_dir() / "ctx-ratio.json"
 
 

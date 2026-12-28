@@ -18,8 +18,9 @@ import re
 import time
 from pathlib import Path
 
-from . import config, memory
-from .logging import problem
+from core import memory
+from core.infra import config
+from core.infra.logging import problem
 
 # 测试期间（回归脚本设了 AGENT_LOG_DIR）候选账一起改道，不然跑一趟回归，
 # 真机 data\pending.md 里攒一串 mock 会话的假候选。

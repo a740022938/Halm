@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core import config  # noqa: E402
+from core.infra import config
 from core.client import LLMClient  # noqa: E402
 
 

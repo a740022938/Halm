@@ -278,7 +278,7 @@ def apply_tool_modes(spec: dict, rows) -> dict:
 
 def discover(name: str, spec: dict, log_dir=None):
     """连一次问它有哪些工具。返回 (tools, error)。连不上不抛。"""
-    from . import mcp
+    from core import mcp
     srv = mcp.Server(name or "probe", spec, log_dir)
     try:
         srv.handshake()
@@ -359,7 +359,7 @@ def probe_health(spec: dict, timeout: float = 2.5) -> str:
     label = str(h.get("label") or "服务").strip() or "服务"
     import urllib.error
     import urllib.request
-    from . import httpopener
+    from core import httpopener
     try:
         with httpopener.open(url, urllib.request.Request(url), timeout) as r:
             good = 200 <= getattr(r, "status", 200) < 300
@@ -391,7 +391,7 @@ def roots() -> dict:
     配置里习惯写正斜杠，但 Windows 上拼出来是 `D:\\Halm/mcp/x.py` 这种
     混分隔符——能跑，可日志、报错、界面上看着别扭，且和 `str(Path)` 比不相等。
     """
-    from . import config
+    from core.infra import config
     base = {"{py}": _py(),
             "{shell}": str(config.ROOT),
             "{data}": str(config.DATA_DIR)}

@@ -372,7 +372,7 @@ def main() -> int:
     # 连备份都不做），但工具层原来闷着往下走，最后给一个「压根不存在」的 HKLM 键
     # 贴 ✅「注册表清了」——等于替用户认领了一件没干的事。
     print("\n[8] 工具层：HKLM 目标要当面说清，验收里要摘掉")
-    from core import config as cfgmod
+    from core.infra import config as cfgmod
     from core import tools as tools_mod
     from core.tools.loader import load_builtin
     load_builtin()

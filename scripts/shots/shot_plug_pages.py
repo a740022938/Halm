@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT))
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from core import config  # noqa: E402
+from core.infra import config
 from ui import theme  # noqa: E402
 from ui.dialogs.mcp_manage import McpDialog  # noqa: E402
 from ui.dialogs.settings import SettingsDialog  # noqa: E402

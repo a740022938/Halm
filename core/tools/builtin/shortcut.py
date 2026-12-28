@@ -4,8 +4,8 @@
 这个工具是给它一个明确的入口（模型看到一屏 .lnk 时，直接问「这些指向啥」）。
 """
 
-from ... import shortcut
-from ..registry import resolve, tool
+from core import shortcut
+from core.tools.registry import resolve, tool
 
 
 @tool(

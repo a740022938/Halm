@@ -24,7 +24,8 @@ sys.path.insert(0, str(ROOT))
 from PySide6.QtWidgets import QApplication, QLabel            # noqa: E402
 
 from core import download as dl                              # noqa: E402
-from core import events, toolnames                           # noqa: E402
+from core import toolnames
+from core.infra import events
 from core.tools import registry                              # noqa: E402
 from ui.main_window import MainWindow                        # noqa: E402
 

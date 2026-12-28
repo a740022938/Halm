@@ -15,7 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from core import config, events, tools   # noqa: E402
+from core import tools
+from core.infra import config, events
 from core.agent import Agent             # noqa: E402
 
 BOX = Path("D:/agent-work/office-live")

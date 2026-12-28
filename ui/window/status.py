@@ -3,7 +3,8 @@
 灯答「能不能发消息」，中间行答「这一轮跑到哪」；运行信息面板退休但对象留着，
 方法照常写。任务面板只在任务表 / 流程目录指纹变了才重建。
 """
-from core import config, flows, jobs, ocr, tools
+from core import flows, jobs, ocr, tools
+from core.infra import config
 from ui import theme
 
 from ui.window.controls import _tiny

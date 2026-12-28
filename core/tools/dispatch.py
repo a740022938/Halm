@@ -15,8 +15,8 @@ import json
 import threading
 import time
 
-from . import errors
-from . import registry
+from core.tools import errors
+from core.tools import registry
 
 # 缓存上限：会话内只读结果，超了按写入先后淘汰最早的。
 CACHE_MAX = 64

@@ -18,8 +18,9 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from ... import config, execenv
-from ..registry import resolve, tool
+from core import execenv
+from core.infra import config
+from core.tools.registry import resolve, tool
 
 MAX_OUT = 6000
 TIMEOUT = 60
