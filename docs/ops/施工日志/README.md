@@ -20,6 +20,13 @@
 | S7b-3 | 远程/自治"无人可问一律拒绝"（G2） | 未开始 | | | |
 | S7b-4 | 文件 token 表 LRU + 分块发送（P2-5）· token 换 cookie/hash（P2-1 后半） | 未开始 | | | |
 | S7b-5 | 权限四件套迁出全局（D01-C，显式传参） | 未开始 | | | |
+| S7c-1 | 目录树对齐第一步：import 绝对化（255 处/96 文件）+ L1 归位 `core/infra/`（6 模块） | 已完成（165/165 全绿） | 12-29 05:10 | 12-29 05:52 | [S7c-1-目录树对齐](S7c-1-目录树对齐-import绝对化与infra归位.md) |
+| S7c-2 | `core/agent/` 同名包化（agent.py + agent_*.py + turn_prompt.py） | 未开始 | | | |
+| S7c-3 | `core/tools/_framework/` 下沉 + 85 个工具按域分目录 | 未开始 | | | |
+| S7c-4 | `ui/` 拆 shell / views / widgets / dialogs / theme | 未开始 | | | |
+| S7c-5 | `core/phone/` 三拆（server / remote / static） | 未开始 | | | |
+| S7c-6 | `mcp/` 每个 server 补 `manifest.json` | 未开始 | | | |
+| S7c-7 | `scripts/` 按 dev / bench / shots / ops 归位 | 未开始 | | | |
 | S7c–S7n | 单一编排入口 → 引擎抽象（以 `docs/architecture/架构方案-v1.3-定稿-2026-12-29.md` §8 为准） | 未开始 | | | 逐段另立日志 |
 
 ## 使用规范
