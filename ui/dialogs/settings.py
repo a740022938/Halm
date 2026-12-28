@@ -89,6 +89,9 @@ class SettingsDialog(QDialog):
         self.setMinimumHeight(600)
         self.cfg = copy.deepcopy(cfg)
         self._loading = False
+        # 打开之前不碰网络：构造对话框时会 _load_provider 一次，
+        # 那会儿还没显示，没必要为了填一行灰字就去连服务端（测试里更不该起线程）
+        self._auto_ok = False
         self._on_tool_toggle = on_tool_toggle
         self._on_tool_bulk = on_tool_bulk
 
@@ -143,6 +146,13 @@ class SettingsDialog(QDialog):
 
         form.addRow("接口地址", self.base)
         form.addRow("模型名", self.model)
+        # 模型名下面这行灰字：只报「线上和本地差几个」，一个字节都不替人写。
+        # 全自动对齐故意不做——本地引擎没起的时候服务端清单是空的，
+        # 照着它对齐会把整份清单清空，那是灾难。
+        self.models_hint = QLabel("")
+        self.models_hint.setWordWrap(True)
+        self.models_hint.setStyleSheet("color:#8b8b8b;")
+        form.addRow("", self.models_hint)
         form.addRow("API Key", self.key)
         form.addRow("温度", self.temp)
         form.addRow("超时", self.timeout)
@@ -310,6 +320,15 @@ class SettingsDialog(QDialog):
         self.takeover_btn.clicked.connect(self._takeover)
         acts.addWidget(self.takeover_btn)
 
+        self.sync_btn = QPushButton("同步列表")
+        self.sync_btn.setObjectName("ghost")
+        self.sync_btn.setToolTip(
+            "只问一件事：这个服务端此刻到底有哪些模型（一条 GET /models，\n"
+            "不探窗口、不花工具额度）。\n"
+            "对齐后，改名的、下线的就从候选里拿掉，新出的自动补上")
+        self.sync_btn.clicked.connect(self._sync_models)
+        acts.addWidget(self.sync_btn)
+
         self.probe_btn = QPushButton("探测工具调用")
         self.probe_btn.setObjectName("ghost")
         self.probe_btn.setToolTip(
@@ -371,6 +390,17 @@ class SettingsDialog(QDialog):
 
     # ---------- 服务商 ----------
 
+    def showEvent(self, ev) -> None:                    # noqa: N802  Qt 的命名
+        """真显示出来之后，才去问服务端有哪些模型。
+
+        藏着的对话框不该发网络请求——构造时本来就会 _load_provider 一次，
+        那会儿连一行灰字都还没人看见。
+        """
+        super().showEvent(ev)
+        if not self._auto_ok:
+            self._auto_ok = True
+            self._auto_check(self.combo.currentData() or "")
+
     def _sync_title(self, *_):
         """窗口标题随当前页签走：设置 · 模型 / 工具 / 插头 / 存储。"""
         self.setWindowTitle(f"设置 · {self.tabs.tabText(self.tabs.currentIndex())}")
@@ -405,7 +435,7 @@ class SettingsDialog(QDialog):
         self.combo.setCurrentIndex(max(0, idx))
         self.combo.blockSignals(False)
 
-    def _load_provider(self) -> None:
+    def _load_provider(self, skip_auto: bool = False) -> None:
         name = self.combo.currentData()
         self._loaded = name
         p = (self.cfg.get("providers") or {}).get(name) or {}
@@ -424,6 +454,12 @@ class SettingsDialog(QDialog):
         self._fill_ctx(name, cur)
         self._fill_caps(name, cur)
         self._fill_steps(name, cur)
+        if skip_auto:
+            self._set_models_hint(f"线上 {len(p.get('models') or [])} 个模型，已按服务端对齐。")
+        elif self._auto_ok:
+            self._auto_check(name)
+        else:
+            self._set_models_hint("")
 
     def _fill_caps(self, name: str, model: str) -> None:
         caps = config.model_caps(self.cfg, name, model)
@@ -571,6 +607,165 @@ class SettingsDialog(QDialog):
         self._load_provider()
 
     # ---------- 测试 ----------
+
+    # ---------- 模型清单：自动看一眼，手动才对 ----------
+
+    def _set_models_hint(self, text: str) -> None:
+        try:
+            self.models_hint.setText(text)
+        except RuntimeError:               # silent-ok: 对话框已经关了，没有地方显示这行灰字
+            pass
+
+    def _auto_check(self, name: str) -> None:
+        """打开这一页 / 换服务商时，后台静默问一句「线上还有哪些模型」。
+
+        只用结果在模型名下面写一行灰字：差几个、要不要点同步。
+        **绝不自动改清单**——本地引擎没起时服务端回的是空，
+        照着空清单对齐等于把用户攒的模型全清掉，这种事不能自动做。
+        """
+        p = (self.cfg.get("providers") or {}).get(name) or {}
+        base = str(p.get("base_url") or "").rstrip("/")
+        if not base:
+            self._set_models_hint("")
+            return
+        if getattr(self, "_auto_probe", None) is not None and self._auto_probe.isRunning():
+            return                                    # 上一次还在问，别叠第二个
+        self._set_models_hint("正在问服务端有哪些模型…")
+        probe = _Probe(base + "/models", p.get("api_key") or "sk-local")
+        _PROBING.add(probe)
+        probe.done.connect(
+            lambda ok, payload, n=name: self._on_auto_checked(ok, payload, n))
+        probe.finished.connect(lambda pr=probe: _PROBING.discard(pr))
+        self._auto_probe = probe
+        probe.start()
+
+    def _on_auto_checked(self, ok: bool, payload, name: str) -> None:
+        if name != (self.combo.currentData() or ""):
+            return                                    # 中途换人了，这条结果作废
+        if not ok:
+            self._set_models_hint(
+                "⚠ 问不到服务端（没启动 / 地址不对 / 不是 OpenAI 兼容口）。"
+                "下面这份清单可能已经有失效的模型。")
+            return
+        server = [str(n).strip() for n in (payload or []) if str(n).strip()]
+        p = (self.cfg.get("providers") or {}).get(name) or {}
+        local = [m for m in (p.get("models") or []) if m]
+        new = [m for m in server if m not in local]
+        gone = [m for m in local if m not in server]
+        if not server:
+            self._set_models_hint("服务端回了 200，但一个模型都没报。清单没动。")
+        elif not new and not gone:
+            self._set_models_hint(f"线上 {len(server)} 个模型，本地清单已对齐。")
+        else:
+            bits = []
+            if new:
+                bits.append(f"线上多 {len(new)} 个")
+            if gone:
+                bits.append(f"本地有 {len(gone)} 个已不在线上")
+            self._set_models_hint("· ".join(bits) + " —— 点「同步列表」对齐（会先给你看）")
+
+    def _sync_models(self) -> None:
+        """只做一件事：问服务端「现在到底有哪些模型」，把本地候选对齐。
+
+        跟「一键接管」分工——接管要探窗口、实测工具调用、花对话额度；
+        这里就一条 GET /models，想刷清单点这个。
+        """
+        self._store_provider()
+        name = self.combo.currentData()
+        base = self.base.text().strip().rstrip("/")
+        if not base:
+            QMessageBox.information(self, "先填地址", "接口地址是空的，填完再同步。")
+            return
+
+        if getattr(self, "_sync_probe", None) is not None and self._sync_probe.isRunning():
+            return                                    # 上一次还在问，别叠第二个
+        self.sync_btn.setEnabled(False)
+        self.sync_btn.setText("正在问服务端…")
+
+        p = config.active({**self.cfg, "provider": name})
+        url = str(p["base_url"]).rstrip("/") + "/models"
+        probe = _Probe(url, p.get("api_key") or "sk-local")
+        _PROBING.add(probe)
+        probe.done.connect(
+            lambda ok, payload, n=name, b=base: self._on_synced(ok, payload, n, b))
+        probe.finished.connect(lambda pr=probe: _PROBING.discard(pr))
+        self._sync_probe = probe
+        probe.start()
+
+    def _on_synced(self, ok: bool, payload, name: str, base: str) -> None:
+        """后台问回来了：先还原按钮，再照实说结果。"""
+        try:
+            self.sync_btn.setEnabled(True)
+            self.sync_btn.setText("同步列表")
+        except RuntimeError:               # silent-ok: 对话框已经关了，按钮也没了
+            return
+        if not ok:
+            QMessageBox.warning(
+                self, "问不到模型清单",
+                f"{base}\n\n{payload}\n\n"
+                "常见原因：服务没起、地址少了 /v1、Key 不对；\n"
+                "也有服务商压根不实现 /models。\n\n"
+                "清单一个没动，还是你原来那份。")
+            return
+
+        server = []
+        for n in payload or []:
+            n = str(n or "").strip()
+            if n and n not in server:
+                server.append(n)
+        server = server[:40]
+        if not server:
+            QMessageBox.information(
+                self, "清单是空的",
+                "服务端回了 200，但一个模型都没报。\n本地清单没动。")
+            return
+
+        p = (self.cfg.get("providers") or {}).get(name) or {}
+        local = [m for m in (p.get("models") or []) if m]
+        cur = self._model_value()
+        new = [m for m in server if m not in local]
+        gone = [m for m in local if m not in server and m != cur]
+        cur_gone = bool(cur) and cur not in server
+
+        if not new and not gone and not cur_gone and len(local) == len(server):
+            QMessageBox.information(
+                self, "已经是最新",
+                f"{len(server)} 个模型全在线上，本地清单一个不缺、一个不多。")
+            return
+
+        lines = [base, f"服务端现在有 {len(server)} 个模型。", ""]
+        if new:
+            lines.append(f"线上多出 {len(new)} 个（会加进候选）：")
+            lines += [f"  + {m}" for m in new[:10]]
+            if len(new) > 10:
+                lines.append(f"  … 还有 {len(new) - 10} 个")
+        if gone:
+            lines.append(f"本地这 {len(gone)} 个服务端已经没有（会从候选里拿掉）：")
+            lines += [f"  - {m}" for m in gone[:10]]
+            if len(gone) > 10:
+                lines.append(f"  … 还有 {len(gone) - 10} 个")
+        if cur_gone:
+            lines += ["", f"⚠ 你现在用的「{cur}」不在服务端清单里，",
+                      f"同步后会改用 {server[0]}。"]
+        if any(("\\" in m or "/" in m) for m in server):
+            lines += ["", "（llama.cpp 会把模型报成 gguf 文件路径，那是它本来的样子，"
+                          "不是脏数据）"]
+        lines += ["", "拿掉只是不出现在下拉里，它们的窗口/能力/步数记录都留着。",
+                  "确认后还要点「保存」才真正生效。"]
+
+        if QMessageBox.question(
+                self, "同步模型列表",
+                "\n".join(lines) + "\n\n这样对齐？") != QMessageBox.Yes:
+            return
+
+        p["models"] = list(server)
+        if cur_gone or not cur:
+            p["model"] = server[0]
+        self._load_provider(skip_auto=True)
+        QMessageBox.information(
+            self, "同步完成",
+            f"清单已对齐到服务端的 {len(server)} 个模型。\n"
+            "别忘了点「保存」让它记住。")
 
     def _takeover(self) -> None:
         """一键接管：模型清单 + 窗口 + 能力，一次问清楚。"""

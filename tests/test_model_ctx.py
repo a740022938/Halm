@@ -157,7 +157,9 @@ try:
     p = w._active()
     # 模型名的真身就是整条路径（本地 gguf），而 model_ctx 的键也用整条路径。
     # 顶栏只肯显示短名，真名得从配置里取——别从按钮文字反推。
-    cands = [m for m in (p.get("models") or []) if m != p["model"]]
+    cands = [m for m in (p.get("models") or [])
+             if m != p["model"]
+             and config.model_ctx(w.cfg, p["name"], m).get("max_tokens")]
     if cands:
         target = cands[0]
         w.cfg["context"]["max_tokens"] = 11111        # 先弄个假值，看会不会被纠正
