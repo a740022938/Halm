@@ -77,6 +77,12 @@ class StatusMixin:
         act = self._active()
         local = self._is_local(act)
         name = _tiny(act["model"]) or "（没配模型）"
+        # 可选显示名：offering 上写的 model 是要发出去的参数（本地那边可能是
+        # 一个与档位无关的别名），但顶栏该说人话。配了 display 就原样上屏，
+        # 不配就照旧用 model 的短名——名字仍归设置管，只是能改得更准。
+        shown = str(act.get("display") or "").strip()
+        if shown:
+            name = shown
         self.topbar.set_model(
             f"{name} · {'本地' if local else '云端'}",
             f"{act['label']}\n{act['model'] or '（没配模型）'}\n{act['base_url']}\n"
