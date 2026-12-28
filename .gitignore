@@ -12,6 +12,8 @@ data/*
 # 配置里有 api_key，不进库；模板看 defaults.json
 config/config.json
 config/*.bak*
+# 写盘前的自动留档（config.json.autobak-0..4）——里面就是整份配置，同样带 key
+config/config.json.autobak-*
 runtime/
 
 # 界面快照 / 调试截图（scripts/shot_*.py 生成，本地留档不进库）

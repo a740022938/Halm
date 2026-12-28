@@ -1380,13 +1380,21 @@ function shortModel(name) {
 function providerDraft(name) {
   return providers.find(p => p.name === name) || null;
 }
+function keyHint(p) {
+  // 明文不回填：留空就是「不改」。以前这里填的是当前在用的那把 key，
+  // 切到别家再保存，别家的真 key 就被这把覆盖成占位了。
+  inKey.value = "";
+  inKey.placeholder = (p && p.has_key)
+    ? ("已存着 …" + (p.key_tail || "") + "，留空不改")
+    : "还没配，填一把";
+}
 function fillProviderForm(name) {
   const p = providerDraft(name);
   modelList.innerHTML = ((p && p.models) || []).map(m => `<option value="${esc(m)}">`).join("");
   if (!p) return;
   inModel.value = p.model || "";
   inBase.value = p.base_url || "";
-  inKey.value = settings ? (settings.api_key || "") : "";
+  keyHint(p);
 }
 function thinkLabel(v) {
   return v === true || v === "on" ? "开" : (v === false || v === "off" ? "关" : "自动");
@@ -1401,7 +1409,7 @@ function applySettings(s) {
   fillProviderForm(s.provider);
   inModel.value = s.model || "";
   inBase.value = s.base_url || "";
-  inKey.value = s.api_key || "";
+  keyHint({has_key: s.has_key, key_tail: s.key_tail});
   inTemp.value = s.temperature != null ? s.temperature : "";
   inTimeout.value = s.request_timeout != null ? s.request_timeout : "";
   selThink.value = s.thinking === true ? "on" : (s.thinking === false ? "off" : "auto");

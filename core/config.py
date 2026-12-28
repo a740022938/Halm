@@ -310,11 +310,51 @@ def _builtin_local_roots() -> list:
     return roots
 
 
+# 写盘前留档的份数。密钥被写成占位、某个开关被谁关掉，这类事从界面上看不出来，
+# 只能靠「上一次是什么样」回去找；同样的内容不重复存档——记账式的写盘很频繁
+# （每次起停启动器都写一遍），不去重的话几秒钟就堆一堆一样的文件。
+AUTO_KEEP = 5
+
+
+def _autobak(i: int) -> Path:
+    return CONFIG_DIR / ("config.json.autobak-%d" % i)
+
+
+def _keep_backup() -> None:
+    """把现在这份轮转留一档：autobak-0 最新，往后越来越旧。
+
+    只复制、不搬走主文件——万一后面写盘失败，配置本身还在原位。
+    去重不在这里做：内容没变时 save() 压根不会走到这一步。
+    """
+    if not CONFIG_FILE.is_file():
+        return
+    try:
+        now = CONFIG_FILE.read_bytes()
+    except OSError:
+        return                       # silent-ok: 读不到就别留档，写还得照写
+    for i in range(AUTO_KEEP - 1, 0, -1):
+        src = _autobak(i - 1)
+        if src.is_file():
+            try:
+                os.replace(src, _autobak(i))
+            except OSError:
+                pass                 # silent-ok: 挪不动是磁盘/占用问题，不能挡住主写
+    try:
+        _autobak(0).write_bytes(now)
+    except OSError:
+        pass                         # silent-ok: 留档失败也照写，配置本身更要紧
+
+
 def save(cfg: dict) -> None:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    CONFIG_FILE.write_text(
-        json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    text = json.dumps(cfg, ensure_ascii=False, indent=2)
+    try:
+        if CONFIG_FILE.is_file() and CONFIG_FILE.read_text(encoding="utf-8") == text:
+            return                   # 一个字都没变：不写盘，也不留档
+    except OSError:
+        pass                         # silent-ok: 读不出来就当内容变了，照常写
+    _keep_backup()
+    CONFIG_FILE.write_text(text, encoding="utf-8")
 
 
 def active(cfg: dict) -> dict:

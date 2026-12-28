@@ -17,6 +17,21 @@ from typing import Callable
 from core import config, context, discover, events, store
 from core.logging import problem
 
+# 本地口用的占位密钥：它就是个「不用校验」的记号，不是真钥匙。
+LOCAL_PLACEHOLDER = "sk-local"
+
+
+def key_view(p: dict) -> dict:
+    """给前端看的密钥状态：只给「有没有」和尾号，明文不出这台机器。
+
+    手机页面原先直接把当前服务商的明文 key 回填进输入框，切到别家再点保存，
+    就会把别家的真 key 覆盖成当前这家的占位（sk-local）——两把 key 就是这么
+    丢的。现在表单留空 = 不改，所以明文根本不需要下发给浏览器。
+    """
+    k = str((p or {}).get("api_key") or "").strip()
+    real = bool(k) and k not in (LOCAL_PLACEHOLDER, "ollama")
+    return {"has_key": real, "key_tail": k[-4:] if real and len(k) > 8 else ""}
+
 
 class RemoteAgent:
     """包住一个跑在后台线程里的 Agent；网页经它发消息、收回调事件。"""
@@ -409,6 +424,7 @@ class RemoteAgent:
                 "model": p.get("model") or "",
                 "base_url": p.get("base_url") or "",
                 "active": name == self.cfg.get("provider"),
+                **key_view(p),
             })
         return out
 
@@ -421,7 +437,9 @@ class RemoteAgent:
             "model": act["model"],
             "models": act["models"],
             "base_url": act["base_url"],
-            "api_key": act["api_key"],
+            # 明文钥匙不下发：输入框留空就是「不改」，要换才现填。
+            "api_key": "",
+            **key_view(act),
             "temperature": act["temperature"],
             "request_timeout": act["request_timeout"],
             "thinking": (self.cfg.get("ui") or {}).get("thinking", False),
