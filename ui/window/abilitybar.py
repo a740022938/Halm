@@ -29,9 +29,9 @@ class AbilityMixin:
             return
         dead = [g for g in cap["groups"] if not abilities.available(g)]
         if dead:
-            # 点亮了但那一组工具根本没注册上（插头没配）：按钮画虚线，这里说清是哪台。
+            # 点亮了但那一组工具根本没注册上（插件没配）：按钮画虚线，这里说清是哪台。
             self._note(f"{cap['name']} 已点亮，但 {', '.join(dead)} 里没有工具——"
-                       "去插头页看看这台在不在")
+                       "去插件页看看这台在不在")
         else:
             self._note(f"已开：{cap['name']}，下一轮起工具就下发")
 
@@ -50,7 +50,7 @@ class AbilityMixin:
             b.setProperty("dead", bool(dead))
             tip = (cap.get("hint") or "") + "\n点一下按开，再点一下关掉；下一轮生效"
             if dead:
-                tip += f"\n这台插头没在：{', '.join(dead)} 里一件工具都没有（去插头页看看）"
+                tip += f"\n这台插件没在：{', '.join(dead)} 里一件工具都没有（去插件页看看）"
             b.setToolTip(tip)
             b.style().unpolish(b)
             b.style().polish(b)

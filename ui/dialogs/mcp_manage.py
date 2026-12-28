@@ -153,10 +153,23 @@ class _KernelWorker(QThread):
 
 
 class McpDialog(QDialog):
-    def __init__(self, cfg: dict, parent=None, embed: bool = False, on_switch=None):
+    """插件管理面板。
+
+    `scope` 决定这一份面板管哪一摊，数据层都是同一份 cfg，只是显示不同：
+      - "third"   第三方插件应用：只列「我装的」和「示例」（设置里那一页就是它）
+      - "builtin" 内置能力：随壳发行的那几台，只能停用/调权限，不能卸
+      - "all"     两摊都列（独立弹窗、测试里的老用法）
+    分开的理由：壳自带跑的是壳自己的 venv、跟着仓库走、坏了壳自己修，
+    它不是「第三方插件」；跟第三方平铺在一张清单里，用户会以为
+    browser 这类核心能力是可选增强，卸了世界就清净了。
+    """
+
+    def __init__(self, cfg: dict, parent=None, embed: bool = False, on_switch=None,
+                 scope: str = "all"):
         super().__init__(parent)
         self.embed = embed
-        self.setWindowTitle("插头")
+        self.scope = scope if scope in ("all", "third", "builtin") else "all"
+        self.setWindowTitle("内置能力" if self.scope == "builtin" else "第三方插件应用")
         if embed:
             # 塞进设置页签里用：它不是窗口，别自带标题栏和边距
             self.setWindowFlags(Qt.Widget)
@@ -179,13 +192,20 @@ class McpDialog(QDialog):
         root.setContentsMargins(pad, pad, pad, pad)
         root.setSpacing(6)              # 启动器那块和下面的插头清单得隔开一点，否则像连在一起
         # --- 最上面那块：本机启动器 ---
-        # 和「插头」同页是有意的：插头是给 Agent 加手，启动器是把外面那个服务叫起来，
+        # 和第三方插件同页是有意的：插件是给 Agent 加手，启动器是把外面那个服务叫起来，
         # 两者都归「这个程序之外的进程」——用户要管只记一个入口，别散在设置各处。
         # 点「启动」只负责交出去，起没起来看探活的点或顶栏那盏灯（第八十四刀定的边界）。
-        self.launch = LauncherBar(self.cfg, self, on_switch=on_switch)
-        root.addWidget(self.launch)
-        tip = QLabel("插头 = 一个外挂进程 = 一组工具。插上一个，Agent 就多一双手。\n"
-                     "改完点保存会写回 config.json；真改动了会自动重连，没改就不重连。")
+        # 内置能力那份不摆启动器：它管的是壳自己那几台 server，跟外部启动器无关。
+        self.launch = None if self.scope == "builtin" else LauncherBar(self.cfg, self, on_switch=on_switch)
+        if self.launch is not None:
+            root.addWidget(self.launch)
+        if self.scope == "builtin":
+            tip = QLabel("内置能力 = 随壳发行的那几台工具进程（跑壳自带 venv，跟着仓库走）。\n"
+                         "不能卸：不要了可以「停用」，它的工具立刻不再交给 Agent；"
+                         "命令/参数锁着，改坏了点「重置为出厂」。")
+        else:
+            tip = QLabel("第三方插件应用 = 一个外挂进程 = 一组工具。装上一个，Agent 就多一双手。\n"
+                         "改完点保存会写回 config.json；真改动了会自动重连，没改就不重连。")
         tip.setObjectName("muted")
         root.addWidget(tip)
         body = QHBoxLayout()
@@ -198,28 +218,32 @@ class McpDialog(QDialog):
         self.list.setObjectName("mcpList")
         self.list.setMinimumWidth(200)
         self.list.currentItemChanged.connect(self._on_pick)
-        left_title = QLabel("已插上的")
+        left_title = QLabel("内置的" if self.scope == "builtin" else "已装的")
         left_title.setObjectName("sideTitle")
         left.addWidget(left_title)
         left.addWidget(self.list, 1)
         brow = QHBoxLayout()
-        add = QPushButton("＋ 添加插头")
-        add.setObjectName("ghost")
-        add.setToolTip("从常备的开始，或者插一个空的自己填")
-        # 带菜单的按钮点了只会弹菜单（clicked 不触发），所以空白那项也放进菜单里
-        menu = QMenu(add)
-        for key, pre in PRESETS.items():
-            act = menu.addAction(f"{pre['label']}　·　{pre['hint']}")
-            act.triggered.connect(lambda _=False, k=key: self._add_preset(k))
-        menu.addSeparator()
-        menu.addAction("空白插头（自己填命令）").triggered.connect(self._add)
-        add.setMenu(menu)
-        rm = QPushButton("－ 拔掉")
+        self.add_btn = None
+        if self.scope != "builtin":
+            # 内置能力不给「添加」：它们跟着仓库发行，在这儿加一台就成了「这台机器的私有配置」
+            add = QPushButton("＋ 添加插件", self)
+            add.setObjectName("ghost")
+            add.setToolTip("从常备的开始，或者装一个空的自己填")
+            # 带菜单的按钮点了只会弹菜单（clicked 不触发），所以空白那项也放进菜单里
+            menu = QMenu(add)
+            for key, pre in PRESETS.items():
+                act = menu.addAction(f"{pre['label']}　·　{pre['hint']}")
+                act.triggered.connect(lambda _=False, k=key: self._add_preset(k))
+            menu.addSeparator()
+            menu.addAction("空白插件（自己填命令）").triggered.connect(self._add)
+            add.setMenu(menu)
+            self.add_btn = add
+            brow.addWidget(add, 1)
+        rm = QPushButton("－ 卸载", self)
         rm.setObjectName("ghost")
-        rm.setToolTip("拔掉后它的工具立刻从工具列表里消失")
+        rm.setToolTip("卸载后它的工具立刻从工具列表里消失")
         rm.clicked.connect(self._del)
-        self.rm = rm                             # 壳自带那台这按钮是「停用/启用」，文字跟着选中变
-        brow.addWidget(add, 1)
+        self.rm = rm                             # 内置那台这按钮是「停用/启用」，文字跟着选中变
         brow.addWidget(rm, 1)
         left.addLayout(brow)
         body.addLayout(left)
@@ -303,7 +327,7 @@ class McpDialog(QDialog):
         self.probe_hint.setObjectName("muted")
         self.deps_hint = QLabel("")
         self.deps_hint.setObjectName("muted")
-        self.deps_hint.setToolTip("这台插头靠什么活着：装了哪个 app（看路径在不在）、背后哪个服务（看端口通不通）")
+        self.deps_hint.setToolTip("这台插件靠什么活着：装了哪个 app（看路径在不在）、背后哪个服务（看端口通不通）")
         prow.addWidget(self.probe_btn)
         prow.addWidget(self.probe_hint, 1)
         prow.addWidget(self.deps_hint)
@@ -370,10 +394,11 @@ class McpDialog(QDialog):
         return "shell" if mcpcfg.looks_builtin(name, spec) else "user"
 
     def _groups(self) -> list:
-        """分三堆：壳自带 / 我装的 / 示例。
+        """分堆：内置能力 / 我装的 / 示例，再按 `scope` 挑出这一份要显示的那几堆。
 
-        分组不是装饰：壳自带那堆跟着仓库走、只能停用不能拔，跟「我装的」混在一起
-        看，用户会以为把 browser 删了世界就清净了——其实下次开机它还在（出厂表里写着）。
+        分组不是装饰：内置那堆跟着仓库走、只能停用不能拔，跟「我装的」混在一起
+        看，用户会以为把 browser 卸了世界就清净了——其实下次开机它还在（出厂表里写着）；
+        而「第三方插件应用」这个名字下摆着壳自带，语义就串了，两摊各归各的页。
         """
         shell, user, sample = [], [], []
         for name in sorted(self.servers):
@@ -385,9 +410,15 @@ class McpDialog(QDialog):
             else:
                 user.append(name)
         out = []
-        for title, names in (("壳自带", shell), ("我装的", user), ("示例", sample)):
-            if names:
-                out.append((title, names))
+        groups = (("内置能力", shell), ("我装的", user), ("示例", sample))
+        for title, names in groups:
+            if not names:
+                continue
+            if title == "内置能力" and self.scope == "third":
+                continue
+            if title != "内置能力" and self.scope == "builtin":
+                continue
+            out.append((title, names))
         return out
 
     def names(self) -> list:
@@ -440,13 +471,13 @@ class McpDialog(QDialog):
         dot = "○" if spec.get("enabled", True) is False else "●"
         sub = mcpcfg.summary(spec)
         if str(spec.get("command") or "").strip() == "{py}":
-            # 占位符本身对人没意义：{py} 就是「壳自带那个解释器」
-            sub = sub.replace("{py}", "壳自带 python", 1)
+            # 占位符本身对人没意义：{py} 就是「壳自己带的那个解释器」
+            sub = sub.replace("{py}", "壳 python", 1)
         it = QListWidgetItem(f"{dot} {name}\n{sub}")
         it.setData(ROLE, name)
-        # 悬停能看见它跑在哪儿：壳自带环境 / 某个 venv 的环境 / 外部解释器
-        it.setToolTip(f"{mcpcfg.OWNER_LABELS.get(self._owner(name), '')}"
-                      f" · 跑在 {mcpcfg.host_of(spec)}")
+        # 悬停能看见它跑在哪儿：内置环境 / 某个 venv 的环境 / 外部解释器
+        who = "示例" if spec.get("sample") else mcpcfg.OWNER_LABELS.get(self._owner(name), "")
+        it.setToolTip(f"{who} · 跑在 {mcpcfg.host_of(spec)}")
         if spec.get("sample"):
             # 示例垫底淡着：能删，但不该抢眼。颜色在 QSS 里会被 ::item 的 color 盖掉，
             # 所以再斜一下——斜体 QSS 不管，一定看得出来
@@ -596,9 +627,9 @@ class McpDialog(QDialog):
 
     def _owner_text(self, name: str, shell: bool) -> str:
         if not shell:
-            return "我装的：命令、参数随你改；不要了就拔掉"
-        return ("壳自带：跟着仓库走，命令/参数/名字都锁着（重置为出厂可恢复）；"
-                "不想要就停用，别拔——它在你机器上重新开机也还在")
+            return "我装的：命令、参数随你改；不要了就卸掉"
+        return ("内置能力：跟着仓库走，命令/参数/名字都锁着（重置为出厂可恢复）；"
+                "不想要就停用，别卸——它在你机器上重新开机也还在")
 
     def _label_rm(self) -> None:
         """右下那个按钮对壳自带是开关，对我装的是拔掉。"""
@@ -608,8 +639,8 @@ class McpDialog(QDialog):
             self.rm.setText("停用这台" if on else "启用这台")
             self.rm.setToolTip("停用后它的工具立刻从工具列表里消失；配置留着，随时点回来")
         else:
-            self.rm.setText("－ 拔掉")
-            self.rm.setToolTip("拔掉后它的工具立刻从工具列表里消失")
+            self.rm.setText("－ 卸载")
+            self.rm.setToolTip("卸载后它的工具立刻从工具列表里消失")
 
     def _edit_spec(self) -> dict:
         """按界面当前内容拼出 spec（不写盘、不改 servers）。"""
@@ -850,7 +881,8 @@ class McpDialog(QDialog):
         """
         self._stash()
         # 启动器那边的探活线程还在跑就被析构的话，Qt 会直接把进程带走
-        self.launch.shutdown()
+        if self.launch is not None:
+            self.launch.shutdown()
         # 改名要单独处理：键变了，还得防重名
         new = self.name.text().strip()
         if self._cur and self._owner(self._cur) == "shell":
@@ -859,7 +891,7 @@ class McpDialog(QDialog):
             if new in self.servers:
                 self.name.setFocus()
                 self.name.selectAll()
-                QMessageBox.warning(self, "名字撞了", f"已经有一个叫「{new}」的插头了")
+                QMessageBox.warning(self, "名字撞了", f"已经有一个叫「{new}」的插件了")
                 return False
             spec = self.servers.pop(self._cur)
             self.servers[new] = spec
@@ -886,7 +918,8 @@ class McpDialog(QDialog):
 
     def closeEvent(self, e) -> None:          # noqa: N802
         """关窗（不管存没存）都先让探活线程收工。"""
-        self.launch.shutdown()
+        if self.launch is not None:
+            self.launch.shutdown()
         super().closeEvent(e)
 
     # ---------- 小工具 ----------

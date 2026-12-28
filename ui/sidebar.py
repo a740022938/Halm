@@ -91,9 +91,9 @@ class Sidebar(QFrame):
         self.auto_btn.clicked.connect(lambda: self.autonomous_new.emit())
         v.addWidget(self.auto_btn)
 
-        self.mcp_btn = QPushButton("插头")
+        self.mcp_btn = QPushButton("插件")
         self.mcp_btn.setObjectName("ghost")
-        self.mcp_btn.setToolTip("插头直通车：打开设置里的插头页，加/拔/探工具/配权限")
+        self.mcp_btn.setToolTip("第三方插件应用：打开设置里那一页，装/卸/探工具/配权限")
         self.mcp_btn.clicked.connect(lambda: self.mcp_manage.emit())
         v.addWidget(self.mcp_btn)
 

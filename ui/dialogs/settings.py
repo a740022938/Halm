@@ -405,22 +405,25 @@ class SettingsDialog(QDialog):
         _prov = cfg.get("provider") or "local"
         _label = ((cfg.get("providers") or {}).get(_prov) or {}).get("label") or _prov
         self.tools_page = ToolSettingsPanel(
-            on_toggle=on_tool_toggle, on_bulk=on_tool_bulk, provider_label=_label)
-        # --- 插头页：一个插头 = 一个外挂进程 = 一组工具 ---
+            on_toggle=on_tool_toggle, on_bulk=on_tool_bulk, provider_label=_label,
+            on_builtin=self._open_builtin)
+        # --- 第三方插件应用：一个插件 = 一个外挂进程 = 一组工具 ---
         # 它自己管增删改，保存时机交给下面那排按钮统一管（flush 不过就不许关）
         # 「启动器」那块也在这一页最上面；它要的「切过去」只动上面那个服务商下拉，
         # 点「保存」才真换端点——不在对话框里背后替人切。
+        # scope="third"：这页只装第三方（我装的 + 示例）。壳自带那几台是内置能力，
+        # 入口在「工具」页——那不是插件，是壳的一部分。
         self.plug_page = McpDialog(cfg, self, embed=True,
-                                   on_switch=self._launch_switch)
+                                   on_switch=self._launch_switch, scope="third")
         self.mcp_changed = False
         # --- 存储页：只回答「占了多少、能不能清」，清的是删会话后没人认领的附件 ---
         # 放在最后一页：它是低频维护，不该抢「模型」那页的位置。
         self.storage_page = StoragePanel()
         self.tabs.addTab(page_model, "模型")
         self.tabs.addTab(self.tools_page, "工具")
-        self.tabs.addTab(self.plug_page, "插头")
+        self.tabs.addTab(self.plug_page, "第三方插件应用")
         self.tabs.addTab(self.storage_page, "存储")
-        # 标题跟随当前页签：直达「插头」页时，窗口名别还停在「设置」
+        # 标题跟随当前页签：直达插件页时，窗口名别还停在「设置」
         self.tabs.currentChanged.connect(self._sync_title)
         self._sync_title()
 
@@ -446,8 +449,19 @@ class SettingsDialog(QDialog):
             self._auto_check(self.combo.currentData() or "")
 
     def _sync_title(self, *_):
-        """窗口标题随当前页签走：设置 · 模型 / 工具 / 插头 / 存储。"""
+        """窗口标题随当前页签走：设置 · 模型 / 工具 / 第三方插件应用 / 存储。"""
         self.setWindowTitle(f"设置 · {self.tabs.tabText(self.tabs.currentIndex())}")
+
+    def _open_builtin(self) -> None:
+        """「工具」页上那个入口：内置能力另开一窗管（随壳发行那几台，不是插件）。
+
+        跟插件页共用同一份活配置（`plug_page.cfg` 就是主窗口那份），
+        所以这边停用/调权限，跟插件页改的东西一样，最后都走设置的「保存」写盘。
+        """
+        dlg = McpDialog(self.plug_page.cfg, self, scope="builtin")
+        if dlg.exec() and getattr(dlg, "mcp_changed", False):
+            self.mcp_changed = True
+            self.tools_page.reload()        # 停用/启用会改工具清单，工具页跟着重铺
 
     def _launch_switch(self, name: str) -> bool:
         """启动器那块点「切过去」：只把上面的服务商下拉换过去。
@@ -462,10 +476,10 @@ class SettingsDialog(QDialog):
         return True
 
     def _ok(self) -> None:
-        """保存：先把插头页收摊（校验不过就留在原地），再关窗。"""
+        """保存：先把插件页收摊（校验不过就留在原地），再关窗。"""
         if not self.plug_page.flush():
             return
-        # 插头清单真动过才让主窗口重连，只翻一页点保存不该白拉一遍进程
+        # 插件清单真动过才让主窗口重连，只翻一页点保存不该白拉一遍进程
         self.mcp_changed = getattr(self.plug_page, "mcp_changed", False)
         self.accept()
 

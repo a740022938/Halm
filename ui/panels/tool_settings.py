@@ -224,10 +224,12 @@ class ToolSettingsPanel(QWidget):
     「定时跑流程」这种名字放不下；竖排还顺带能显示每组的开关计数。
     """
 
-    def __init__(self, on_toggle=None, on_bulk=None, provider_label="", parent=None):
+    def __init__(self, on_toggle=None, on_bulk=None, provider_label="", parent=None,
+                 on_builtin=None):
         super().__init__(parent)
         self._on_toggle = on_toggle
         self._on_bulk = on_bulk
+        self._on_builtin = on_builtin
         self.provider_label = provider_label or ""
         self._cards: dict = {}
         self._heads: dict = {}
@@ -264,6 +266,16 @@ class ToolSettingsPanel(QWidget):
         self.summary = QLabel("")
         self.summary.setObjectName("toolsSummary")
         bar.addWidget(self.summary)
+
+        # 内置能力（browser / disk / beer / freedl 那几台）的入口放这儿：
+        # 它们不是第三方插件，跟「我装的」分在两页；停用/权限/重置都在那个小窗里管。
+        if self._on_builtin is not None:
+            self.btn_builtin = QPushButton("内置服务")
+            self.btn_builtin.setObjectName("ghost")
+            self.btn_builtin.setToolTip("随壳发行的那几台工具进程：能停用、配权限、重置为出厂，"
+                                        "但不能卸——它们是壳的一部分，不是插件")
+            self.btn_builtin.clicked.connect(self._on_builtin)
+            bar.addWidget(self.btn_builtin)
         v.addLayout(bar)
 
         self.hint = QLabel(self._hint_text())

@@ -7,7 +7,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from PySide6.QtWidgets import QApplication, QComboBox, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QComboBox, QMessageBox, QPushButton  # noqa: E402
 
 app = QApplication([])
 
@@ -179,7 +179,7 @@ cfg4 = {"mcp": {"servers": {
 d4 = McpDialog(cfg4)
 heads = [d4.list.item(r).text() for r in range(d4.list.count())
          if not d4.list.item(r).data(0x0100)]
-chk("三堆分组齐了", heads == ["壳自带　1 台", "我装的　1 台", "示例　1 台"], heads)
+chk("三堆分组齐了", heads == ["内置能力　1 台", "我装的　1 台", "示例　1 台"], heads)
 chk("示例排最后", d4.names()[-1] == "demo", d4.names())
 d4.list.setCurrentRow(d4._row_of("browser"))
 chk("壳自带的说明写着能停不能拔", "停用" in d4.owner_hint.text(), d4.owner_hint.text())
@@ -229,9 +229,28 @@ chk("键还是 browser", "browser" in cfg4["mcp"]["servers"] and "hacked" not in
 print("— 我装的还是能拔 —")
 d4.list.setCurrentRow(d4._row_of("media"))
 chk("我装的能改名", not d4.name.isReadOnly())
-chk("我装的按钮是拔掉", d4.rm.text() == "－ 拔掉", d4.rm.text())
+chk("我装的按钮是卸载", d4.rm.text() == "－ 卸载", d4.rm.text())
 d4._del()
 chk("拔掉后清单里没了", "media" not in d4.servers, list(d4.servers))
+
+print("— 分页：内置能力 / 第三方插件应用 —")
+d5 = McpDialog(cfg4, scope="third")
+chk("第三方那页不列内置那台", sorted(d5.names()) == ["demo", "media"], d5.names())
+heads5 = [d5.list.item(r).text() for r in range(d5.list.count())
+          if not d5.list.item(r).data(0x0100)]
+chk("第三方那页只有我装的/示例两堆", heads5 == ["我装的　1 台", "示例　1 台"], heads5)
+chk("第三方那页摆着本机启动器", d5.launch is not None)
+d6 = McpDialog(cfg4, scope="builtin")
+chk("内置那页只列内置那台", d6.names() == ["browser"], d6.names())
+chk("内置那页不摆启动器（那是外部进程的事）", d6.launch is None)
+adds = [b for b in d6.findChildren(QPushButton) if b.text().startswith("＋ 添加插件")]
+chk("内置那页不给添加入口", not adds and d6.add_btn is None, [b.text() for b in adds])
+chk("内置那页照样能停用", d6.rm.text() in ("－ 卸载", "停用这台"), d6.rm.text())
+d6.list.setCurrentRow(d6._row_of("browser"))
+chk("选中内置那台，按钮变停用", d6.rm.text() == "停用这台", d6.rm.text())
+d6.flush()
+chk("内置那页 flush 不动别人的配置（media 还在）", "media" in cfg4["mcp"]["servers"],
+    list(cfg4["mcp"]["servers"]))
 
 print("— 常备插头的路径 —")
 from ui.dialogs.mcp_manage import PRESETS  # noqa: E402
