@@ -1910,10 +1910,13 @@ function renderLaunchers(list) {
     go.textContent = "启动";
     go.onclick = () => fireLauncher(l, main, go);
     const stop = document.createElement("button");
-    stop.className = "act ai-go ai-close" + (l.canClose ? "" : " dim");
-    stop.textContent = "关闭";
-    stop.title = l.canClose ? "关掉这次启动的进程（含子进程）"
-                            : "没记到它起的进程（从桌面开的，这儿关不了）";
+    const idled = !l.canClose && l.state === "down";   // 端点连不上又没账：它就没在跑
+    stop.className = "act ai-go ai-close"
+      + ((l.canClose || l.state === "ok") ? "" : " dim");   // 端点在线时，没账也能按端口关
+    stop.textContent = idled ? "已停" : "关闭";
+    stop.title = idled ? "端点连不上，它没在跑"
+                       : (l.canClose ? "关掉这次启动的进程（含子进程）"
+                                     : "账上没有记录，按这条的探活端口去找它并关掉");
     stop.onclick = () => closeLauncher(l, stop);
     item.appendChild(main); item.appendChild(stop); item.appendChild(go);
     launchList.appendChild(item);
@@ -1949,8 +1952,8 @@ function fireLauncher(l, main, btn) {
   });
 }
 async function closeLauncher(l, btn) {
-  if (!l.canClose) {
-    toast("没记到它起的进程（从桌面开的，这儿关不了）");
+  if (!l.canClose && l.state === "down") {
+    toast("它没在跑，不用关");        // 端点连不上、账上又空：确实没有东西可关
     return;
   }
   btn.disabled = true;

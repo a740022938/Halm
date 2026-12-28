@@ -9,6 +9,7 @@
 """
 import json
 import shutil
+import subprocess
 import sys
 import time
 import urllib.error
@@ -51,6 +52,7 @@ def _post(base, path, body, token):
 
 
 def main():
+    kids = []                  # 3b 起的那几个假服务，收尾时兜底清掉
     work = ROOT / "data" / "phone-launch-close-test"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
@@ -99,7 +101,27 @@ def main():
     # ── 3. 没记录不乱杀 ──────────────────────────────────
     print("3. 没记录：不猜、不乱杀")
     ok, msg = launchers.close(cfg, str(bat))
-    check("拒绝并说明白", (not ok) and "关不了" in msg, msg)
+    check("没探活就说找不到它是谁", (not ok) and "没记到它起的进程" in msg, msg)
+    ok, msg = launchers.close(cfg, str(bat), probe="http://127.0.0.1:8791/v1")
+    check("端口空着就说本来没跑", (not ok) and "本来就没在跑" in msg, msg)
+    ok, msg = launchers.close(cfg, str(bat), probe="http://10.0.0.5:8080/v1")
+    check("别人的端口不认", (not ok) and "没配探活地址" in msg, msg)
+
+    # ── 3b. 配了探活、账上没有：按端口找 ─────────────────
+    # 现场：启动器从桌面开的，手机端点「关闭」——文档里没记，但服务就在那个端口上。
+    print("3b. 没账但端口在听：按端口找准并关掉")
+    port = 8792
+    kid = subprocess.Popen([sys.executable, "-c",
+                            "import socket,time;"
+                            f"s=socket.socket();s.setsockopt(socket.SOL_SOCKET,"
+                            f"socket.SO_REUSEADDR,1);s.bind(('127.0.0.1',{port}));"
+                            "s.listen(5);time.sleep(120)"])
+    time.sleep(1.5)
+    ok, msg = launchers.close(cfg, str(bat), probe=f"http://127.0.0.1:{port}/v1")
+    check("按端口关掉", ok and str(port) in msg, msg)
+    time.sleep(0.8)
+    check("那个进程真退了", kid.poll() is not None, str(kid.poll()))
+    kids.append(kid)
 
     # ── 4. HTTP 层 ───────────────────────────────────────
     print("4. HTTP：close 接口与 canClose 字段")
@@ -116,7 +138,8 @@ def main():
         check("清单外 400 且点明清单", st == 400 and "清单" in str(j.get("error")),
               str((st, j)))
         st, j = _post(base, "/api/launcher/close", {"path": str(bat)}, token)
-        check("没记录 → 409 且不瞎杀", st == 409 and "关不了" in str(j.get("error")),
+        check("没记录 → 409 且不瞎杀",
+              st == 409 and "没记到它起的进程" in str(j.get("error")),
               str((st, j)))
 
         st, j = _post(base, "/api/launcher/fire", {"path": str(bat)}, token)
@@ -139,6 +162,9 @@ def main():
             check(f"首页含会话搜索 {mark}", mark in html, mark)
     finally:
         ps.stop()
+        for k in kids:
+            if k.poll() is None:
+                k.kill()
         shutil.rmtree(work, ignore_errors=True)
 
     ok = all(checks)

@@ -287,7 +287,7 @@ class PhoneServer:
     def launcher_close(self, path: str) -> dict:
         """点「关闭」：只关「从这儿起、且记着了进程」的那几个（含子进程）。"""
         hit = self._launcher_hit(path)
-        ok, msg = launchers.close(self.cfg, hit["path"])
+        ok, msg = launchers.close(self.cfg, hit["path"], probe=hit.get("probe", ""))
         config.save(self.cfg)              # 记录可能已清空，一并落盘
         kind, text = launchers.probe(hit["probe"])
         if not ok:

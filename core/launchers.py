@@ -32,6 +32,7 @@ import os
 import subprocess
 import sys
 import time
+import urllib.parse
 
 from core import engine
 
@@ -259,11 +260,52 @@ def fire_tracked(cfg: dict, path: str, settle: float = 1.5,
     return True, msg, new
 
 
-def close(cfg: dict, path: str, table=None) -> tuple[bool, str]:
+def probe_port(url: str) -> int:
+    """从探活地址里取端口，只认本机地址（别人的端口不归我们管）。"""
+    try:
+        u = urllib.parse.urlsplit(str(url or ""))
+        port = u.port
+        host = (u.hostname or "").lower()
+    except ValueError:
+        return 0            # silent-ok: 探活地址写坏了就等于没配，调用方会照实说「找不到它是谁」
+    if not port or host not in ("127.0.0.1", "localhost", "::1", "0.0.0.0"):
+        return 0
+    return int(port)
+
+
+def _port_pid(port: int) -> list:
+    """本机正在监听这个端口的进程。拿不到就空表（关闭会照实说）。"""
+    if os.name != "nt" or not port:
+        return []
+    try:
+        r = subprocess.run(["netstat", "-ano", "-p", "TCP"],
+                           capture_output=True, timeout=8)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"[launcher] netstat 跑不起来，按端口找不了：{e}", file=sys.stderr)
+        return []
+    text = (r.stdout or b"").decode("mbcs", "ignore")
+    pids = []
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) < 5 or parts[0].upper() != "TCP" or parts[3].upper() != "LISTENING":
+            continue
+        try:
+            if int(parts[1].rsplit(":", 1)[1]) == int(port) and parts[4].isdigit():
+                pids.append(int(parts[4]))
+        except (ValueError, IndexError):
+            continue        # silent-ok: 单行格式不认识（IPv6 缩写之类）就跳过，别的行照找
+    return sorted(set(pids))
+
+
+def close(cfg: dict, path: str, probe: str = "", table=None) -> tuple[bool, str]:
     """关掉「上次由这里起的那几个进程」，连带它们的子进程（`taskkill /T`）。
 
     只关自己记过的：从桌面手动开的、别的程序开的，一律不碰——宁可说
     「这儿关不了」，也不乱杀一个不知道是谁的进程。
+
+    例外只有一条，而且是有据可查的：这条配了本机探活地址、账上却没有记录时，
+    按那个**端口**去找监听者。端口是谁占着，netstat 说得清，不会杀错人；
+    端口空着就说明它本来没在跑，照实说，别让人以为「关失败了」。
     """
     look = table or _proc_table
     key = launch_key(path)
@@ -272,7 +314,24 @@ def close(cfg: dict, path: str, table=None) -> tuple[bool, str]:
         m = {}
     recs = _recorded(cfg, path)
     if not recs:
-        return False, "没记到它起的进程（要是从桌面开的，这儿关不了）"
+        port = probe_port(probe)
+        pids = _port_pid(port) if port else []
+        if pids:
+            names = sorted({look().get(p, "") for p in pids} - {""})
+            for pid in pids:
+                try:
+                    subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
+                                   capture_output=True, timeout=10)
+                except (OSError, subprocess.SubprocessError) as e:
+                    print(f"[launcher] 按端口关 {pid} 没成：{e}", file=sys.stderr)
+            after = look()
+            left = [p for p in pids if p in after]
+            if left:
+                return False, f"端口 {port} 上还有 {len(left)} 个没关掉（可能要管理员权限）"
+            return True, f"这条没记进程，按端口 {port} 关掉了：{'、'.join(names) or '已退出'}"
+        if port:
+            return False, f"没记到它起的进程，{port} 端口上也没人在听——它本来就没在跑"
+        return False, "没记到它起的进程，这条也没配探活地址，找不到它是谁"
     now = look()
     alive = []
     for pid, name in recs:
