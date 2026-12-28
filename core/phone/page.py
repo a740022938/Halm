@@ -298,7 +298,7 @@ PAGE = r"""<!DOCTYPE html>
   .auto-item .ai-s { font-size: 12px; color: var(--sub); margin-top: 2px; }
   .auto-item .ai-go { flex: 0 0 auto; font-size: 12px; padding: 6px 10px; }
   .auto-item .ai-close { color: var(--warn); border: 1px solid var(--line); background: none; }
-  .auto-item .ai-close[disabled] { opacity: .45; }
+  .auto-item .ai-close.dim { opacity: .5; }     /* 没记账：淡着，但点了会说清为什么 */
   .sess-search { width: 100%; margin: 0 0 8px; padding: 8px 10px; border-radius: 10px;
     border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-family: inherit; }
   .sess-group { font-size: 12px; color: var(--sub); padding: 6px 2px 0; }
@@ -1910,9 +1910,8 @@ function renderLaunchers(list) {
     go.textContent = "启动";
     go.onclick = () => fireLauncher(l, main, go);
     const stop = document.createElement("button");
-    stop.className = "act ai-go ai-close";
+    stop.className = "act ai-go ai-close" + (l.canClose ? "" : " dim");
     stop.textContent = "关闭";
-    stop.disabled = !l.canClose;      // 只有「从这儿起、还记着进程」的才亮
     stop.title = l.canClose ? "关掉这次启动的进程（含子进程）"
                             : "没记到它起的进程（从桌面开的，这儿关不了）";
     stop.onclick = () => closeLauncher(l, stop);
@@ -1936,9 +1935,11 @@ async function loadLaunchers(silent) {
 let launchWatch = null;
 function fireLauncher(l, main, btn) {
   btn.disabled = true;
+  btn.textContent = "起…";        // 起完要拍一次进程表记账，别让它静悄悄卡在那
   postJSON("/api/launcher/fire", { path: l.path }).then(async r => {
     const j = await r.json().catch(() => ({}));
     btn.disabled = false;
+    btn.textContent = "启动";
     if (!j.ok) { toast(j.error || "起不来"); return; }
     toast(j.message || "已交给它起");
     const s = main.querySelector(".ai-s");
@@ -1948,7 +1949,12 @@ function fireLauncher(l, main, btn) {
   });
 }
 async function closeLauncher(l, btn) {
+  if (!l.canClose) {
+    toast("没记到它起的进程（从桌面开的，这儿关不了）");
+    return;
+  }
   btn.disabled = true;
+  btn.textContent = "关…";
   try {
     const r = await postJSON("/api/launcher/close", { path: l.path });
     const j = await r.json().catch(() => ({}));
@@ -1958,6 +1964,7 @@ async function closeLauncher(l, btn) {
     loadLaunchers(true);
   } finally {
     btn.disabled = false;
+    btn.textContent = "关闭";
   }
 }
 function watchLauncher(path, label) {
