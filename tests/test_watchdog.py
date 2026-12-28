@@ -83,7 +83,7 @@ def call(name="mcp_disk_clean", args=None, cid="c1"):
 
 
 def main() -> int:
-    with mock.patch("core.agent.journal.clear", lambda sid: None):
+    with mock.patch("core.infra.journal.clear", lambda sid: None):
         print("— 单元：到第几次才拦 —")
         w = watchdog.Watchdog()
         ok(w.allow("clean")["ok"], "没失败过：放行")
@@ -132,7 +132,7 @@ def main() -> int:
             hits.append(1)
             raise RuntimeError("返回码 120")
 
-        with mock.patch("core.agent.tools.call", boom):
+        with mock.patch("core.tools.call", boom):
             for i in range(watchdog.TOOL_LIMIT):
                 ag._exec_one(call(args={"paths": [f"D:\\x{i}"]}), [])
         ok(len(hits) == watchdog.TOOL_LIMIT, "前四次真跑了（参数各不相同）")
@@ -171,11 +171,11 @@ def main() -> int:
 
         print("— 成功一次就清零：不让旧失败拖累新进展 —")
         ag = make_agent()
-        with mock.patch("core.agent.tools.call", boom):
+        with mock.patch("core.tools.call", boom):
             for i in range(watchdog.TOOL_LIMIT - 1):
                 ag._exec_one(call(args={"paths": [f"D:\\y{i}"]}), [])
-        with mock.patch("core.agent.tools.call", lambda name, args: "ok"), \
-                mock.patch("core.agent.verify.note", lambda *a, **k: None), \
+        with mock.patch("core.tools.call", lambda name, args: "ok"), \
+                mock.patch("core.verify.note", lambda *a, **k: None), \
                 mock.patch.object(Agent, "_emit_artifact", lambda self, n, a: None):
             ag._exec_one(call(args={"paths": ["D:\\y9"]}), [])
         ok(ag._dog.fails["mcp_disk_clean"] == 0, "成功一次，账清零")

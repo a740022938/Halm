@@ -18,7 +18,7 @@ import json
 
 from core import abilities, artifacts, context, jobs, personas, summary, tools, toolnames
 from core.infra import events, journal
-from core.agent_prompt import (SMALL_TMPL, SYSTEM_CHAT_TMPL, SYSTEM_TMPL, _local_identity,
+from core.agent.prompt import (SMALL_TMPL, SYSTEM_CHAT_TMPL, SYSTEM_TMPL, _local_identity,
                            jobs_brief, wire_message)
 from core.infra.logging import log, problem
 from core.tools import registry as treg
@@ -172,7 +172,7 @@ class TurnScaffold:
             return jobs_brief(jobs.take_pending())
         except Exception as e:                       # noqa: BLE001
             # 后台活跑完的结论就在这里交给模型；吞掉等于「活干完了没人知道」。
-            problem("core.agent.job_notes", e)
+            problem("core.agent.turn_prompt.job_notes", e)
             return ""
 
     def compose(self, history: list, turn: list, *, max_steps: int,

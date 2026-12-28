@@ -231,8 +231,8 @@ def main() -> int:
 
     ag = make_agent()
     seen = []
-    with mock.patch("core.agent.journal.clear", lambda sid: None), \
-         mock.patch("core.agent.tools.call", lambda n, a: (seen.append(a["command"]), "目录内容 " * 10)[1]):
+    with mock.patch("core.infra.journal.clear", lambda sid: None), \
+         mock.patch("core.tools.call", lambda n, a: (seen.append(a["command"]), "目录内容 " * 10)[1]):
         outs = [ag._exec_one(call(f"dir D:\\scan{i}", f"c{i}"), [])[0] for i in range(1, 7)]
     chk("真壳里第 3 条就提醒", "只读命令" in outs[2] and "list_dir" in outs[2], outs[2][:80])
     chk("真壳里第 6 条被拦住、没真去跑", "系统拦截" in outs[5] and len(seen) == 5, (len(seen), outs[5][:60]))

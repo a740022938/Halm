@@ -52,7 +52,7 @@ def main() -> int:
 
     evs = []
     cleared = []
-    with mock.patch("core.agent.journal.clear", lambda sid: cleared.append(sid)):
+    with mock.patch("core.infra.journal.clear", lambda sid: cleared.append(sid)):
         ag = Agent(cfg, evs.append)
         ag.add_user("随便问一句，看看出错怎么收尾")
         ag.client.stream = boom_stream

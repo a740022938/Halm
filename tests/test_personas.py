@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication         # noqa: E402
 
 from core import personas                       # noqa: E402
 from core.session import Session                # noqa: E402
-from core.turn_prompt import TurnScaffold       # noqa: E402
+from core.agent.turn_prompt import TurnScaffold       # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 

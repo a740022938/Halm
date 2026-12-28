@@ -84,10 +84,10 @@ def boom(*_a, **_k):
 
 def main() -> int:
     # 落盘/断点都不是这轮要验的，别让它碰真实 data 目录
-    with mock.patch("core.agent.journal.clear", lambda sid: None):
+    with mock.patch("core.infra.journal.clear", lambda sid: None):
         print("— 前两次只给建议，第三次才停 —")
         ag = make_agent()
-        with mock.patch("core.agent.tools.call", boom):
+        with mock.patch("core.tools.call", boom):
             out1, _ = ag._exec_one(call(), [])
             ok(ag._wall is None, "第 1 次失败：只记账，不停")
             ok("换手" in out1, "并且把换哪只手贴在错误现场")
@@ -145,7 +145,7 @@ def main() -> int:
 
         print("— 参数不同的失败不累计（handoff 只管同一组参数） —")
         ag = make_agent()
-        with mock.patch("core.agent.tools.call", boom):
+        with mock.patch("core.tools.call", boom):
             for i in range(3):
                 ag._exec_one(call(args={"path": f"D:\\x{i}.txt"}), [])
         ok(ag._wall is None, "换了参数的失败是新的一堵墙，不该凑成三次")
@@ -154,14 +154,14 @@ def main() -> int:
 
         print("— 成功一次就把账清掉 —")
         ag = make_agent()
-        with mock.patch("core.agent.tools.call", boom):
+        with mock.patch("core.tools.call", boom):
             ag._exec_one(call(), [])
             ag._exec_one(call(), [])
-        with mock.patch("core.agent.tools.call", lambda name, args: "ok"), \
-                mock.patch("core.agent.verify.note", lambda *a, **k: None), \
+        with mock.patch("core.tools.call", lambda name, args: "ok"), \
+                mock.patch("core.verify.note", lambda *a, **k: None), \
                 mock.patch.object(Agent, "_emit_artifact", lambda self, n, a: None):
             ag._exec_one(call(), [])
-        with mock.patch("core.agent.tools.call", boom):
+        with mock.patch("core.tools.call", boom):
             ag._exec_one(call(), [])
             ag._exec_one(call(), [])
             ok(ag._wall is None, "中间通过一次，撞墙计数重新数")

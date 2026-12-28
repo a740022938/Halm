@@ -87,7 +87,7 @@ def main() -> int:
     print(f"工具表：{len(tools.REGISTRY)} 个")
     print(f"看门狗阈值：工具失败 {watchdog.TOOL_LIMIT} 次拦，拦 {watchdog.BLOCK_LIMIT} 次收工")
 
-    with mock.patch("core.agent.journal.clear", lambda sid: None):
+    with mock.patch("core.infra.journal.clear", lambda sid: None):
         print("\n— 真工具连着跑：一次都不该拦 —")
         ag = make_agent()
         target = ROOT / "README.md"
@@ -132,7 +132,7 @@ def main() -> int:
 
         print("\n— 另一个工具不受牵连 —")
         ag = make_agent()
-        with mock.patch("core.agent.tools.call", lambda n, a: "同一条错"):
+        with mock.patch("core.tools.call", lambda n, a: "同一条错"):
             for i in range(watchdog.TOOL_LIMIT):
                 ag._exec_one(call("broken_a", {"i": i}, cid=f"a{i}"), [])
         out, _ = ag._exec_one(call("read_file", {"path": str(target)}, cid="ok"), [])

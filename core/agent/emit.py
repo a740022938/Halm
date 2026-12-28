@@ -11,7 +11,7 @@ import time
 
 from core import artifacts, context, tools
 from core.infra import events
-from core.agent_prompt import _ui_args, images_text
+from core.agent.prompt import _ui_args, images_text
 from core.infra.logging import log, problem
 
 
@@ -41,7 +41,7 @@ class EmitMixin:
             size = p.stat().st_size
         except Exception as e:                # noqa: BLE001
             # 这一处决定「这一轮的产出要不要挂成卡片」；静默 return 就是卡片凭空不见。
-            problem("core.agent._emit_artifact", e)
+            problem("core.agent.emit._emit_artifact", e)
             return
         if not p.is_file():
             return

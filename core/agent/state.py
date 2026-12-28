@@ -10,7 +10,7 @@ import time
 
 from core import context, discover, memory, tools
 from core.infra import config, events, journal, store
-from core.agent_prompt import _is_local_endpoint
+from core.agent.prompt import _is_local_endpoint
 from core.infra.logging import log
 from core.session import Session
 

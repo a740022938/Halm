@@ -19,7 +19,7 @@ import time
 
 from core import artifacts, handoff, nudge, secret, tools, verify, watchdog
 from core.infra import events
-from core.agent_prompt import ATTACH_RE, _ui_args
+from core.agent.prompt import ATTACH_RE, _ui_args
 from core.infra.logging import log, log_exec
 from core.tools import dispatch
 from core.tools import registry as treg

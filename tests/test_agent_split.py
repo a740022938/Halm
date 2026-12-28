@@ -1,13 +1,13 @@
-"""拆分的形状护栏：`core/agent*.py` 那六件必须一直长这样。
+"""拆分的形状护栏：`core/agent/` 里那八件必须一直长这样。
 
 拆大文件最怕的不是某一刀跑不通（那种当场就发现），是**下一刀悄悄把边界挪了**：
-把 `self` 又塞回 `agent_prompt.py`、让 mixin 反过来 import `core/agent`、
+把 `self` 又塞回 `prompt.py`、让 mixin 反过来 import `core/agent/loop`、
 或者搬着搬着少了一个方法没人吭声。这个测试只钉形状，不测行为：
 
 1. 四个 mixin 都在 `Agent` 的 MRO 里，且 `Agent` 自己没有重复定义它们的方法；
 2. 33 个已搬走的方法一个不少，还挂在对应的 mixin 上（名字不能改，UI 靠它）；
-3. `agent_prompt.py` 里没有 `self`、没有副作用入口（只有纯函数）；
-4. 新文件不 import `core.agent`（成环），`agent_prompt` 单独导入不牵出 `Agent`。
+3. `prompt.py` 里没有 `self`、没有副作用入口（只有纯函数）；
+4. 新文件不 import `core.agent.loop`（成环），`prompt` 单独导入不牵出主循环。
 """
 import ast
 import subprocess
@@ -27,11 +27,11 @@ def ok(cond, msg):
 
 
 from core import agent as A  # noqa: E402
-from core.agent_dialog import DialogsMixin  # noqa: E402
-from core.agent_emit import EmitMixin  # noqa: E402
-from core.agent_finish import FinishMixin  # noqa: E402
-from core.agent_state import StateMixin  # noqa: E402
-from core.agent_tools import LoopToolsMixin  # noqa: E402
+from core.agent.dialog import DialogsMixin  # noqa: E402
+from core.agent.emit import EmitMixin  # noqa: E402
+from core.agent.finish import FinishMixin  # noqa: E402
+from core.agent.state import StateMixin  # noqa: E402
+from core.agent.tools import LoopToolsMixin  # noqa: E402
 
 MIXIN_METHODS = {
     DialogsMixin: ["_ask", "resolve_approval", "_ask_user", "resolve_answer",
@@ -71,8 +71,8 @@ ok(total == 41, f"搬走的正好 41 个（数到 {total}）")
 ok(A.Agent.MAX_PAR == 4 and "MAX_PAR" in LoopToolsMixin.__dict__,
    "MAX_PAR 跟着 _batches 走（Agent.MAX_PAR 靠继承仍是 4）")
 
-print("agent_prompt 是纯函数区")
-src = (ROOT / "core" / "agent_prompt.py").read_text(encoding="utf-8")
+print("prompt 是纯函数区")
+src = (ROOT / "core" / "agent" / "prompt.py").read_text(encoding="utf-8")
 tree = ast.parse(src)
 selfs = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == "self"]
 ok(not selfs, "没有任何 self 引用" + (f"（行 {selfs}）" if selfs else ""))
@@ -81,23 +81,24 @@ ok("ClassDef" not in kinds, "里面没有类（只有函数与常量）")
 ok("global " not in src and "nonlocal " not in src, "没有 global / nonlocal（不共享可变状态）")
 
 print("不成环")
-for f in ("agent_prompt", "agent_dialog", "agent_emit", "agent_state",
-          "agent_finish", "agent_tools"):
-    p = ROOT / "core" / f"{f}.py"
+for f in ("prompt", "dialog", "emit", "state", "finish", "tools", "turn_prompt"):
+    p = ROOT / "core" / "agent" / f"{f}.py"
     hits = []
     for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
-        if isinstance(n, ast.ImportFrom) and n.level and (n.module or "") == "agent":
+        # 只认「拉整包/拉主循环」这一种成环写法；同层兄弟用完整路径 import 是正常依赖
+        mod = getattr(n, "module", None) or ""
+        if isinstance(n, ast.ImportFrom) and mod in ("core.agent", "core.agent.loop"):
             hits.append(n.lineno)
-        elif isinstance(n, ast.ImportFrom) and n.module == "core.agent":
+        elif isinstance(n, ast.Import) and any(a.name in ("core.agent", "core.agent.loop") for a in n.names):
             hits.append(n.lineno)
-    ok(not hits, f"{f}.py 不 import core.agent" + (f"（行 {hits}）" if hits else ""))
+    ok(not hits, f"{f}.py 不 import 整包/主循环 core.agent[.loop]" + (f"（行 {hits}）" if hits else ""))
 
-code = ("import sys;sys.path.insert(0,r'%s');import core.agent_prompt;"
-        "print('AGENT' if 'core.agent' in sys.modules else 'CLEAN')" % ROOT)
+code = ("import sys;sys.path.insert(0,r'%s');import core.agent.prompt;"
+        "print('LOOP' if 'core.agent.loop' in sys.modules else 'CLEAN')" % ROOT)
 r = subprocess.run([sys.executable, "-X", "utf8", "-c", code],
                    cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
 ok("CLEAN" in (r.stdout or ""),
-   "单导入 agent_prompt 不会牵出 core.agent" + ("" if "CLEAN" in (r.stdout or "") else f"：{r.stdout}{r.stderr[-300:]}"))
+   "单导入 core.agent.prompt 不会牵出主循环 core.agent.loop" + ("" if "CLEAN" in (r.stdout or "") else f"：{r.stdout}{r.stderr[-300:]}"))
 
 print()
 if fails:

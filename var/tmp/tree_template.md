@@ -11,12 +11,12 @@
 |---|---|
 | 项目根 | `D:\Halm` |
 | 顶层目录 | 15 个（其中 `data / engines / runtime / venv / work` 不进 git） |
-| 已对齐的新层 | `core/infra/`（L1，7 个 py） |
-| 还散在 `core/` 根下的扁平模块 | 69 个 `.py` |
+| 已对齐的新层 | `core/infra/`（L1，7 个 py）+ `core/agent/`（L3，9 个 py） |
+| 还散在 `core/` 根下的扁平模块 | 61 个 `.py`（agent 八件已归位） |
 | 工具注册数 | 85（静态 `@tool(` 定义数同为 85） |
 | 回归 | 165 脚本全绿（401s，2 个代理噪声跳过） |
 
-目标树 = **组装根 + 5 层（L1–L5）+ 用户插件位**。当前完成度约 **1/6**——只落了 L1 的 `core/infra/`。后面每一刀见 §5。
+目标树 = **组装根 + 5 层（L1–L5）+ 用户插件位**。当前完成度约 **2/6**——`core/infra/`（L1）与 `core/agent/`（L3）已落地。后面每一刀见 §5。
 
 ---
 
@@ -87,7 +87,7 @@ D:\Halm\                       ← 组装根（唯一可执行入口）
 | 目标位置 | 现状 | 状态 |
 |---|---|---|
 | `core/infra/` | 6 模块已归位 + `__init__.py`（7 个 py） | **已完成**（S7c-1，提交 `8d2ddb9`） |
-| `core/agent/` | `agent*.py` 7 个 + `turn_prompt.py` 散在 `core/` 根 | 待搬（S7c-2 · **零破坏**：同名包化，`from core.agent import X` 一字不变） |
+| `core/agent/` | ✅ 8 件已归位，懒加载入口对外零改动 | **已完成**（S7c-2） |
 | `core/tools/_framework/` | `registry / dispatch / validate / errors / loader` 散在 `core/tools/` 根 | 待搬（S7c-3a） |
 | `core/tools/<domain>/` | 85 个工具全挤在 `core/tools/builtin/` 一个平目录 | 待分域（S7c-3b · **本批最大**） |
 | `ui/shell` + `ui/views` | 根下扁平模块 + `window/ dialogs/ panels/ widgets/` | 待拆（S7c-4） |
@@ -115,7 +115,7 @@ __PHONE__
 | 刀 | 内容 | 破坏性 | 验收 |
 |---|---|---|---|
 | S7c-1 ✅ | import 绝对化（255 处）+ `core/infra` | 零 | 165/165 全绿 |
-| S7c-2 | `core/agent/` 同名包化 | 零（导入路径不变） | 165/165 |
+| S7c-2 ✅ | `core/agent/` 同名包化 | 零（导入路径不变） | 165/165 |
 | S7c-3a | `core/tools/_framework/` | 中（改前缀） | 165/165 + 工具数 85 |
 | S7c-3b | 85 个工具按域分目录 | 大（改前缀 + `builtin` 聚合） | 165/165 + 工具数 85 |
 | S7c-4 | `ui/` 拆 shell/views/widgets/dialogs/theme | 中 | 165/165 + 首次起 GUI 冒烟 |
