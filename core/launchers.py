@@ -32,7 +32,9 @@ import os
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 
 from core import engine
 
@@ -75,18 +77,22 @@ def entries(cfg: dict) -> list[dict]:
             "label": str(it.get("label") or "").strip() or _stem(path),
             "path": path,
             "probe": str(it.get("probe") or "").strip(),
+            # expect：这个端点应答里该出现的模型名片段。两条启动器共用一个端口时
+            # （本机 8686 只该跑一个本地模型），靠它分「是我这档」还是「跑的是别的档」。
+            "expect": str(it.get("expect") or "").strip(),
             "provider": str(it.get("provider") or "").strip(),
         })
     return out
 
 
 def add(cfg: dict, label: str, path: str, probe: str = "",
-        provider: str = "") -> dict:
+        provider: str = "", expect: str = "") -> dict:
     """加一个。同一个路径再加一次就是改名字/改探活/改绑定，不重复记。"""
     p = str(path or "").strip()
     item = {"label": str(label or "").strip() or _stem(p),
             "path": p,
             "probe": str(probe or "").strip(),
+            "expect": str(expect or "").strip(),
             "provider": str(provider or "").strip()}
     lst = cfg.setdefault("launchers", [])
     if not isinstance(lst, list):
@@ -362,14 +368,37 @@ def close(cfg: dict, path: str, probe: str = "", table=None) -> tuple[bool, str]
 
 # ---------- 看一眼活没活 ----------
 
-_STATE_TEXT = {"ok": "在线", "loading": "正在加载", "down": "没起", "error": "应答不对"}
+_STATE_TEXT = {"ok": "在线", "loading": "正在加载", "down": "没起",
+               "error": "应答不对", "other": "跑的是别的档"}
 
 
-def probe(url: str) -> tuple[str, str]:
+def _models_blob(base_url: str) -> str:
+    """把 `/v1/models` 的原文抓下来，用来认「这个端口上跑的到底是不是我这条」。
+
+    认不出来（后端没这接口、连不上）就给空串——空串一律当成「没法区分」，
+    不拿它当证据说人家跑错了。
+    """
+    base = str(base_url or "").rstrip("/")
+    origin = base[:-3] if base.endswith("/v1") else base
+    for url in (f"{base}/models", f"{origin}/v1/models"):
+        try:
+            with urllib.request.urlopen(url, timeout=2.5) as r:
+                return r.read(8192).decode("utf-8", "replace")
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            print(f"[launcher] 读 {url} 没成：{e}", file=sys.stderr)
+            continue        # silent-ok: 两个地址都失败才是真读不到，那由调用方按空串处理
+    return ""
+
+
+def probe(url: str, expect: str = "") -> tuple[str, str]:
     """探一下它该监听的端点。没配地址就返回 ("", "")——界面据此画个空心点。
 
     判定沿用 `engine.health` 那条口径（先 /health 再 /v1/models），
     免得这里和顶栏那盏灯各说一套。
+
+    `expect` 是「这个端口上应当出现的模型名片段」：两条启动器共用同一个端口
+    （同一台电脑的 8686 上只该跑一个本地模型）时，光看端点通不通分不清是哪一档在跑。
+    配了 expect 又对不上，就给 "other"——界面说「跑的是别的档」，不是「在线」。
     """
     u = str(url or "").strip()
     if not u:
@@ -377,6 +406,11 @@ def probe(url: str) -> tuple[str, str]:
     h = engine.health(u, timeout=1.5)
     kind = str(h.get("state") or "")
     text = _STATE_TEXT.get(kind, "看不出来")
+    want = str(expect or "").strip()
+    if kind == "ok" and want:
+        blob = _models_blob(u).lower()
+        if blob and want.lower() not in blob:
+            return "other", f"跑的是别的档（{u.split('/v1')[0]} 上没看到 {want}）"
     detail = str(h.get("detail") or "")
     return kind, (f"{text}（{detail}）" if detail and kind != "ok" else text)
 

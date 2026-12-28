@@ -1886,7 +1886,8 @@ chipPersona.onclick = () => {
 
 // 本机启动器：手机叫醒电脑那边的模型。探活由电脑那侧做——
 // 手机上的 127.0.0.1 是手机自己，这儿只管把请求递过去。
-const LAUNCH_STATE = { ok: "在线", loading: "正在加载", down: "没起", error: "应答不对" };
+const LAUNCH_STATE = { ok: "在线", loading: "正在加载", down: "没起", error: "应答不对",
+                       other: "跑的是别的档" };
 function launchText(l) {
   if (!l.probe) return "没配探活";
   const t = LAUNCH_STATE[l.state] || "看不出来";
@@ -1912,7 +1913,7 @@ function renderLaunchers(list) {
     const stop = document.createElement("button");
     const idled = !l.canClose && l.state === "down";   // 端点连不上又没账：它就没在跑
     stop.className = "act ai-go ai-close"
-      + ((l.canClose || l.state === "ok") ? "" : " dim");   // 端点在线时，没账也能按端口关
+      + ((l.canClose || l.state === "ok" || l.state === "other") ? "" : " dim");   // 端点在线/被别人占着，都能按端口关
     stop.textContent = idled ? "已停" : "关闭";
     stop.title = idled ? "端点连不上，它没在跑"
                        : (l.canClose ? "关掉这次启动的进程（含子进程）"

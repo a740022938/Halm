@@ -249,7 +249,7 @@ class PhoneServer:
         """
         out = []
         for it in launchers.entries(self.cfg):
-            kind, text = launchers.probe(it["probe"])
+            kind, text = launchers.probe(it["probe"], it.get("expect", ""))
             out.append({**it, "state": kind, "detail": text,
                         "canClose": bool(launchers.recorded_pids(self.cfg, it["path"]))})
         return out
@@ -278,7 +278,7 @@ class PhoneServer:
             raise RuntimeError(msg)
         if pids:
             config.save(self.cfg)          # 记下的 pid 落盘，重启壳也还知道
-        kind, text = launchers.probe(hit["probe"])
+        kind, text = launchers.probe(hit["probe"], hit.get("expect", ""))
         return {"path": hit["path"], "label": hit["label"], "message": msg,
                 "state": kind, "detail": text, "pids": pids,
                 "canClose": bool(pids) or bool(
@@ -289,7 +289,7 @@ class PhoneServer:
         hit = self._launcher_hit(path)
         ok, msg = launchers.close(self.cfg, hit["path"], probe=hit.get("probe", ""))
         config.save(self.cfg)              # 记录可能已清空，一并落盘
-        kind, text = launchers.probe(hit["probe"])
+        kind, text = launchers.probe(hit["probe"], hit.get("expect", ""))
         if not ok:
             raise RuntimeError(msg)
         return {"path": hit["path"], "label": hit["label"], "message": msg,

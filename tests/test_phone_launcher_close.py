@@ -123,6 +123,40 @@ def main():
     check("那个进程真退了", kid.poll() is not None, str(kid.poll()))
     kids.append(kid)
 
+    # ── 3c. 同一个端口上跑的是哪一档 ───────────────────
+    # 两条启动器共用一个 8686（本机只该跑一个模型），光看端口通不通分不出来。
+    print("3c. expect：端点通着，但跑的不是我这条")
+    import http.server
+    import threading
+
+    class _H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):                                    # noqa: N802
+            body = ('{"data":[{"id":"Qwen4-35B-A3B-Uncensored-AD-IQ2_XS.gguf"}]}'
+                    if self.path.endswith("/models") else '{"status":"ok"}')
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body.encode("utf-8"))
+
+        def log_message(self, *a):                           # 测试里别刷屏
+            pass
+
+    web = http.server.ThreadingHTTPServer(("127.0.0.1", 8790), _H)
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    try:
+        k, _t = launchers.probe("http://127.0.0.1:8790/v1", "IQ2_XS")
+        check("expect 对得上 → 在线", k == "ok", k)
+        k, t = launchers.probe("http://127.0.0.1:8790/v1", "Q4_K_M")
+        check("expect 对不上 → 别的档", k == "other" and "Q4_K_M" in t, (k, t))
+        k, _t = launchers.probe("http://127.0.0.1:8790/v1", "")
+        check("不配 expect 就不判是哪档", k == "ok", k)
+        ent = launchers.entries({"launchers": [
+            {"label": "A", "path": "x.bat", "probe": "http://127.0.0.1:8790/v1",
+             "expect": "IQ2_XS"}]})
+        check("entries 把 expect 带出来", ent and ent[0].get("expect") == "IQ2_XS", ent)
+    finally:
+        web.shutdown()
+
     # ── 4. HTTP 层 ───────────────────────────────────────
     print("4. HTTP：close 接口与 canClose 字段")
     ps = PhoneServer(cfg)
