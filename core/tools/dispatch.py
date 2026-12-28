@@ -11,7 +11,6 @@
     - 重试只对瞬时类（超时 / 网络）最多 1 次；参数 / 权限 / 找不到 / 程序错不重试。
     - 超时是外层兜底：Python 没法强杀线程，超时后后台线程跑完结果丢弃，不卡住主流程。
 """
-import concurrent.futures
 import json
 import threading
 import time
@@ -52,7 +51,6 @@ _CFG = {
 
 _cache: dict = {}
 _lock = threading.Lock()
-_pool = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="disp")
 
 
 def configure(cfg: dict) -> None:
@@ -130,16 +128,34 @@ def _cache_put(name: str, args: dict, result: str, allowed: bool) -> None:
 
 
 def _exec_with_timeout(backend, name: str, args: dict, timeout: float | None) -> str:
-    """把底层执行放进线程，到点不等了。线程不可强杀，超时后结果丢弃。
+    """把底层执行放进**本次调用自己的** daemon 线程，到点不等了。
+
+    线程不可强杀，超时后它还在后台跑，结果丢弃。这里不用固定大小的共享池：
+    卡死的底层调用（读网络盘 / 调 COM / 等驱动）只能等它自己回来，但**不会占住
+    别人的位置**——固定池满员后所有工具一起超时、只能重启的那种连坐没有了。
+    代价是每个卡死的调用各留一个僵尸线程（连同它手里的句柄），要真回收只能上子进程；
+    换来的是「一次卡住不拖死整进程」，这个取舍更划算。
 
     timeout 为 None 表示不套限时（挂起等人 / 改面板类工具），一直等到底层返回。
     """
-    fut = _pool.submit(backend, name, args)
-    try:
-        return fut.result() if timeout is None else fut.result(timeout=timeout)
-    except concurrent.futures.TimeoutError:
-        fut.cancel()
+    box: dict = {}
+    done = threading.Event()
+
+    def work() -> None:
+        try:
+            box["out"] = backend(name, args)
+        except BaseException as e:              # noqa: BLE001  原样带回，按老口径分类
+            box["err"] = e
+        finally:
+            done.set()
+
+    t = threading.Thread(target=work, daemon=True, name=f"disp-{name}")
+    t.start()
+    if not done.wait(timeout):
         raise TimeoutError(f"工具 {name} 超过 {timeout:.0f}s 未返回")
+    if "err" in box:
+        raise box["err"]
+    return box["out"]
 
 
 def run(name: str, args: dict, backend=None) -> dict:
