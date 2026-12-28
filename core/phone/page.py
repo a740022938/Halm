@@ -1417,9 +1417,9 @@ function applyPersona(key) {
   personaKey = key || "general";
   if (settings) settings.persona = personaKey;   // 设置草稿里也跟上，免得点「取消」把胶囊名字倒回去
   const p = personas.find(x => x.key === personaKey);
-  chipPersona.textContent = "角色 · " + (p ? p.name : "通用助理");
-  chipPersona.classList.toggle("em", personaKey !== "general");
-  if (p && p.hint) chipPersona.title = p.hint;
+  chipPersona.textContent = "角色 · " + (personaKey === "none" ? "无" : (p ? p.name : "通用助理"));
+  chipPersona.classList.toggle("em", personaKey !== "general" && personaKey !== "none");
+  chipPersona.title = (p && p.hint) || "";
 }
 function fmtTime(epoch) {
   if (!epoch) return "";

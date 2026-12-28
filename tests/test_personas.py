@@ -31,17 +31,21 @@ def chk(name, cond, extra=""):
         print(f" FAIL {name}  {extra}")
 
 
-print("— 五档定义 —")
+print("— 角色清单 —")
 items = personas.items()
-chk("正好五档", len(items) == 5, len(items))
+chk("八档有协议 + 无角色 = 九项", len(items) == 9, len(items))
 chk("key 不重复", len({p["key"] for p in items}) == len(items))
 chk("每档都有名字和一句话", all(p["name"] and p["hint"] for p in items))
 chk("默认是通用助理", personas.DEFAULT == "general")
 chk("通用助理在第一位", items[0]["key"] == "general")
+chk("无角色在最后一位", items[-1]["key"] == personas.NONE)
 
 print("— 铁律条数：够用但不写成手 —")
 for p in items:
     n = personas.count(p["key"])
+    if p["key"] == personas.NONE:
+        chk("无角色没有铁律（就是裸跑）", n == 0, n)
+        continue
     chk(f"{p['name']} {n} 条（5–15）", 5 <= n <= 15, n)
 
 print("— 铁律必须是可判定的动作，不是形容词 —")
@@ -58,6 +62,7 @@ chk("None → general", personas.normalize(None) == "general")
 chk("乱写的 → general", personas.normalize("第六档") == "general")
 chk("合法 key 原样", personas.normalize("office") == "office")
 chk("首尾空格能忍", personas.normalize("  project ") == "project")
+chk("none 原样保留（不许被吞回 general）", personas.normalize("none") == "none")
 
 print("— block：拼进提示词的那一段 —")
 blk = personas.block("engineer")
@@ -68,10 +73,15 @@ chk("每条铁律都出现", all(r in blk for r in
 chk("带上了手册路径", "docs" in blk and "engineer.md" in blk)
 chk("未知 key 退回通用助理", "通用助理" in personas.block("nonsense"))
 chk("空 key 也退回通用助理", "通用助理" in personas.block(""))
+chk("无角色不拼协议段（等于没这个功能之前）", personas.block(personas.NONE) == "",
+    repr(personas.block(personas.NONE))[:30])
 
-print("— 五份手册真的在盘上，且不是空壳 —")
+print("— 手册真的在盘上，且不是空壳（无角色例外，它没有手册）—")
 for p in items:
     mp = personas.manual_path(p["key"])
+    if p["key"] == personas.NONE:
+        chk("无角色不挂手册", mp == "", mp)
+        continue
     chk(f"{p['key']} 手册存在", bool(mp), mp or "缺")
     if mp:
         size = os.path.getsize(mp)
@@ -146,7 +156,7 @@ f = _Fake()
 btn = f._make_persona_btn()
 chk("按钮文字带当前档", "通用助理" in btn.text(), btn.text())
 acts = [a for a in btn.menu().actions() if a.isCheckable()]
-chk("菜单里正好五档", len(acts) == 5, len(acts))
+chk("菜单里九项（八档 + 无角色）", len(acts) == 9, len(acts))
 chk("当前档打了勾", sum(1 for a in acts if a.isChecked()) == 1)
 
 f._on_persona("engineer")
