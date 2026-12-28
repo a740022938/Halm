@@ -31,7 +31,7 @@ _tmp = Path(tempfile.mkdtemp(prefix="agent-abil-"))
 config.CONFIG_FILE = _tmp / "config.json"
 config.DATA_DIR = _tmp / "data"
 
-from ui.main_window import MainWindow  # noqa: E402
+from ui.shell.main_window import MainWindow  # noqa: E402
 
 PASS = 0
 FAIL = 0

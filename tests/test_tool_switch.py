@@ -115,7 +115,7 @@ def main() -> int:
     print("— 界面提示写清在给谁设 —")
     from PySide6.QtWidgets import QApplication  # noqa: E402
     app = QApplication.instance() or QApplication([])
-    from ui.panels.tool_settings import ToolSettingsPanel  # noqa: E402
+    from ui.views.tool_settings import ToolSettingsPanel  # noqa: E402
     p = ToolSettingsPanel(provider_label="本地 llama.cpp")
     chk("提示里带档名", "本地 llama.cpp" in p.hint.text(), p.hint.text())
     chk("提示里说清各存各的", "各存一套" in p.hint.text())

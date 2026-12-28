@@ -38,7 +38,7 @@ def main():
     store.save(b)
 
     app = QApplication.instance() or QApplication([])
-    from ui.main_window import MainWindow
+    from ui.shell.main_window import MainWindow
 
     w = MainWindow()
 

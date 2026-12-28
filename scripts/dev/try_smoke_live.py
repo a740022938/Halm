@@ -105,9 +105,9 @@ def child() -> int:
 
     app = QApplication([])
     app.setStyle("Fusion")
-    from ui import i18n                          # noqa: E402
+    from ui.shell import i18n                          # noqa: E402
     i18n.install(app)
-    from ui.main_window import MainWindow        # noqa: E402
+    from ui.shell.main_window import MainWindow        # noqa: E402
 
     cfg = config.load()
     prov = config.active(cfg)

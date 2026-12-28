@@ -25,8 +25,8 @@ cfg = config.load()
 tools.configure(cfg)
 tools.load_all()
 
-from ui.main_window import MainWindow  # noqa: E402
-from ui.panels.autonomous import AutonomousPanel  # noqa: E402
+from ui.shell.main_window import MainWindow  # noqa: E402
+from ui.views.autonomous import AutonomousPanel  # noqa: E402
 
 PASS = FAIL = 0
 
@@ -68,7 +68,7 @@ def main():
            w.status.text())
 
         # 恢复：弹窗打桩成「否」，只装账 + 核对，不起后台线程
-        with mock.patch("ui.window.runner.QMessageBox.question",
+        with mock.patch("ui.shell.runner.QMessageBox.question",
                         return_value=QMessageBox.No):
             w._resume_autonomous(ta["id"])
         ok("取消恢复后不起自治线程",
@@ -82,7 +82,7 @@ def main():
            w.ctl.runtime.resume_check)
 
         # 终态账走恢复入口：controller 层二次装账拒绝，兜底友好回落，不起线程、不挂半成品 Runtime
-        with mock.patch("ui.window.runner.QMessageBox.question",
+        with mock.patch("ui.shell.runner.QMessageBox.question",
                         return_value=QMessageBox.No):
             w._resume_autonomous(td["id"])
         ok("终态恢复失败不起自治线程",
@@ -92,18 +92,18 @@ def main():
         ok("状态栏记恢复失败", "恢复失败" in w.status.text(), w.status.text())
 
         # 「恢复 / 删除」三选：Yes=恢复、No=删除、Cancel=取消
-        with mock.patch("ui.window.runner.QMessageBox.question",
+        with mock.patch("ui.shell.runner.QMessageBox.question",
                         return_value=QMessageBox.No):
             ok("选 No 判为删除", w._confirm_resume_or_delete(ta["id"]) == "delete")
-        with mock.patch("ui.window.runner.QMessageBox.question",
+        with mock.patch("ui.shell.runner.QMessageBox.question",
                         return_value=QMessageBox.Yes):
             ok("选 Yes 判为恢复", w._confirm_resume_or_delete(ta["id"]) == "resume")
-        with mock.patch("ui.window.runner.QMessageBox.question",
+        with mock.patch("ui.shell.runner.QMessageBox.question",
                         return_value=QMessageBox.Cancel):
             ok("选 Cancel 判为取消", w._confirm_resume_or_delete(ta["id"]) == "cancel")
 
         # 面板「停止并删除」：信号触发后账文件消失、门面 runtime 清空
-        with mock.patch("ui.window.runner.QMessageBox.question",
+        with mock.patch("ui.shell.runner.QMessageBox.question",
                         return_value=QMessageBox.No):
             w._resume_autonomous(ta["id"])
         w._render_plan([{"text": "第一步：核对目录", "state": "doing"}],

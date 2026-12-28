@@ -111,8 +111,8 @@ def test_norm() -> list:
 
 def test_panel() -> list:
     from PySide6.QtWidgets import QApplication
-    from ui import theme
-    from ui.panels.plan import PlanPanel
+    from ui.theme import theme
+    from ui.views.plan import PlanPanel
 
     app = QApplication.instance() or QApplication([])
     app.setStyle("Fusion")

@@ -9,7 +9,7 @@ from core import artifacts, personas
 from core.infra import store
 from core.tools._framework import registry as tools
 
-from ui.window.controls import _human_size
+from ui.shell.controls import _human_size
 
 
 class SessionMixin:

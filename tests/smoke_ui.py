@@ -21,7 +21,7 @@ print("加载错误:", {k: v for k, v in errs.items() if v} or "无")
 from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from ui.main_window import MainWindow  # noqa: E402
+from ui.shell.main_window import MainWindow  # noqa: E402
 
 app = QApplication([])
 w = MainWindow()

@@ -1,7 +1,7 @@
 """主窗口配套控件：列容器、自适应滚动区、输入框，以及界面常量与名字工具。
 
 从 `ui/main_window.py` 拆出的纯自包含部分：不依赖窗口实例状态，可单独引用。
-`main_window` 再从这里 re-export，满足既有测试的 `from ui.main_window import ...`。
+`main_window` 再从这里 re-export，满足既有测试的 `from ui.shell.main_window import ...`。
 """
 import re
 import time

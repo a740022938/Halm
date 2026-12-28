@@ -138,7 +138,7 @@ from PySide6.QtCore import QMimeData                     # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 
-from ui.main_window import MainWindow                     # noqa: E402
+from ui.shell.main_window import MainWindow                     # noqa: E402
 from ui.widgets import chat_view as CV                    # noqa: E402
 
 w = MainWindow()
@@ -203,7 +203,7 @@ class _NoThread:
         return True
 
 
-import ui.main_window as MW                               # noqa: E402
+import ui.shell.main_window as MW                               # noqa: E402
 MW.AgentWorker = lambda *a, **k: _NoThread()
 w.input.setPlainText("这张图里有几只猫")
 n_msgs = len(w.agent.session.messages)

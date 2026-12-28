@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 
 from core import artifacts, attach
 from core.markdown import render
-from ui import theme
+from ui.theme import theme
 from ui.widgets import tts
 from ui.widgets.timeline import Timeline
 

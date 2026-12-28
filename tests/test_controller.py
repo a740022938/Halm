@@ -12,7 +12,7 @@ from core.infra import config
 from core.agent import Agent  # noqa: E402
 from core.session import Session  # noqa: E402
 from core.autonomous import task as taskmod  # noqa: E402
-from ui.controller import Controller  # noqa: E402
+from ui.shell.controller import Controller  # noqa: E402
 
 checks = []
 

@@ -15,8 +15,8 @@ from PySide6.QtCore import QTimer                             # noqa: E402
 from PySide6.QtWidgets import QApplication                    # noqa: E402
 
 from core import attach                                       # noqa: E402
-from ui import theme                                          # noqa: E402
-from ui.main_window import MainWindow                         # noqa: E402
+from ui.theme import theme                                          # noqa: E402
+from ui.shell.main_window import MainWindow                         # noqa: E402
 
 
 def make(kind: str, color: str, size=(420, 300)) -> str:

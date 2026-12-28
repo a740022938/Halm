@@ -105,7 +105,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 app = QApplication([])
 
-import ui.panels.storage as st  # noqa: E402
+import ui.views.storage as st  # noqa: E402
 
 fake = {"total": 4, "total_bytes": 8192, "orphans": 2,
         "orphan_bytes": 4096, "files": []}

@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
 from core import toolnames, tools
-from ui.theme import colors
+from ui.theme.theme import colors
 
 MODE_LABEL = {"read": "只读", "write": "写文件", "exec": "执行命令"}
 

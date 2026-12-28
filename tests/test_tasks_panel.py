@@ -35,7 +35,7 @@ STEPS = [{"do": "note", "text": "面板测试用"}]
 def run() -> int:
     from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QPushButton
 
-    from ui.panels.jobs import JobsPanel
+    from ui.views.jobs import JobsPanel
     from ui.dialogs.job_log import JobLogDialog
 
     app = QApplication.instance() or QApplication([])      # noqa: F841

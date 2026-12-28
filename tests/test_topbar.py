@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT))
 
 from PySide6.QtWidgets import QApplication                     # noqa: E402
 
-from ui.main_window import MainWindow, _tiny                   # noqa: E402
+from ui.shell.main_window import MainWindow, _tiny                   # noqa: E402
 from ui.widgets.top_bar import TopBar                          # noqa: E402
 
 PASS = FAIL = 0
@@ -63,7 +63,7 @@ def main() -> int:
     # 收薄（3.6）：原来是 38px 一块带框面板，横在窗顶像第二个标题栏。
     # 这两条只断言"细带"这件事本身：高度压住、底和框都撤掉，颜色交给主题去变。
     ok(bar.maximumHeight() == 30, f"顶栏是一条 30px 的细带，原来 38：{bar.maximumHeight()}")
-    from ui import theme
+    from ui.theme import theme
     sheet = theme.qss()
     ok("QWidget#topBar { background:transparent; border:none; }" in sheet,
        "顶栏不铺底、不描边（不然还是块面板）")

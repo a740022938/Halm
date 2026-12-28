@@ -5,7 +5,7 @@
 """
 from PySide6.QtCore import QEvent, QTimer
 
-from ui.window.controls import MAX_W, MIN_CENTER_W, RIGHT_W
+from ui.shell.controls import MAX_W, MIN_CENTER_W, RIGHT_W
 
 
 class RightPaneMixin:

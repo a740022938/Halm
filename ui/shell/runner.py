@@ -14,7 +14,7 @@ from core.autonomous import task as auto_task
 from core.infra.logging import log
 from core.session import Session
 
-from ui.autonomous_worker import AutonomousWorker
+from ui.shell.autonomous_worker import AutonomousWorker
 
 # 状态文案（与面板口径一致），恢复选择框 / 确认框共用。
 _AUTO_STATE_TEXT = {

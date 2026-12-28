@@ -77,7 +77,7 @@ dlg.model.setEditText("my-own-alias")
 chk("手敲的名字按敲的算", dlg._model_value() == "my-own-alias", dlg._model_value())
 
 print("— 控制条 —")
-import ui.main_window as MW                                # noqa: E402
+import ui.shell.main_window as MW                                # noqa: E402
 
 MW.AgentWorker = lambda *a, **k: None
 w = MW.MainWindow()

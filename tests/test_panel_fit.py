@@ -97,7 +97,7 @@ h.set_open(True)
 ok("旧会话" in (h.detail.body.text() or ""), "摊开只说「只存了调了什么」，不假装无输出")
 
 print("\n[7] 主窗口接线：右栏只剩「进度」，工具调用进对话")
-from ui.main_window import MainWindow                          # noqa: E402
+from ui.shell.main_window import MainWindow                          # noqa: E402
 
 w = MainWindow()
 w.resize(1280, 900)

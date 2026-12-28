@@ -7,7 +7,7 @@
 验四件：
 1. 锁定深色时，系统给浅色也不动。
 2. 回到"跟随系统"才重新问系统。
-3. 存进 ui.theme，下次启动照这个来。
+3. 存进 ui.theme.theme，下次启动照这个来。
 4. 两套 QSS 真的长得不一样（不然切了个寂寞）。
 
 跑法：venv\\Scripts\\python.exe tests\\test_theme.py
@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT))
 
 from PySide6.QtWidgets import QApplication          # noqa: E402
 
-from ui import theme                                 # noqa: E402
+from ui.theme import theme                                 # noqa: E402
 
 PASS = FAIL = 0
 
@@ -47,22 +47,22 @@ def main() -> int:
     print("— 偏好和当前配色是两件事 —")
     theme.set_pref("dark")
     ok(theme.pref() == "dark", "记住了用户选的是深色")
-    with mock.patch("ui.theme.detect", lambda _a: "light"):
+    with mock.patch("ui.theme.theme.detect", lambda _a: "light"):
         got = theme.apply(app)
     ok(got == "dark", "系统说是浅色也不动：用户按住的深色优先")
     ok(theme.scheme() == "dark", "当前配色跟着变")
     ok(not theme.follow_system(), "不跟随系统")
 
     theme.set_pref("light")
-    with mock.patch("ui.theme.detect", lambda _a: "dark"):
+    with mock.patch("ui.theme.theme.detect", lambda _a: "dark"):
         ok(theme.apply(app) == "light", "反过来也一样：锁了浅色就不被深色带走")
 
     print("— 跟随系统才去问系统 —")
     theme.set_pref("auto")
     ok(theme.follow_system(), "auto 就是跟随")
-    with mock.patch("ui.theme.detect", lambda _a: "dark"):
+    with mock.patch("ui.theme.theme.detect", lambda _a: "dark"):
         ok(theme.apply(app) == "dark", "系统深色 → 界面深色")
-    with mock.patch("ui.theme.detect", lambda _a: "light"):
+    with mock.patch("ui.theme.theme.detect", lambda _a: "light"):
         ok(theme.apply(app) == "light", "系统换浅色 → 界面跟着换")
 
     print("— 不认识的偏好别乱猜 —")
@@ -73,12 +73,12 @@ def main() -> int:
 
     print("— 两套 QSS 真不一样 —")
     theme.set_pref("dark")
-    with mock.patch("ui.theme.detect", lambda _a: "dark"):
+    with mock.patch("ui.theme.theme.detect", lambda _a: "dark"):
         theme.apply(app)
     dark_qss = theme.qss()
     dark_bg = theme.colors()["bg"]
     theme.set_pref("light")
-    with mock.patch("ui.theme.detect", lambda _a: "light"):
+    with mock.patch("ui.theme.theme.detect", lambda _a: "light"):
         theme.apply(app)
     light_qss = theme.qss()
     light_bg = theme.colors()["bg"]
@@ -88,14 +88,14 @@ def main() -> int:
     ok(f"background:{light_bg}" in light_qss, "浅色那套也一样")
 
     print("— 界面上切一下，存进配置 —")
-    from ui.main_window import MainWindow
+    from ui.shell.main_window import MainWindow
     w = MainWindow()
     saved = {}
-    with mock.patch("ui.main_window.config.save", lambda cfg: saved.update(cfg)), \
-            mock.patch("ui.main_window.theme.detect", lambda _a: "dark"):
+    with mock.patch("ui.shell.main_window.config.save", lambda cfg: saved.update(cfg)), \
+            mock.patch("ui.shell.main_window.theme.detect", lambda _a: "dark"):
         w._pick_theme("light")
         ok(theme.scheme() == "light", "点完立刻变浅色，不用重启")
-        ok((w.cfg.get("ui") or {}).get("theme") == "light", "写进了 ui.theme")
+        ok((w.cfg.get("ui") or {}).get("theme") == "light", "写进了 ui.theme.theme")
         ok(saved.get("ui", {}).get("theme") == "light", "并且落了盘")
         w._pick_theme("auto")
         ok(theme.pref() == "auto", "切回跟随系统")

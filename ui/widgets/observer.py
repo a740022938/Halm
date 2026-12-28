@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 from core import artifacts, attach
 from core.infra import events
 from core.autonomous import task as taskmod
-from ui import theme
+from ui.theme import theme
 from ui.widgets.chat_view import (
     ArtifactCard, BotMessage, NoticeLine, ReasoningBox, Timeline,
 )

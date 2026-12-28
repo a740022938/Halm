@@ -170,8 +170,8 @@ chk("老配置补上 models",
 chk("老配置的 key 没丢", a["api_key"] == "sk-x")
 
 print("— 输入区切模型 —")
-from ui.main_window import MainWindow                        # noqa: E402
-import ui.main_window as MW                                  # noqa: E402
+from ui.shell.main_window import MainWindow                        # noqa: E402
+import ui.shell.main_window as MW                                  # noqa: E402
 
 saved = []
 real_save = config.save

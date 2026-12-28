@@ -21,9 +21,9 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QLabel,  # noqa: E402
 
 from core import tools
 from core.infra import config
-from ui import theme  # noqa: E402
+from ui.theme import theme  # noqa: E402
 from ui.dialogs.settings import SettingsDialog  # noqa: E402
-from ui.main_window import MainWindow  # noqa: E402
+from ui.shell.main_window import MainWindow  # noqa: E402
 
 CFG = ROOT / "config" / "config.json"
 BAK = ROOT / "config" / "config.json.bak-mcp"

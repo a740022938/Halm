@@ -25,7 +25,7 @@ _tmp = Path(tempfile.mkdtemp(prefix="agent-cfg-"))
 config.CONFIG_FILE = _tmp / "config.json"
 config.DATA_DIR = _tmp / "data"
 
-from ui.main_window import MainWindow  # noqa: E402
+from ui.shell.main_window import MainWindow  # noqa: E402
 
 
 def main():

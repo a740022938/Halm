@@ -1,0 +1,180 @@
+
+环境自检
+  · 本机代理：127.0.0.1:7897 有服务在听
+  · 前台：无全屏窗口、无播放器
+  · 模型端点：local → http://127.0.0.1:8686/v1 连不上
+  跳过 2 个（已知环境噪声，不是绿灯）
+  SKIP  test_offline.py  —— 本机有代理在听（127.0.0.1:7897 有服务在听），.invalid 域名会被代理接走、回 502 而不是 DNS 失败
+  SKIP  test_proxy.py  —— 本机有代理在听（127.0.0.1:7897 有服务在听），它把 7897 当「死代理」样本，会被真代理接走
+
+本地回归：167 个脚本
+
+  ok    test_abilitybar.py  32 通过 / 0 失败
+  ok    test_access.py  权限测试 20/20: 通过
+  ok    test_agent_split.py  拆分形状测试：全过
+  ok    test_aim.py  17 通过 / 0 失败
+  ok    test_approval.py  审批测试 11/11: 通过
+  ok    test_artifact.py  62 过 / 0 挂
+  ok    test_artmedia.py  69 过 / 0 挂
+  ok    test_artsession.py  36/36 通过，0 失败
+  ok    test_ask.py  提问通道测试 19/19: 通过
+  ok    test_attach_gc.py  44 通过 / 0 失败
+  ok    test_attach.py  46 通过 / 0 失败
+  ok    test_auto_resume_ui.py  自治恢复入口测试 22/22，通过 22，失败 0
+  ok    test_autonomous.py  218 通过 / 0 失败
+  ok    test_av.py  本机没有 ffmpeg，跳过（这不算失败）
+  ok    test_backup.py  备份测试 9/9: 通过
+  ok    test_batch.py  ==============================================
+  ok    test_browser.py  浏览器 server 测试 141/141
+  ok    test_caps.py  28 通过 / 0 失败
+  ok    test_chart.py  chart_make 测试 12/12: 通过
+  ok    test_client_idle.py  全部 3 项通过
+  ok    test_clipocr.py  剪贴板认字测试 15/15，通过 15，失败 0
+  ok    test_close_choice.py  关闭三选测试 11/11
+  ok    test_compose_summary.py  K1 链路测试 7/7: 通过
+  ok    test_composer.py  输入区测试 22/22: 通过
+  ok    test_config_autobackup.py  配置自动留档 13/13: 通过
+  ok    test_context.py  上下文测试 21/21: 通过
+  ok    test_controller.py  门面契约测试 18/18: 通过
+  ok    test_conv.py  本机没有 ffmpeg，跳过（这不算失败）
+  ok    test_desk.py  动手回图测试 29/29: 通过
+  ok    test_desktop.py  32 通过 / 0 失败
+  ok    test_discover.py  33 通过 / 0 失败
+  ok    test_disk.py  结果: 63 过 / 0 挂
+  ok    test_dispatch.py  调度层测试 58/58：通过
+  ok    test_dlengine.py  内核检测测试 31/31
+  ok    test_download.py  下载器测试：42 通过 / 0 失败
+  ok    test_edit.py  edit_file 测试 24/24: 通过
+  ok    test_empty_reply.py  空回熔断测试 9/9
+  ok    test_engine.py  全部 27 项通过
+  ok    test_error_finish.py  7 通过，0 失败
+  ok    test_exec_cfg.py  执行配置测试 21/21
+  ok    test_execenv.py  执行环境/账本测试 32/32
+  ok    test_execproc.py  进程树清理测试 13/13
+  ok    test_external.py  全部 17 项通过
+  ok    test_extra_roots.py  额外目录测试 36/36: 通过
+  ok    test_flows.py  41 通过 / 0 失败
+  ok    test_fold.py  折叠阈值：9 通过 / 0 失败
+  ok    test_freedl_builtin.py  FreeDL 内置结构测试 24/24
+  ok    test_freedl_yt.py  FreeDL YouTube 链路 36/36
+  ok    test_freedl.py  FreeDL 插头 133/133
+  ok    test_fsbatch.py  ==============================================
+  ok    test_git_tool.py  Git 工具测试 17/17，通过 17，失败 0
+  ok    test_grep.py  grep 内容检索：21 通过 / 0 失败
+  ok    test_handoff.py  撞墙换手测试 28/28：通过
+  ok    test_heal.py  22 通过 / 0 失败
+  ok    test_history.py  旧会话检索：55 通过 / 0 失败
+  ok    test_hits.py  搜索结果拆解：15 通过 / 0 失败
+  ok    test_httpopener.py  ==============================================
+  ok    test_image_ops.py  image_ops 测试 21/21: 通过
+  ok    test_imagegen.py  30 过 / 0 挂
+  ok    test_imgfeed.py  截图回灌测试 15/15
+  ok    test_job_run.py  176 通过 / 0 失败
+  ok    test_jobs_brief.py  jobs_brief 测试：14 通过 / 0 失败
+  ok    test_jobs.py  80 通过 / 0 失败
+  ok    test_key_guard.py  14 通过 / 0 失败
+  ok    test_launchers.py  全绿：84 项
+  ok    test_lazy.py  懒加载测试：42 通过 / 0 失败
+  ok    test_limit.py  走满兜底测试 13/13: 通过
+  ok    test_list_tools.py  list_tools 测试：30 通过 / 0 失败
+  ok    test_listen.py  麦克风听写测试 32/32，通过 32，失败 0
+  ok    test_logdir.py  日志改道测试 15/15
+  ok    test_mail.py  邮件工具测试 42/42，通过 42，失败 0
+  ok    test_markdown.py  Markdown 渲染：23 通过 / 0 失败
+  ok    test_mcp_ui.py  MCP 界面测试 82/82
+  ok    test_mcp.py  MCP 测试 54/54: 通过
+  ok    test_mcpcfg.py  MCP 配置测试 103/103
+  ok    test_media_play.py  31/31 通过，0 失败
+  ok    test_media.py  转接器测试 35/35
+  ok    test_memmode.py  26/26 PASS，FAIL 0
+  ok    test_memory.py  跨会话记忆：52 通过 / 0 失败
+  ok    test_menu_external.py  全部 16 项通过
+  ok    test_metrics.py  通过 37 · 失败 0
+  ok    test_mock.py  链路测试: 通过
+  ok    test_model_ctx.py  43 通过 / 0 失败
+  ok    test_model_id.py  21 通过 / 0 失败
+  ok    test_model_sync.py  40 通过 / 0 失败
+  ok    test_monitor_entry.py  14 通过 / 0 失败
+  ok    test_net.py  ==============================================
+  ok    test_no_think.py  思考开关测试 18/18
+  ok    test_notes.py  自检留痕测试 30/30：通过
+  ok    test_nudge.py  88 过 / 0 挂
+  ok    test_observer_ui.py  观察窗测试 56/56，通过 56，失败 0
+  ok    test_ocr.py  35 通过 / 0 失败
+  ok    test_office.py  doc_write 测试 29/29: 通过
+  ok    test_open.py  待续账测试 25/25: 通过
+  ok    test_panel_fit.py  ==============================================
+  ok    test_parallel.py  并发只读测试 44/44：通过
+  ok    test_patch.py  doc_patch 测试 93/93: 通过
+  ok    test_payload_think.py  思考开关形状测试 12/12，通过 12，失败 0
+  ok    test_pdf.py  pdf 测试 24/24: 通过
+  ok    test_pending.py  待定候选账：19 通过 / 0 失败
+  ok    test_personas.py  75 通过 / 0 失败
+  ok    test_phone_key_form.py  密钥表单 25/25: 通过
+  ok    test_phone_launcher_close.py  全绿：49/49
+  ok    test_phone_models_probe.py  全绿：27/27
+  ok    test_phone_personas_launchers.py  全绿：40/40
+  ok    test_phone_server.py  手机接入测试 87/87: 通过
+  ok    test_phone_session_gone.py  全绿：10/10
+  ok    test_plan.py  计划测试 26/26: 通过
+  ok    test_plant_lock.py  13 通过 / 0 失败
+  ok    test_plug.py  插头页测试 43/43
+  ok    test_ppt.py  ppt 测试 17/17: 通过
+  ok    test_presets.py  75 过 / 0 挂
+  ok    test_preview.py  ==============================================
+  ok    test_profile.py  31 通过 / 0 失败
+  ok    test_progress_ui.py  ==============================================
+  ok    test_projects.py  项目档案：33 通过 / 0 失败
+  ok    test_providers.py  60 通过 / 0 失败
+  ok    test_readers.py  读文件与找文件 30/30: 通过
+  ok    test_reason_throttle.py  思考框节流测试 14/14，通过 14，失败 0
+  ok    test_regress_preflight.py  回归自检护栏 21/21: 通过
+  ok    test_remind.py  提醒测试 23/23，通过 23，失败 0
+  ok    test_restore_ui.py  历史还原测试 35/35，通过 35，失败 0
+  ok    test_resume.py  断点续跑测试 36/36：通过
+  ok    test_rightwidth.py  36/36 通过，0 失败
+  ok    test_route_hint.py  K5 链路测试 3/3: 通过
+  ok    test_route.py  档位建议测试 8/8: 通过
+  ok    test_searxng.py  ==============================================
+  ok    test_secret.py  密钥打码 26/26: 通过
+  ok    test_see.py  看图测试 39/39
+  ok    test_served.py  通过 14 项
+  ok    test_session_claim.py  会话占用测试 24/24: 通过
+  ok    test_sessions_ui.py  界面会话测试 25/25: 通过
+  ok    test_sessions.py  会话测试 24/24: 通过
+  ok    test_shell_cwd.py  shell cwd 围栏测试：11 通过 / 0 失败
+  ok    test_shell.py  run_shell 测试：29 通过 / 0 失败
+  ok    test_silent_audit.py  静默失败审计测试 10/10
+  ok    test_silent_problem.py  静默失败出声器测试 38/38
+  ok    test_sites.py  站点笔记测试 35/35
+  ok    test_small.py  寒暄闸测试 32/32: 通过
+  ok    test_summary.py  阶段小结测试 13/13: 通过
+  ok    test_system.py  system_report 测试：24 通过 / 0 失败
+  ok    test_tasks_panel.py  56 通过 / 0 失败
+  ok    test_theme.py  外观测试 21/21，通过 21，失败 0
+  ok    test_thumb.py  ==============================================
+  ok    test_tidy.py  记忆整理测试：39 通过 / 0 失败
+  ok    test_timeline.py  时间线与计量测试 40/40，通过 40，失败 0
+  ok    test_tool_settings.py  工具设置页：37 通过 / 0 失败
+  ok    test_tool_switch.py  工具开关分档：23 通过 / 0 失败
+  ok    test_toolnames.py  界面中文名：17 通过 / 0 失败
+  ok    test_tools_framework.py  工具子系统形状测试：全过
+  ok    test_topbar.py  骨架测试 41/41，通过 41，失败 0
+  ok    test_translate.py  文档翻译测试 45/45，通过 45，失败 0
+  ok    test_tts_read.py  朗读测试 48/48，通过 48，失败 0
+  ok    test_tts_synth.py  配音测试 24/24: 通过
+  ok    test_ui_layout.py  界面形状测试：全过
+  ok    test_uia.py  通过 39，失败 0
+  ok    test_uninstall.py  卸载器测试：98 通过 / 0 失败
+  ok    test_validate.py  入参校验测试 18/18: 通过
+  ok    test_verify.py  收尾自检测试 75/75：通过
+  ok    test_vision_reconcile.py  看图对账测试 16/16
+  ok    test_wall.py  撞墙硬停测试 24/24，通过 24，失败 0
+  ok    test_watchdog.py  看门狗测试 30/30，通过 30，失败 0
+  ok    test_web.py  联网搜索测试 38/38: 通过
+  ok    test_webpick.py  网页摘段测试：29 通过 / 0 失败
+  ok    test_write_deny.py  18/18 通过
+  ok    test_wrote.py  写盘回执拆解：20 通过 / 0 失败
+  ok    test_zip.py  zip 测试 44/44: 通过
+
+全绿：167 个脚本，环境噪声跳过 2 个（test_offline.py、test_proxy.py），用时 363s，清掉 80 项测试残留

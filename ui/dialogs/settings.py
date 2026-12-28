@@ -22,8 +22,8 @@ from core.infra import config
 from core.client import LLMClient
 from ui.dialogs.mcp_manage import McpDialog
 from ui.dialogs.new_provider import NewProviderDialog
-from ui.panels.storage import StoragePanel
-from ui.panels.tool_settings import ToolSettingsPanel
+from ui.views.storage import StoragePanel
+from ui.views.tool_settings import ToolSettingsPanel
 
 
 def _is_download_dir(p) -> bool:

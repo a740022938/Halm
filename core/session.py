@@ -94,7 +94,7 @@ class Session:
         # 「这次要干什么」属于这一场的语境，不该带进下一场。
         self.abilities = []
         # 这一场的角色（core/personas.py 的 key）。跟 abilities 相反，它是
-        # 「我习惯怎么干活」，新建会话时从上次继承（见 ui/window/personabar.py）。
+        # 「我习惯怎么干活」，新建会话时从上次继承（见 ui/shell/personabar.py）。
         self.persona = ""
 
     def make_title(self, limit: int = 18) -> str:

@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QApplication, QMenu
 
 from core import discover, tools
 from core.infra import config, engine
-from ui import theme
+from ui.theme import theme
 
 
 class ModelMenuMixin:
@@ -40,7 +40,7 @@ class ModelMenuMixin:
         self._update_info()
 
     def _pick_theme(self, name: str) -> None:
-        """手动切外观。存进 ui.theme，下次启动照这个来。"""
+        """手动切外观。存进 ui.theme.theme，下次启动照这个来。"""
         name = name if name in ("auto", "dark", "light") else "auto"
         self.cfg.setdefault("ui", {})["theme"] = name
         theme.set_pref(name)

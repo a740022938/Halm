@@ -27,7 +27,7 @@ from core import download as dl                              # noqa: E402
 from core import toolnames
 from core.infra import events
 from core.tools._framework import registry                              # noqa: E402
-from ui.main_window import MainWindow                        # noqa: E402
+from ui.shell.main_window import MainWindow                        # noqa: E402
 
 PASS = FAIL = 0
 

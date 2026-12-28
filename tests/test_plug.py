@@ -182,7 +182,7 @@ chk("按钮还原成「测试连接」", sd2.test_btn.text() == _real, sd2.test_
 chk("按钮也重新可点", sd2.test_btn.isEnabled() is True)
 
 print("— 底栏角标样式 —")
-from ui import theme
+from ui.theme import theme
 _q = theme.qss()
 _c = theme.colors()
 chk("进度角标有专属规则", "#planBadge" in _q)

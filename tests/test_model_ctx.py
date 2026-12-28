@@ -148,7 +148,7 @@ config.set_model_steps(_p, "local", "qwen4", 0)
 chk("下界兜到 1", config.model_steps(_p, "local", "qwen4") == 1)
 
 print("— 主窗口：控制条切模型自动套窗口 —")
-from ui.main_window import MainWindow                            # noqa: E402
+from ui.shell.main_window import MainWindow                            # noqa: E402
 
 saved = []
 real_save = config.save

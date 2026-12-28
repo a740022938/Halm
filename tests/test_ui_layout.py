@@ -1,0 +1,93 @@
+"""界面层的形状护栏：`ui/` 必须是 shell / views / widgets / dialogs / theme 五件套。
+
+为什么钉这个：界面目录最容易变成垃圾场——临时控件扔根下、页面直接抓主窗口、
+主题反过来 import 控件。这些都能跑，但会让「加一个页面」变成「翻遍整个 ui」。
+
+钉住六件事：
+
+1. `ui/` 根下只剩 `__init__.py`（不许再有散的模块）；
+2. 五个包都在，各有 `__init__.py`，模块数对得上（shell 22 / views 6 / widgets 12 / dialogs 5 / theme 1）；
+3. 关键成员在位（主窗口、16 个窗口簇、6 个视图页、主题）；
+4. `theme` 是叶子层：不 import 任何其它 ui 子包；
+5. 页面与控件不反向 import 外壳主窗口（避免绕回成环）；
+6. `theme` 的 `_ASSETS` 真的落在仓库根的 `assets/` 上（搬包时 `__file__` 深度改错过一次）。
+"""
+import ast
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+fails = []
+
+
+def ok(cond, msg):
+    print(("  ok   " if cond else "  FAIL ") + msg)
+    if not cond:
+        fails.append(msg)
+
+
+UI = ROOT / "ui"
+PKGS = {"shell": 22, "views": 6, "widgets": 12, "dialogs": 5, "theme": 1}
+
+print("ui/ 根下只剩 __init__.py")
+loose = sorted(p.name for p in UI.iterdir()
+               if p.is_file() and p.suffix == ".py" and p.name != "__init__.py")
+ok(not loose, "没有散落在根下的模块" + (f"（{loose}）" if loose else ""))
+
+print("五个包与模块数")
+for pkg, want in PKGS.items():
+    d = UI / pkg
+    ok(d.is_dir(), f"ui/{pkg}/ 存在")
+    ok((d / "__init__.py").is_file(), f"ui/{pkg}/__init__.py 存在")
+    mods = [f for f in d.glob("*.py") if f.name != "__init__.py"]
+    ok(len(mods) == want, f"ui/{pkg}/ 有 {want} 个模块（实际 {len(mods)}）")
+
+print("旧目录不许复活")
+for dead in ("window", "panels"):
+    ok(not (UI / dead).exists(), f"ui/{dead}/ 已不存在")
+
+print("关键成员在位")
+SHELL_MUST = ["main_window", "sidebar", "controller", "i18n", "worker", "autonomous_worker",
+              "runner", "sessions", "tray", "controls", "settings", "status", "rightpane"]
+missing = [n for n in SHELL_MUST if not (UI / "shell" / f"{n}.py").is_file()]
+ok(not missing, "外壳关键模块齐" + (f"，缺 {missing}" if missing else ""))
+VIEWS_MUST = ["plan", "jobs", "storage", "tool_settings", "autonomous", "info"]
+missing = [n for n in VIEWS_MUST if not (UI / "views" / f"{n}.py").is_file()]
+ok(not missing, "6 个视图页齐" + (f"，缺 {missing}" if missing else ""))
+ok((UI / "theme" / "theme.py").is_file(), "主题在 ui/theme/theme.py")
+
+print("依赖方向")
+theme_src = (UI / "theme" / "theme.py").read_text(encoding="utf-8")
+bad = [n.module for n in ast.walk(ast.parse(theme_src))
+       if isinstance(n, ast.ImportFrom) and (n.module or "").startswith("ui.")]
+ok(not bad, "theme 不 import 其它 ui 子包（主题是叶子）" + (f"（{bad}）" if bad else ""))
+
+back = []
+for sub in ("views", "widgets"):
+    for f in sorted((UI / sub).glob("*.py")):
+        if f.name == "__init__.py":
+            continue
+        for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            mod = getattr(n, "module", None) or ""
+            if mod.startswith("ui.shell.main_window"):
+                back.append(f"{sub}/{f.name}")
+ok(not back, "页面与控件不反向 import 外壳主窗口" + (f"（{back}）" if back else ""))
+
+print("主题资源锚点（搬包踩过坑）")
+code = ("import os,sys;os.environ.setdefault('QT_QPA_PLATFORM','offscreen');sys.path.insert(0,r'%s');"
+        "import ui.theme.theme as t;print('OK' if t._ASSETS.is_dir() and (t._ASSETS/'icons').is_dir() else 'BAD:'+str(t._ASSETS))" % ROOT)
+r = subprocess.run([sys.executable, "-X", "utf8", "-c", code],
+                   cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+ok("OK" in (r.stdout or ""),
+   "theme._ASSETS 指向仓库 assets/（含 icons/）" + ("" if "OK" in (r.stdout or "") else f"：{r.stdout}{r.stderr[-300:]}"))
+
+print()
+if fails:
+    print(f"界面形状测试：{len(fails)} 项失败")
+    for f in fails:
+        print("  -", f)
+    sys.exit(1)
+print("界面形状测试：全过")

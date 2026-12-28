@@ -14,14 +14,15 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from core.infra import config
 from core.session import Session  # noqa: E402
-from ui import i18n, theme  # noqa: E402
+from ui.shell import i18n
+from ui.theme import theme  # noqa: E402
 
 TMP = ROOT / "data" / "shot-tmp"
 shutil.rmtree(TMP, ignore_errors=True)
 config.DATA_DIR = TMP
 
-from ui.main_window import MainWindow  # noqa: E402
-from ui.worker import AgentWorker  # noqa: E402
+from ui.shell.main_window import MainWindow  # noqa: E402
+from ui.shell.worker import AgentWorker  # noqa: E402
 
 ASK = ("三步走：① 列出 D:\\agent-work 里有哪些文件；"
        "② 统计每个 .txt 文件各多少行；③ 用一句话汇总。")

@@ -54,7 +54,7 @@ def main() -> int:
     from PySide6.QtWidgets import QApplication  # noqa: E402
 
     app = QApplication([])
-    from ui.main_window import MainWindow       # noqa: E402
+    from ui.shell.main_window import MainWindow       # noqa: E402
 
     w = MainWindow()
     print(f"服务商：{config.active(config.load())['label']} · 模型："

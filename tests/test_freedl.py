@@ -324,7 +324,7 @@ for _k, _v in _keep.items():                    # 环境还原，别污染后面
         os.environ[_k] = _v
 
 print("— 样式 —")
-theme = (ROOT / "ui" / "theme.py").read_text(encoding="utf-8")
+theme = (ROOT / "ui" / "theme" / "theme.py").read_text(encoding="utf-8")
 ok("#healthOn" in theme and "#healthOff" in theme, "灯的两档颜色都在")
 
 print()

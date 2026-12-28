@@ -256,7 +256,7 @@ def main() -> None:
     ok(artifacts.MARK.strip() == "__ART__", f"两边常量一致：{artifacts.MARK.strip()!r}")
 
     print("\n[12] 样式齐（浅深两套都要有，不然深色底上白字压白条）")
-    from ui import theme
+    from ui.theme import theme
 
     for sch in ("light", "dark"):
         theme.force(sch)

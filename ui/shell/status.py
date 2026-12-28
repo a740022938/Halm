@@ -5,9 +5,9 @@
 """
 from core import flows, jobs, ocr, tools
 from core.infra import config
-from ui import theme
+from ui.theme import theme
 
-from ui.window.controls import _tiny
+from ui.shell.controls import _tiny
 
 
 class StatusMixin:

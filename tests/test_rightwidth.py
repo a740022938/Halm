@@ -49,7 +49,7 @@ config.DATA_DIR = TMP / "data"
 
 from PySide6.QtCore import Qt                                        # noqa: E402
 from PySide6.QtWidgets import QApplication                           # noqa: E402
-from ui.main_window import (MIN_CENTER_W, MAX_W, RIGHT_W, MainWindow)  # noqa: E402
+from ui.shell.main_window import (MIN_CENTER_W, MAX_W, RIGHT_W, MainWindow)  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 

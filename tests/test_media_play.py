@@ -164,7 +164,7 @@ config.CONFIG_DIR = TMP
 config.CONFIG_FILE = TMP / "config.json"
 config.DATA_DIR = TMP / "data"
 
-from ui.main_window import MainWindow                             # noqa: E402
+from ui.shell.main_window import MainWindow                             # noqa: E402
 
 w = MainWindow()
 w.resize(1280, 900)

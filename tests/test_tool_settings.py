@@ -21,7 +21,7 @@ from core.tools._framework.loader import load_builtin  # noqa: E402
 load_builtin()
 app = QApplication.instance() or QApplication([])
 
-from ui.panels.tool_settings import Toggle, ToolSettingsPanel  # noqa: E402
+from ui.views.tool_settings import Toggle, ToolSettingsPanel  # noqa: E402
 
 PASS = 0
 FAIL = 0

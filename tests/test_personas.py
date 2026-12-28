@@ -129,7 +129,7 @@ chk("带工具那一版也挂上", "## 这一场的角色：研发工程师" in 
 chk("带工具那版仍然完整（没把模板拼坏）", "单次任务最多" in txt4)
 
 print("— 底栏那颗按钮：单选、记住上次 —")
-from ui.window.personabar import PersonaMixin   # noqa: E402
+from ui.shell.personabar import PersonaMixin   # noqa: E402
 
 
 class _Fake(PersonaMixin):

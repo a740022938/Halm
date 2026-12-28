@@ -131,7 +131,7 @@ ok(True, "不支持工具的模型那套模板照样能填")
 
 print("\n[6] 主窗口：删除弹窗报件数，点否不动，点是真删")
 from PySide6.QtWidgets import QApplication, QMessageBox         # noqa: E402
-from ui.main_window import MainWindow                            # noqa: E402
+from ui.shell.main_window import MainWindow                            # noqa: E402
 
 # 窗口 resize / 关窗会落配置（右栏宽度）；此刻 DATA_DIR 还是临时目录，
 # 不打桩就会把 TMP 产物目录写进用户真 config.json，攒成一堆残留名单。

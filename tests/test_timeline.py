@@ -28,7 +28,7 @@ from PySide6.QtWidgets import QApplication, QLabel            # noqa: E402
 
 from core import toolnames                                    # noqa: E402
 from core.client import _meta                                 # noqa: E402
-from ui import theme                                          # noqa: E402
+from ui.theme import theme                                          # noqa: E402
 from ui.widgets.chat_view import BotRow, ChatView             # noqa: E402
 from ui.widgets.timeline import StepLine, Timeline            # noqa: E402
 

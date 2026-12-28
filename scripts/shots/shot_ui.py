@@ -26,8 +26,8 @@ sys.path.insert(0, str(ROOT))
 from PySide6.QtCore import QPoint, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from ui import theme  # noqa: E402
-from ui.main_window import MainWindow  # noqa: E402
+from ui.theme import theme  # noqa: E402
+from ui.shell.main_window import MainWindow  # noqa: E402
 
 app = QApplication([])
 app.setStyle("Fusion")

@@ -16,14 +16,15 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from core.infra import config, events
 from core.session import Session  # noqa: E402
-from ui import i18n, theme  # noqa: E402
+from ui.shell import i18n
+from ui.theme import theme  # noqa: E402
 
 TMP = ROOT / "data" / "shot-tmp"
 shutil.rmtree(TMP, ignore_errors=True)
 config.DATA_DIR = TMP
 
-from ui.main_window import MainWindow  # noqa: E402
-from ui.worker import AgentWorker  # noqa: E402
+from ui.shell.main_window import MainWindow  # noqa: E402
+from ui.shell.worker import AgentWorker  # noqa: E402
 
 ASK = ("我要清理 D:\\agent-work 里超过 30 天的旧日志。"
        "先别动手：用 ask_user 把「直接删」和「先打包再删」两个选项摆给我选，"

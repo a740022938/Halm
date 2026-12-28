@@ -31,7 +31,7 @@ from PIL import Image                                                  # noqa: E
 from core import artifacts, attach, tools
 from core.infra import events
 from core.agent import Agent                                            # noqa: E402
-from ui.main_window import MainWindow                                   # noqa: E402
+from ui.shell.main_window import MainWindow                                   # noqa: E402
 from ui.widgets import chat_view as cv                                  # noqa: E402
 from ui.widgets.chat_view import ArtifactCard, ChatView                  # noqa: E402
 from ui.widgets.chat_view import _kind_badge, _size_text                 # noqa: E402
@@ -309,7 +309,7 @@ def main() -> None:
         artifacts._popen = real_popen
 
     print("\n[10] 样式在（浅深两套都得有，否则深色模式露白底）")
-    from ui import theme
+    from ui.theme import theme
 
     for sch in ("light", "dark"):
         theme.force(sch)

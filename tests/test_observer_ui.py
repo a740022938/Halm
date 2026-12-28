@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from core.infra import events
 from core.autonomous import task as taskmod  # noqa: E402
-from ui.main_window import MainWindow  # noqa: E402
+from ui.shell.main_window import MainWindow  # noqa: E402
 import ui.widgets.observer as obsmod  # noqa: E402
 from ui.widgets.observer import ObserverWindow  # noqa: E402
 

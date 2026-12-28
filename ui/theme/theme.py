@@ -9,7 +9,8 @@ from PySide6.QtCore import Qt
 
 from core import palette
 
-_ASSETS = Path(__file__).resolve().parent.parent / "assets"
+# 本文件在 ui/theme/ 里，上跳三层才是仓库根：theme -> ui -> 根
+_ASSETS = Path(__file__).resolve().parent.parent.parent / "assets"
 _scheme = "light"
 # 用户偏好：auto 才去问系统，dark / light 就是定死。
 # 存两件事而不是一件：只存"当前是哪套"的话，系统一换主题用户的选择就被冲掉了，
@@ -43,7 +44,7 @@ def detect(app) -> str:
 def apply(app, pref: str = None) -> str:
     """定这次用哪套配色并全局刷一遍 QSS。
 
-    `pref` 给了就一并改偏好（设置里存的 ui.theme 启动时传进来）；
+    `pref` 给了就一并改偏好（设置里存的 ui.theme.theme 启动时传进来）；
     不给就沿用上次的偏好。auto 才去问系统。
     """
     global _scheme

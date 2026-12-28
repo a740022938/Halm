@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (QLabel, QPushButton,
                                QVBoxLayout, QWidget)
 
 from core import toolnames
-from ui import theme
+from ui.theme import theme
 from ui.widgets.tool_detail import ToolDetail, brief
 
 

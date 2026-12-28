@@ -1,7 +1,7 @@
 """性能监视窗的入口、落位与位置记忆。
 
 窗口本身只负责画（`ui/widgets/monitor.py`），这里管三件事：从哪开、第一次开在哪、
-挪过之后记住哪儿——和右栏宽度那条一样的口径（`ui/window/rightpane.py::_remember_width`）。
+挪过之后记住哪儿——和右栏宽度那条一样的口径（`ui/shell/rightpane.py::_remember_width`）。
 
 入口有两个：顶栏那颗「性能」，以及托盘菜单（主窗收进托盘时也能叫出来）。
 """
@@ -31,7 +31,7 @@ class MonitorMixin:
             else:
                 win.move(self._monitor_spot(win))
         # 标题栏是系统画的，QSS 够不着——深色主题下顶一根白条比什么都跳
-        from ui import theme
+        from ui.theme import theme
         theme.dark_titlebar(win, theme.scheme() == "dark")
         win.show()
         win.raise_()

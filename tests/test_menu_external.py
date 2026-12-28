@@ -15,7 +15,7 @@ from PySide6.QtCore import SIGNAL
 from PySide6.QtWidgets import QApplication, QMenu   # noqa: E402
 
 from core.infra import config
-from ui.main_window import MainWindow                # noqa: E402
+from ui.shell.main_window import MainWindow                # noqa: E402
 
 ok = 0
 bad = []

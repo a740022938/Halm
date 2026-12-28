@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from core import hits as hitparse
 from core import wrote as wrotecard
-from ui import theme
+from ui.theme import theme
 
 # 点了详情里的链接：本地文件在资源管理器里定位，网址交给系统浏览器。
 # 不开 setOpenExternalLinks——那样 file:// 会用默认程序把文件本身打开，

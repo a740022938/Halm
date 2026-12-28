@@ -599,7 +599,7 @@ def main() -> int:
         import os
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PySide6.QtWidgets import QApplication                   # noqa: E402
-        from ui.main_window import MainWindow                        # noqa: E402
+        from ui.shell.main_window import MainWindow                        # noqa: E402
 
         app = QApplication.instance() or QApplication([])            # noqa: F841
         got = []

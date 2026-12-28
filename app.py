@@ -22,6 +22,6 @@ if VENV_PY.exists() and not _in_venv():
 sys.path.insert(0, str(ROOT))
 
 if __name__ == "__main__":
-    from ui.main_window import main
+    from ui.shell.main_window import main
 
     main()

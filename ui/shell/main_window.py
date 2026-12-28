@@ -17,41 +17,41 @@ from core.infra import config, store
 from core.agent import Agent
 from core.phone import PhoneServer, netutil
 from core.session import Session
-from ui import theme
-from ui.controller import Controller
-from ui.panels.autonomous import AutonomousPanel
-from ui.panels.info import InfoPanel
-from ui.panels.jobs import JobsPanel
-from ui.panels.plan import PlanPanel
-from ui.sidebar import Sidebar
+from ui.theme import theme
+from ui.shell.controller import Controller
+from ui.views.autonomous import AutonomousPanel
+from ui.views.info import InfoPanel
+from ui.views.jobs import JobsPanel
+from ui.views.plan import PlanPanel
+from ui.shell.sidebar import Sidebar
 from ui.widgets import chat_view
 from ui.widgets.chat_view import ChatView
 from ui.widgets.observer import ObserverWindow
 from ui.widgets.panel import Panel
 from ui.widgets.preview import PreviewPanel
 from ui.widgets.top_bar import TopBar
-from ui.window.controls import (
+from ui.shell.controls import (
     ACCESS_ITEMS, MAX_W, MIN_CENTER_W, RIGHT_INIT, RIGHT_W, THINK_ITEMS,
     _Composer, _ComposerBox, _ColBox, _FitScroll, _tiny,
 )
-from ui.window.abilitybar import AbilityMixin
-from ui.window.attach import AttachMixin
-from ui.window.common import CommonMixin
-from ui.window.events import EventsMixin
-from ui.window.modelmenu import ModelMenuMixin
-from ui.window.monitors import MonitorMixin
-from ui.window.notes import NoteMixin
-from ui.window.personabar import PersonaMixin
-from ui.window.probes import ProbesMixin
-from ui.window.rightpane import RightPaneMixin
-from ui.window.runner import RunnerMixin
-from ui.window.settings import SettingsMixin
-from ui.window.sessions import SessionMixin
-from ui.window.status import StatusMixin
-from ui.window.tray import TrayMixin
-from ui.worker import AgentWorker
+from ui.shell.abilitybar import AbilityMixin
+from ui.shell.attach import AttachMixin
+from ui.shell.common import CommonMixin
+from ui.shell.events import EventsMixin
+from ui.shell.modelmenu import ModelMenuMixin
+from ui.shell.monitors import MonitorMixin
+from ui.shell.notes import NoteMixin
+from ui.shell.personabar import PersonaMixin
+from ui.shell.probes import ProbesMixin
+from ui.shell.rightpane import RightPaneMixin
+from ui.shell.runner import RunnerMixin
+from ui.shell.settings import SettingsMixin
+from ui.shell.sessions import SessionMixin
+from ui.shell.status import StatusMixin
+from ui.shell.tray import TrayMixin
+from ui.shell.worker import AgentWorker
 
-# 界面常量、名字工具与内嵌控件统一在 `ui.window.controls`，上面已 re-export。
+# 界面常量、名字工具与内嵌控件统一在 `ui.shell.controls`，上面已 re-export。
 # AgentWorker 留在本模块命名空间：测试用 MW.AgentWorker 替换成假线程。
 
 
@@ -701,13 +701,13 @@ def main():
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
 
-    from ui import i18n
+    from ui.shell import i18n
 
     i18n.install(app)
 
     # 外观偏好要在建窗之前装进去：窗口构造里那次 theme.apply() 会读它决定配色，
     # 装晚了就先闪一下系统的颜色再跳过去。
-    from ui import theme as _theme
+    from ui.theme import theme as _theme
     _theme.set_pref((config.load().get("ui") or {}).get("theme") or "auto")
 
     ico = config.ROOT / "assets" / "icons" / "app.ico"
