@@ -127,6 +127,15 @@ def main():
                  'id="autoBtn"', "/api/auto/start", "/api/auto/resume"):
         check(f"首页含自治任务入口钩子 {mark}", mark in html, mark)
 
+    # token 在地址栏上：页面与所有应答都得压住 Referer，否则点开外链就把 token
+    # 当 Referer 送给对方站点；正文链接必须 rel="noopener noreferrer"。
+    check("首页压 Referer（meta）", '<meta name="referrer" content="no-referrer">' in html)
+    check("首页应答带 Referrer-Policy",
+          r.headers.get("Referrer-Policy") == "no-referrer",
+          r.headers.get("Referrer-Policy"))
+    check("正文外链不带 Referer",
+          'rel="noopener noreferrer"' in html and 'rel="noopener">' not in html)
+
     # 状态接口
     r = _get(base, "/api/state", token)
     state = json.loads(r.read().decode("utf-8"))

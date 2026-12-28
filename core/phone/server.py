@@ -319,11 +319,23 @@ class _Handler(BaseHTTPRequestHandler):
             tok = self.headers.get("X-Token", "")
         return secrets.compare_digest(tok, self._phone().token)
 
+    def _safe_headers(self) -> None:
+        """任何应答都带的一条安全头：Referrer-Policy: no-referrer。
+
+        手机页面的地址上挂着 ``?token=``。不压 Referer 的话，用户在手机对话里点开
+        任意外链（正文里的链接渲染成 ``<a target=_blank rel="noopener">``，noopener
+        不拦 Referer），浏览器就把带 token 的完整地址当 Referer 送给对方站点——
+        等于把进门钥匙贴在信封上寄出去。页面里的 meta referrer 是第二道闸，
+        这一条管的是页面之外所有请求（图、产物、事件流）。
+        """
+        self.send_header("Referrer-Policy", "no-referrer")
+
     def _send(self, status: int, body: bytes, ctype: str) -> None:
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self._safe_headers()
         self.end_headers()
         self.wfile.write(body)
 
@@ -408,6 +420,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Connection", "keep-alive")
+        self._safe_headers()
         self.end_headers()
 
         gone = threading.Event()
@@ -481,6 +494,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Content-Disposition", disp)
         self.send_header("Cache-Control", "no-store")
+        self._safe_headers()
         self.end_headers()
         self.wfile.write(data)
 

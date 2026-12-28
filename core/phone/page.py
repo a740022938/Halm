@@ -10,6 +10,7 @@ PAGE = r"""<!DOCTYPE html>
 <html lang="zh-CN" data-theme="light" data-fs="md">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#ffffff" id="themeMeta">
 <title>Agent 手机端</title>
@@ -589,7 +590,7 @@ function inlineMd(s) {
   s = s.replace(/~~([^~\n]+)~~/g, "<s>$1</s>");
   s = s.replace(/(^|[^*\w])\*([^*\n]+)\*/g, "$1<i>$2</i>");
   s = s.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g,
-    '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
   return s;
 }
 function codeBlock(code, lang) {
