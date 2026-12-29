@@ -36,6 +36,7 @@ from ui.widgets.launch_bar import LauncherBar
 
 PROBE_MS = 2000          # 探活间隔：跟顶栏那盏灯一个节奏
 TICK_MS = 1000           # 计时刷新
+KEEP_VERSIONS = 2        # 装新版时留几版：当前版 + 上一版，再旧的自动清（一版小则 750MB）
 
 
 class _Probe(QThread):
@@ -115,6 +116,71 @@ class _Install(QThread):
                            float(speed or 0), str(asset or ""))
 
 
+class _Restart(QThread):
+    """后台重启一台引擎（切版/切完新装之后用）。`done(name, ok, detail)`。"""
+
+    done = Signal(str, bool, str)
+
+    def __init__(self, host, name: str, parent=None):
+        super().__init__(parent)
+        self.host = host
+        self.name = name
+
+    def run(self) -> None:
+        try:
+            r = self.host.restart(self.name)
+            self.done.emit(self.name, bool(r.ok), "" if r.ok else (r.error or "起不来"))
+        except Exception as e:          # noqa: BLE001
+            self.done.emit(self.name, False, str(e))
+
+
+class _AfterInstall(QThread):
+    """装完之后的三件事：**切过去 → 清旧版 → 若在跑就重启**（S7m-2c-6）。
+
+    为什么放进线程：`prune` 要删掉几百 MB 的目录、`restart` 要等旧进程退干净——
+    这两件放在主线程里就是「装完之后界面卡一下」。切指针是一次原子写，很快，
+    但它必须在 prune 之前：prune 靠「当前激活版」来避免把正要用的那版删掉。
+    """
+
+    done = Signal(str, dict)             # name, {tag, activated, dropped, restarted, was_running, error}
+
+    def __init__(self, manager, host, name: str, tag: str, variant: str, binary: str,
+                 was_running: bool, keep: int = 2, parent=None):
+        super().__init__(parent)
+        self.mgr = manager
+        self.host = host
+        self.name = name
+        self.tag = str(tag or "")
+        self.variant = str(variant or "")
+        self.binary = str(binary or "")
+        self.was_running = bool(was_running)
+        self.keep = int(keep or 2)
+
+    def run(self) -> None:
+        out = {"tag": self.tag, "activated": False, "dropped": [], "restarted": False,
+               "was_running": self.was_running, "error": ""}
+        try:
+            self.mgr.activate(self.name, self.tag, self.variant, self.binary)
+            out["activated"] = True
+        except Exception as e:          # noqa: BLE001
+            out["error"] = f"写激活指针失败：{e}"
+            self.done.emit(self.name, out)
+            return
+        try:
+            out["dropped"] = self.mgr.prune(self.name, keep=self.keep)
+        except Exception as e:          # silent-ok: 删旧版失败只占盘，不能把「已经切好了」说成失败
+            out["prune_error"] = str(e)
+        if self.was_running:
+            try:
+                r = self.host.restart(self.name)
+                out["restarted"] = bool(r.ok)
+                if not r.ok:
+                    out["error"] = r.error or "起不来"
+            except Exception as e:      # noqa: BLE001
+                out["error"] = str(e)
+        self.done.emit(self.name, out)
+
+
 class EngineCenter(QDialog):
     """引擎中心。`cfg` 是设置里那份（读 models_dir / launchers）。"""
 
@@ -147,6 +213,7 @@ class EngineCenter(QDialog):
         self._releases: dict = {}       # name -> 上游问回来的那一份（含 error/have_it）
         self._chk = None                # 问上游的线程
         self._dl = None                 # 正在装的那一台
+        self._after = None              # 装完在后台切/清/重启
         self._probe = None
         self._closing = False
 
@@ -455,8 +522,43 @@ class EngineCenter(QDialog):
             self._say(f"切不过去：{er}")
             return
         self._rebuild()
-        self._say(f"「{name}」已切到 {ver_dir}。"
-                  f"{'点「停止」再「启动」才会换成这一版。' if self._states.get(name, ('down',''))[0] == 'ok' else ''}")
+        running = self.host.alive(name) or self._states.get(name, ("down", ""))[0] == "ok"
+        if not running:
+            self._say(f"「{name}」已切到 {ver_dir}，下次「启动」就按这一版跑。")
+            return
+        # 在跑就顺手重启：切完还要人点两次「停止 / 启动」，等于没切
+        self._say(f"「{name}」已切到 {ver_dir}，正在重启引擎…")
+        self._restart_now(name)
+
+    def _restart_now(self, name: str) -> None:
+        """后台重启一台：旧进程可能要等几秒才退干净，别把界面吊在那儿。"""
+        if self._after is not None and self._after.isRunning():
+            self._say("上一件后台活还没完，等它收尾。")
+            return
+        self._after = _Restart(self.host, name, parent=self)
+        self._after.done.connect(self._on_restarted)
+        self._after.start()
+        self._states[name] = ("loading", "正在换")
+        card = self.cards.get(name)
+        if card is not None:
+            card.set_state("loading", "正在换")
+
+    def _on_restarted(self, name: str, ok: bool, detail: str) -> None:
+        if self._closing:
+            return
+        if not ok:
+            self._states[name] = ("down", "")
+            card = self.cards.get(name)
+            if card is not None:
+                card.set_state("down", "")
+            self._say(f"「{name}」重启没成功：{detail}")
+            return
+        self._states[name] = ("loading", "正在起")
+        card = self.cards.get(name)
+        if card is not None:
+            card.set_state("loading", "正在起")
+        self._say(f"「{name}」重启好了，正等端口应答…")
+        self._probe_now()
 
     def _delete(self, name: str, ver_dir: str) -> None:
         tag, variant = ov.parse_dir(ver_dir)
@@ -592,9 +694,43 @@ class EngineCenter(QDialog):
         self._releases[name] = old
         if card is not None:
             card.set_install_done(tag)
+        # 装完就切、顺手清旧版、在跑就重启——三件事都在后台做（要删几百 MB 目录）
+        e = self.reg.get(name)
+        rel = e.manifest.release if e is not None else None
+        variant = rel.variant if rel is not None else ""
+        running = self.host.alive(name) or self._states.get(name, ("down", ""))[0] == "ok"
+        self._after = _AfterInstall(self.mgr, self.host, name, tag, variant,
+                                    e.manifest.binary if e is not None else "",
+                                    running, keep=KEEP_VERSIONS, parent=self)
+        self._after.done.connect(self._on_after_install)
+        self._after.start()
+        self._say(f"「{name}」{tag} 装好了（{ov.fmt_size(old.get('total'))}）："
+                  f"正在切过去{'、清旧版、重启引擎' if running else '、清旧版'}…")
+
+    def _on_after_install(self, name, res: dict) -> None:
+        if self._closing:
+            return
+        res = res or {}
+        err = res.get("error") or ""
+        if not res.get("activated"):
+            self._say(f"「{name}」装好了但没切过去：{err or '指针没写成功'}")
+            return
         self._rebuild()
-        self._say(f"「{name}」{tag} 装好了（占 {ov.fmt_size(old.get('total'))}）。"
-                  f"{'它正在跑，先「停止」再「切换版本…」才换成这一版。' if self._states.get(name, ('down', ''))[0] == 'ok' else '点「切换版本…」切过去就能用。'}")
+        bits = [f"「{name}」已切到 {res.get('tag')}"]
+        dropped = res.get("dropped") or []
+        if dropped:
+            bits.append(f"清掉旧版 {len(dropped)} 个（{', '.join(dropped)}）")
+        if res.get("restarted"):
+            bits.append("引擎重启好了，等端口应答")
+        elif res.get("was_running") and err:
+            bits.append(f"重启没成功：{err}")
+        elif res.get("was_running"):
+            bits.append("重启好了")
+        else:
+            bits.append("下次「启动」就按这一版跑")
+        self._say("；".join(bits) + "。")
+        if res.get("restarted"):
+            self._probe_now()
 
     # ---------- 收工 ----------
 
@@ -607,9 +743,9 @@ class EngineCenter(QDialog):
         p = self._probe
         if p is not None and p.isRunning():
             p.wait(ms)
-        for t in (self._chk, self._dl):
+        for t in (self._chk, self._dl, self._after):
             if t is not None and t.isRunning():
-                if isinstance(t, _Install):
+                if hasattr(t, "stop"):
                     t.stop.set()                 # 让它自己收尾，别硬 kill
                 t.wait(ms)
         if getattr(self, "bar", None) is not None:

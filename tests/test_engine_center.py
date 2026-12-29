@@ -13,6 +13,7 @@
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -162,6 +163,90 @@ c3.set_release({"tag": "b13807", "total": 700 * 1024 * 1024, "newer": True})
 c3._draw()
 chk("重画之后上游那一段还在（不回到「正在问」）",
     "b13807" in c3.up_text.text() and c3.up_btn.isEnabled(), c3.up_text.text())
+
+print("\n— 装完之后：切过去 / 清旧版 / 在跑就重启 —")
+from core.infra.engine.host import EngineHost                     # noqa: E402
+from ui.dialogs.engine_center import _AfterInstall, KEEP_VERSIONS  # noqa: E402
+
+
+class _FakeHost:
+    """只记「让它重启过几次」，不真起进程。"""
+
+    def __init__(self, ok=True):
+        self.calls = []
+        self.ok = ok
+
+    def restart(self, name):
+        from core.infra.supervisor import Booted
+        self.calls.append(name)
+        return Booted(name, self.ok, "" if self.ok else "起不来（装好的包缺 dll）")
+
+
+aft = Path(tempfile.mkdtemp(prefix="engaft-"))
+amgr = EngineManager(root=aft / "engines")
+for tag in ("b13798", "b13799", "b13800"):          # 越往后越新：刚装上的那版是最后建的
+    d = amgr.engine_dir("demo") / f"{tag}-cuda-12.4"
+    d.mkdir(parents=True)
+    (d / "demo.exe").write_bytes(b"x")
+    time.sleep(0.02)                                # 让 mtime 拉开，prune 才排得出新旧
+
+asks = []
+asker = _AfterInstall(amgr, _FakeHost(), "demo", "b13800", "cuda-12.4", "demo.exe",
+                      was_running=False, keep=KEEP_VERSIONS)
+asker.done.connect(lambda n, r: asks.append((n, r)))
+asker.run()                                         # 同步跑
+res = asks[0][1]
+chk("装完就切：指针指到新这版", amgr.current_version("demo") == ("b13800", "cuda-12.4"),
+    str(amgr.current_version("demo")))
+chk("装完就切：回执说切成了", res["activated"] is True)
+chk("顺手清旧版：留 2 版删掉最旧的", res["dropped"] == ["b13798-cuda-12.4"], res["dropped"])
+chk("没在跑就不去重启", res["restarted"] is False and not res["was_running"])
+chk("磁盘上真只剩两版", len(amgr.versions("demo")) == KEEP_VERSIONS,
+    [v["dir"] for v in amgr.versions("demo")])
+
+fh = _FakeHost(ok=True)
+asker2 = _AfterInstall(amgr, fh, "demo", "b13799", "cuda-12.4", "demo.exe",
+                       was_running=True, keep=KEEP_VERSIONS)
+res2 = {}
+asker2.done.connect(lambda n, r: res2.update(r))
+asker2.run()
+chk("在跑就重启：host 被叫了一次", fh.calls == ["demo"], fh.calls)
+chk("在跑就重启：回执 restarted=True", res2["restarted"] is True, str(res2))
+
+fh2 = _FakeHost(ok=False)
+asker3 = _AfterInstall(amgr, fh2, "demo", "b13800", "cuda-12.4", "demo.exe",
+                       was_running=True, keep=KEEP_VERSIONS)
+res3 = {}
+asker3.done.connect(lambda n, r: res3.update(r))
+asker3.run()
+chk("重启失败：切还是切好了（不跟着回滚）", res3["activated"] is True)
+chk("重启失败：原因带回界面", "缺 dll" in (res3.get("error") or ""), res3.get("error"))
+
+asker4 = _AfterInstall(amgr, _FakeHost(), "demo", "", "", "demo.exe", was_running=False)
+res4 = {}
+asker4.done.connect(lambda n, r: res4.update(r))
+asker4.run()
+chk("tag 空：切不过去就说清", res4["activated"] is False and "tag" in res4["error"].lower(),
+    res4.get("error"))
+
+print("\n— 切版后重启（线程版）—")
+from ui.dialogs.engine_center import _Restart                   # noqa: E402
+
+fh3 = _FakeHost(ok=True)
+rst = _Restart(fh3, "demo")
+got3 = {}
+rst.done.connect(lambda n, ok, d: got3.update(name=n, ok=ok, detail=d))
+rst.run()
+chk("重启线程：叫了 host.restart 一次", fh3.calls == ["demo"], fh3.calls)
+chk("重启线程：成功回执", got3.get("ok") is True and got3.get("detail") == "", str(got3))
+
+fh4 = _FakeHost(ok=False)
+rst2 = _Restart(fh4, "demo")
+got4 = {}
+rst2.done.connect(lambda n, ok, d: got4.update(name=n, ok=ok, detail=d))
+rst2.run()
+chk("重启线程：失败把原因带回来",
+    got4.get("ok") is False and "缺 dll" in (got4.get("detail") or ""), str(got4))
 
 print("\n— 参数页 —")
 page = ParamsDialog(full, reg.get("demo").manifest.params, {"ctx": 8192})
