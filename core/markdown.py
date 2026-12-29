@@ -31,12 +31,17 @@ _QUOTE = re.compile(r"^>\s?(.*)$")
 
 FONT = "'Microsoft YaHei UI','Microsoft YaHei',sans-serif"
 MONO = "Consolas,'Cascadia Mono',monospace"
-BODY_PX = 16
+# 正文取字阶里的「大正文」：16px 在 170% 行高下偏松，一屏装不下几段；
+# 15px 是 5 档（11/12/13/15/20）里读长文最舒服的那档。
+# 代码块用 13（TYPE.body）：等宽字视觉上比同号黑体更胖，本来就该小一号；
+# 行内代码与引用不缩——它们和正文同屏并排，一缩就成了「附带说明」。
+BODY_PX = 15
+CODE_PX = 13
 
 
 def _code_html(text: str, c: dict) -> str:
     return (f'<span style="background:{c["code_bg"]};color:{c["code_fg"]};'
-            f'font-family:{MONO};font-size:{BODY_PX - 1}px;">'
+            f'font-family:{MONO};font-size:{BODY_PX}px;">'
             + html.escape(text) + "</span>")
 
 
@@ -95,7 +100,7 @@ def _split_row(line: str) -> list:
 def _table_html(rows: list, c: dict) -> str:
     head, body = rows[0], rows[1:]
     cell = (f'border:1px solid {c["border"]};padding:6px 10px;'
-            f'font-size:{BODY_PX - 1}px;')
+            f'font-size:{BODY_PX}px;')
     out = [f'<table cellspacing="0" cellpadding="0" '
            f'style="border-collapse:collapse;margin:10px 0;">']
 
@@ -125,7 +130,7 @@ def _pre_html(code: str, lang: str, c: dict, codes) -> str:
     body = syntax.highlight(code, lang, c)
     if codes is None:
         return (f'<pre style="background:{c["pre_bg"]};color:{c["pre_fg"]};'
-                f'font-family:{MONO};font-size:{BODY_PX - 2}px;'
+                f'font-family:{MONO};font-size:{CODE_PX}px;'
                 f'border:1px solid {c["border"]};'
                 f'padding:10px 12px;margin:10px 0;white-space:pre-wrap;">'
                 + body + "</pre>")
@@ -148,7 +153,7 @@ def _pre_html(code: str, lang: str, c: dict, codes) -> str:
            f'<td align="right" style="padding:5px 12px;border:0;">{right}</td>'
            "</tr></table>")
     return (bar + f'<pre style="background:{c["pre_bg"]};color:{c["pre_fg"]};'
-            f'font-family:{MONO};font-size:{BODY_PX - 2}px;'
+            f'font-family:{MONO};font-size:{CODE_PX}px;'
             f'border:1px solid {c["border"]};'
             'padding:10px 12px;margin:0 0 10px 0;white-space:pre-wrap;">'
             + body + "</pre>")
@@ -227,7 +232,10 @@ def render(md: str, colors: dict = None, codes: list = None,
         m = _HEAD.match(line)
         if m:
             lvl = len(m.group(1))
-            size = {1: 21, 2: 18, 3: 16}.get(lvl, BODY_PX)
+            # 标题也只在 5 档里挑：20 / 15 / 13。级差靠字号+字重+上边距，
+            # 不再出现 21/18/16 这种「每级差 2px」的野值——那套数在浅色下
+            # 看着几乎一样高，反而分不出层。
+            size = {1: 20, 2: 15, 3: 13}.get(lvl, BODY_PX)
             out.append(
                 f'<p style="font-family:{FONT};font-size:{size}px;font-weight:600;'
                 f'color:{c["fg"]};margin:16px 0 8px 0;">{_inline(m.group(2), c)}</p>')
@@ -243,7 +251,7 @@ def render(md: str, colors: dict = None, codes: list = None,
             out.append(
                 f'<div style="border-left:3px solid {c["accent"]};'
                 f'background:{c["ghost_bg"]};margin:10px 0;padding:8px 12px;'
-                f'color:{c["ghost_fg"]};font-family:{FONT};font-size:{BODY_PX - 1}px;">'
+                f'color:{c["ghost_fg"]};font-family:{FONT};font-size:{BODY_PX}px;">'
                 + _inline(" ".join(quoted), c) + "</div>")
             continue
 

@@ -130,6 +130,30 @@ def main() -> int:
            + list(tokens.SPACE.values()) + list(tokens.RADIUS.values())),
        "档位值都是正整数（没有 0 或负数混进来）")
 
+    print("— 字阶不许野长：只许 5 档 —")
+    # 这条是补 S7o-11：QSS 里长期混着 9/10/14/16/18/21 这些「随手写的数」，
+    # 每一处单看都合理，放在一起就是没节奏。护栏只看生成后的整张样式表——
+    # 以后谁再写一个 14px，这里当场红，不用等到肉眼觉得"哪儿不对"。
+    ICON = {28, 40}          # 预览/空态的大字形：是图标尺寸，不是字号，不进 5 档
+    sizes = sorted({int(n) for n in re.findall(r"font-size:(\d+)px", q)})
+    allowed_px = sorted(set(tokens.TYPE.values()))
+    extra = [s for s in sizes if s not in allowed_px and s not in ICON]
+    ok(not extra, f"QSS 字号全在 5 档 {allowed_px} 内（图标例外 {sorted(ICON)}）"
+       + (f"，野值：{extra}" if extra else ""))
+    # 对话区两处字号写死在 Python 里（要按字宽算气泡宽度），也必须同档
+    md_src = (ROOT / "core" / "markdown.py").read_text(encoding="utf-8")
+    body = int(re.search(r"^BODY_PX = (\d+)", md_src, re.M).group(1))
+    code = int(re.search(r"^CODE_PX = (\d+)", md_src, re.M).group(1))
+    ok(body in allowed_px and code in allowed_px,
+       f"对话正文 {body}px / 代码块 {code}px 也在 5 档里")
+    chat_src = (ROOT / "ui" / "widgets" / "chat_view.py").read_text(encoding="utf-8")
+    user = int(re.search(r"^USER_FONT_PX = (\d+)", chat_src, re.M).group(1))
+    ok(user in allowed_px, f"用户气泡 {user}px 同档")
+    # 渲染出来的 markdown 里也不许有野值（标题、引用、表格都走这里）
+    md = (ROOT / "core" / "markdown.py").read_text(encoding="utf-8")
+    ok("{1: 21" not in md and "BODY_PX - 1" not in md and "BODY_PX - 2" not in md,
+       "markdown 不再用 21/18/16 或 BODY_PX-1/-2 这类推导出来的野值")
+
     print("— 动效总开关 —")
     motion.MOTION.on()
     ok(motion.MOTION.ms("enter") == tokens.MS["enter"],

@@ -32,7 +32,7 @@ import html
 import time
 from pathlib import Path
 
-USER_FONT_PX = 16
+USER_FONT_PX = 15
 BUBBLE_PAD = 34          # QSS 里左右 padding 共 28，再留点余量
 COLLAPSE_LINES = 60      # 纯文字回复：超过这么多行就折起来
 COLLAPSE_HEAD = 40       # 纯文字折起来时露出的行数

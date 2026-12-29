@@ -145,7 +145,7 @@ def qss() -> str:
     check = (_BRAND / "check.svg").as_posix()
     return f"""
 QWidget {{ background:{c['bg']}; color:{c['fg']};
-          font-family:"Microsoft YaHei UI"; font-size:14px; }}
+          font-family:"Microsoft YaHei UI"; font-size:13px; }}
 QMainWindow, QDialog {{ background:{c['bg']}; }}
 /* 页签：自己画一条下划线。
    系统默认那套在深色下是灰底灰字——设置页顶上「模型/工具/插头/存储」几乎看不见，
@@ -185,7 +185,7 @@ QPushButton#flowHead:hover {{ color:{c['accent']}; }}
 QLabel#toolsSummary {{ color:{c['muted']}; font-size:11px; padding:2px 2px 4px 2px; }}
 QLabel#jobsSummary {{ color:{c['muted']}; font-size:11px; padding:2px 0 6px 0; }}
 /* 总账前那颗灯：灰=没事、蓝=在跑、琥珀=有任务败了（红留给「出事了」本身） */
-QLabel#jobDot {{ font-size:9px; padding:0; }}
+QLabel#jobDot {{ font-size:11px; padding:0; }}
 QLabel#jobDot[tone="muted"] {{ color:{c['dot_idle']}; }}
 QLabel#jobDot[tone="read"]  {{ color:{c['accent']}; }}
 QLabel#jobDot[tone="warn"]  {{ color:{c['warn']}; }}
@@ -230,11 +230,11 @@ QLabel#cardEn {{ color:{c['muted']}; font-size:11px; }}
 QLabel#cardDesc {{ color:{c['muted']}; font-size:11px; }}
 QLabel#cardWhy {{ color:{c['err']}; font-size:11px; }}
 QLabel#tag_read {{ color:{c['muted']}; background:{c['ghost_bg']}; border-radius:4px;
-                  padding:0 5px; font-size:10px; }}
+                  padding:0 5px; font-size:11px; }}
 QLabel#tag_write {{ color:{c['accent']}; background:{c['accent_soft']}; border-radius:4px;
-                   padding:0 5px; font-size:10px; }}
+                   padding:0 5px; font-size:11px; }}
 QLabel#tag_exec {{ color:{c['warn']}; background:{c['ghost_bg']}; border-radius:4px;
-                  padding:0 5px; font-size:10px; }}
+                  padding:0 5px; font-size:11px; }}
 QLabel#groupTally {{ color:{c['muted']}; font-size:11px; }}
 QLabel#groupTally[done="true"] {{ color:{c['ok']}; }}
 /* 筛选胶囊：既是筛选器，也是这一页的风险图例 */
@@ -355,7 +355,7 @@ QLabel#artifactName {{ font-size:13px; font-weight:600; }}
 QLabel#artifactMeta {{ color:{c['muted']}; font-size:11px; }}
 QLabel#artThumb {{ background:transparent; border-radius:6px; }}
 QPushButton#artPlay {{ background:{c['accent']}; color:{c['on_accent']}; border:none;
-                      border-radius:17px; font-size:14px; padding:0; }}
+                      border-radius:17px; font-size:13px; padding:0; }}
 QPushButton#artPlay:hover {{ background:{c['accent']}; border:1px solid {c['fg']}; }}
 /* 细轨细柄：0 位置时那个柄只是个点，别做粗了像颗痣。
    柄平时用灰的——蓝柄停在 0 位置会像「第二个按钮」，看图的人会先去点它。 */
@@ -367,7 +367,7 @@ QSlider#artBar::handle:horizontal {{ width:9px; margin:-3px 0; border-radius:5px
                                     background:{c['muted']}; }}
 QSlider#artBar::handle:horizontal:hover {{ background:{c['accent']}; }}
 QLabel#artCover {{ background:{c['cover_bg']}; color:{c['on_accent']}; border:1px solid {c['border']};
-                  border-radius:6px; font-size:18px; }}
+                  border-radius:6px; font-size:20px; }}
 /* 右栏预览（第七十七刀）：一件东西的主位，样式跟着面板走，不再套一层白盒 */
 /* 预览那块跟面板长一个样：右栏换页时不该从「有框的卡」变成「一片裸底」 */
 QWidget#previewPane {{ background:{c['panel']}; border:1px solid {c['border']};
@@ -416,7 +416,7 @@ QPushButton#lastSeen:hover {{ color:{c['accent']}; }}
 QLabel#notice {{ color:{c['err']}; font-size:13px; padding:2px; }}
 QLabel#noticeOk {{ color:{c['fg']}; font-size:13px; padding:2px;
                    border-left:2px solid {c['accent']}; padding-left:8px; }}
-QPlainTextEdit {{ background:{c['input_bg']}; color:{c['fg']}; font-size:14px;
+QPlainTextEdit {{ background:{c['input_bg']}; color:{c['fg']}; font-size:13px;
                  border:1px solid {c['input_border']}; border-radius:8px; padding:8px; }}
 QLineEdit {{ background:{c['input_bg']}; color:{c['fg']};
             border:1px solid {c['input_border']}; border-radius:6px; padding:6px 8px; }}
@@ -479,7 +479,7 @@ QPushButton#ghost {{ background:{c['ghost_bg']}; color:{c['ghost_fg']}; }}
 QPushButton#ghost:hover {{ background:{c['ghost_hover']}; }}
 /* 小方按钮（设置里服务商的 ＋ －）：窄，常规 18px 内边距会把字挤没 */
 QPushButton#tiny {{ background:{c['ghost_bg']}; color:{c['ghost_fg']};
-                    padding:0; font-size:14px; border-radius:6px; }}
+                    padding:0; font-size:13px; border-radius:6px; }}
 QPushButton#tiny:hover {{ background:{c['ghost_hover']}; color:{c['accent']}; }}
 QPushButton#msgAction {{ background:transparent; border:none; color:{c['muted']};
                         font-size:11px; padding:1px 2px; }}
@@ -497,7 +497,7 @@ QPushButton#modeBtn[mode="exec"] {{ background:{c['ghost_bg']}; color:{c['warn']
                                     font-weight:600; }}
 QPushButton#jumpBottom {{ background:{c['panel']}; color:{c['fg']};
                          border:1px solid {c['border']}; border-radius:17px;
-                         font-size:14px; padding:0px; }}
+                         font-size:13px; padding:0px; }}
 QPushButton#jumpBottom:hover {{ background:{c['ghost_hover']};
                                border-color:{c['accent']}; color:{c['accent']}; }}
 
