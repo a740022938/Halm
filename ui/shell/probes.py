@@ -6,6 +6,12 @@ import threading
 
 from core import discover, mcp, searxng, tools
 from core.infra import config, engine
+from core.infra.supervisor import LatestGen
+
+# 预热线程的代次令牌（体检 P2-6）：设置页、开窗、切 provider 都可能各发一次预热，
+# 先发的慢、后发的快时，先发的那份结果晚到会盖掉新状态（界面于是「时好时坏」）。
+# 只有「最后一次发起」的那一发有权写回结果；被盖掉的自己把进程关干净。
+_GENS = LatestGen()
 
 
 class ProbesMixin:
@@ -16,17 +22,28 @@ class ProbesMixin:
         servers = (cfg.get("mcp") or {}).get("servers") or {}
         if not servers:
             return
+        tok = _GENS.issue("mcp")
 
         def work():
             errs, n = [], 0
+            mgr = None
             try:
                 mgr = mcp.Manager()
                 errs = mgr.load(cfg, config.DATA_DIR / "logs")
-                self.mcp = mgr
                 n = len([t for t in tools.REGISTRY.values()
                          if t.group.startswith("mcp:")])
             except Exception as e:                      # noqa: BLE001
                 errs = [f"{type(e).__name__}: {e}"]
+            if not _GENS.is_current("mcp", tok):
+                # 后来居上了：这一发的结果作废，进程也别留着（否则会出现两套 server 抢端口/文件）
+                try:
+                    if mgr:
+                        mgr.close()
+                except Exception:                       # noqa: BLE001
+                    pass                                # silent-ok: 收尾关不掉不影响新那套
+                return
+            if mgr:
+                self.mcp = mgr
             self.mcp_ready.emit(n, errs)
 
         threading.Thread(target=work, daemon=True).start()

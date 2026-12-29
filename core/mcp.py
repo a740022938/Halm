@@ -103,6 +103,12 @@ class Server:
     def alive(self) -> bool:
         return bool(self.proc) and self.proc.poll() is None
 
+    def boot(self) -> None:
+        """起进程 + 握手 + 拉工具清单。supervisor 认的「启动」就是这一个动作。"""
+        self.start()
+        self.handshake()
+        self.list_tools()
+
     def start(self) -> None:
         if self.alive():
             return
@@ -342,42 +348,88 @@ def _save_image(item: dict) -> str:
 
 
 class Manager:
-    """一串 server 的统一入口：加载、注册工具、关掉。"""
+    """一串 server 的统一入口：加载、注册工具、关掉。
+
+    生命周期交给 `core.infra.supervisor`（S7f）：每台 server 是一台「服务」，
+    启动/停止/健康/重拉策略/关停顺序都由它管，这里只负责「起完之后把工具注册进 registry」。
+    """
 
     def __init__(self):
         self.servers = {}
         self.errors = []
+        from core.infra import supervisor
+        self.sup = supervisor.Supervisor(on_event=self._on_life)
+        self._sup_built = False
+
+    @staticmethod
+    def _on_life(what: str, data: dict) -> None:
+        """生命周期事件进日志（不加噪声到界面：这里只留痕，界面按 errors 说话）。"""
+        from core.infra import logging as applog
+        if what == "start":
+            applog.log(f"mcp {data.get('name')} 启动 gen={data.get('gen')} {data.get('ms')}ms")
+        elif what == "restart":
+            applog.log(f"mcp {data.get('name')} 重拉 gen={data.get('gen')} ok={data.get('ok')}")
+        elif what == "stop_all":
+            applog.log(f"mcp 关停顺序：{data.get('names')}")
+
+    def _build_supervisor(self, spec_all: dict, log_dir) -> None:
+        """把每台 server 登记成一台服务（幂等：重复 load 只登记新增的）。
+
+        `restart` / `order` 这类「怎么管这台」的默认值写在**侧车 manifest**里
+        （`mcp/manifests/<name>.json`）；用户配置里显式写了就先认用户的。
+        """
+        from core import mcpcfg
+        from core.infra import supervisor
+        for name, spec in spec_all.items():
+            if not isinstance(spec, dict):
+                continue
+            mf = mcpcfg.manifest_of(name) or {}
+            srv = self.servers.get(name) or Server(name, spec, log_dir)
+            self.servers[name] = srv
+            order = spec.get("order", mf.get("order"))
+            self.sup.add(supervisor.Service(
+                name=name,
+                start=srv.boot,
+                stop=srv.close,
+                healthy=srv.alive,
+                restart=spec.get("restart") or mf.get("restart") or supervisor.NEVER,
+                order=int(order) if str(order or "").isdigit() else 0,
+                desc=spec.get("label") or spec.get("desc") or mf.get("label") or "",
+            ))
+        self._sup_built = True
 
     def load(self, cfg: dict, log_dir: Path = None) -> list:
-        """按配置建 server 对象并尽量握手。返回错误列表（不抛）。"""
+        """按配置建 server、经 supervisor 起、把工具注册进 registry。返回错误列表（不抛）。"""
         from core import mcpcfg
         from core.tools._framework import registry
 
         mcpcfg.migrate(cfg)                  # 就地升级（幂等），返回值只是「动过没有」
         spec_all = (cfg.get("mcp") or {}).get("servers") or {}
         self.errors = []
+        self._build_supervisor(spec_all, log_dir)
+        # 关掉的先摘掉：不参加启动，也不留在服务表里吓人
         for name, spec in spec_all.items():
-            if not isinstance(spec, dict):
+            if isinstance(spec, dict) and not spec.get("enabled", True):
+                self.sup.stop(name)
+        live = {n: s for n, s in spec_all.items()
+                if isinstance(s, dict) and s.get("enabled", True)}
+        for name in list(self.sup.names()):
+            if name not in live:
                 continue
-            srv = Server(name, spec, log_dir)
-            self.servers[name] = srv
-            if not spec.get("enabled", True):
+            r = self.sup.start(name)
+            srv = self.servers.get(name)
+            if not r.ok:
+                if srv:
+                    srv.last_error = r.get("error") or srv.last_error
+                    srv.close()
+                self.errors.append(f"{name}: {r.get('error') or '没起来'}")
                 continue
-            try:
-                srv.handshake()
-                srv.list_tools()
-            except MCPError as e:
-                srv.last_error = str(e)
-                self.errors.append(f"{name}: {e}")
-                srv.close()
-                continue
-            except Exception as e:                        # noqa: BLE001
-                srv.last_error = f"{type(e).__name__}: {e}"
-                self.errors.append(f"{name}: {srv.last_error}")
-                srv.close()
-                continue
-            self._register(name, srv, spec, registry)
+            self._register(name, srv, spec_all[name], registry)
         return self.errors
+
+    def ensure(self, name: str) -> tuple:
+        """「这台要用」——不健康就按它的 restart 策略拉一把，返回 (可用?, 回执)。"""
+        return self.sup.ensure(name)
 
     def _register(self, name: str, srv: Server, spec: dict, registry) -> None:
         allow = set(spec.get("allow") or [])
@@ -407,21 +459,27 @@ class Manager:
                 name=wire,
                 description=desc,
                 parameters=schema,
-                func=self._caller(srv, tname),
+                func=self._caller(srv, tname, name),
                 mode=tmode,
                 group=f"mcp:{name}",
                 meta={"server": name, "tool": tname, "wire": wire},
                 timeout=t_timeout,
             )
 
-    @staticmethod
-    def _caller(srv: Server, tool_name: str):
+    def _caller(self, srv: Server, tool_name: str, server_name: str = ""):
         def call(**kwargs):
+            # 调用前先问 supervisor「它还活着吗」：策略是 on-fail 的能自愈（浏览器进程
+            # 被系统杀掉之后，下一次点击不该直接报「连不上」，而该重拉一次再试）。
+            if server_name:
+                ok, r = self.sup.ensure(server_name)
+                if not ok:
+                    return f"（插头 {server_name} 不可用：{r.get('error') or '没起来'}）"
             text, is_err, _imgs = srv.call(tool_name, kwargs)
             return text if not is_err else f"（工具报错）{text}"
         return call
 
     def close(self) -> None:
-        for s in self.servers.values():
-            s.close()
+        """逆序关（supervisor 管顺序），然后清表。"""
+        self.sup.clear()
         self.servers = {}
+        self._sup_built = False

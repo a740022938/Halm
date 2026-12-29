@@ -49,21 +49,25 @@ FALLBACK = {
     "browser": {
         "command": "{py}",
         "args": ["{shell}/mcp/browser_server.py", "--port", "9222"],
+        "cwd": "{shell}",
         "owner": "shell",
     },
     "disk": {
         "command": "{py}",
         "args": ["{shell}/mcp/disk_server.py"],
+        "cwd": "{shell}",
         "owner": "shell",
     },
     "beer": {
         "command": "{py}",
         "args": ["{shell}/mcp/beer_server.py"],
+        "cwd": "{shell}",
         "owner": "shell",
     },
     "demo": {
         "command": "{py}",
         "args": ["{shell}/mcp/demo_server.py"],
+        "cwd": "{shell}",
         "owner": "shell",
         "sample": True,
     },
@@ -71,6 +75,7 @@ FALLBACK = {
         # 下载器已经内置：代码 mcp/freedl/app、数据 data/freedl、内核 engines/freedl
         "command": "{py}",
         "args": ["{shell}/mcp/freedl_server.py"],
+        "cwd": "{shell}",
         "owner": "shell",
     },
 }

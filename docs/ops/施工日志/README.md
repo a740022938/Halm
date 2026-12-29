@@ -31,7 +31,8 @@
 | S7c-7 | `scripts/` 四域**复核**归位：锚点一律 `parents[2]`（修 6 处指错 + 15 处 `insert(".")`）· 63 文件跑法路径校准 · `tests/` 三支手动脚本搬 `dev/` · `regress -Smoke` 路径修正 · 新增脚本形状护栏 10 项 | 已完成（176/176 全绿） | 12-29 09:05 | 12-29 09:55 | [S7c-7-scripts四域复核归位](S7c-7-scripts四域复核归位.md) |
 | S7d | 配置分层（D06：三层 + 结构自检 + 原子写；P2-2 幽灵模型） | 已完成（`test_config_selfcheck` 29/29、`test_model_ctx` 45/45；全量 174 跑 3 跳，2 项 GUI 噪声单跑复绿） | 12-29 10:25 | 12-29 11:05 | [S7d-配置分层与自检](S7d-配置分层与自检.md) |
 | S7e | 会话即目录（D07）：`data/sessions/<sid>/` = state.json + transcript.jsonl（追加式 + retry 标记 + `valid_line` 有效末行指针）+ overrides.json；旧单文件档懒迁移 + 迁移器 `scripts/ops/migrate_sessions.py`（干跑/--apply，冷备 `var/archive/sessions-legacy/`） | 已完成（`test_session_dir` 39/39；关联 7 支全绿；全量 177 全绿 404s；真数据 3 条迁完 0 失败，另处置 1 条旧进程残渣）。产物/附件目录**位置留好但没搬**（写禁区会挡工具写，见日志 §3.4） | 12-29 11:05 | 12-29 11:20 | [S7e-会话即目录](S7e-会话即目录.md) |
-| S7f–S7n | 侧车 manifest → 工具分域 → 状态归位 → 事件总线 → 可观测 → 引擎抽象 → 视图迁移（以 `docs/architecture/架构方案-v1.3-定稿-2026-12-29.md` §8 为准） | 未开始 | | | 逐段另立日志 |
+| S7f | 侧车 manifest + 生命周期 supervisor（D05/E03）：`core/infra/supervisor.py` 统一启动/停止/健康/重拉策略（never·on-fail·always + 次数上限）/逆序关停；`Manager` 每台 server 登记成一台服务，调用前 `ensure()` 可自愈；P2-6 `_warm_mcp` 接 `LatestGen` 代次号，晚回来的一发不再覆盖且自收进程 | 已完成（`test_supervisor` 22/22；关联 11 支全绿；真机 6 台 MCP gen=1 全起 68–173ms；全量 178 全绿 413s） | 12-29 11:25 | 12-29 11:45 | [S7f-侧车manifest与supervisor](S7f-侧车manifest与supervisor.md) |
+| S7g–S7n | 工具分域 → 状态归位 → 事件总线 → 可观测 → 引擎抽象 → 视图迁移（以 `docs/architecture/架构方案-v1.3-定稿-2026-12-29.md` §8 为准） | 未开始 | | | 逐段另立日志 |
 
 ## 使用规范
 
