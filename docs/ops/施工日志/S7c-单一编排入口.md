@@ -64,8 +64,19 @@ Broker 是进程级单例，桌面那条会话已经登记了 Agent。手机若 
 仍是 `registry.call(name, args, perm=)` 显式传（S7b-5 的形态）。ctx 真正被工具层消费
 是 **S7h（状态归位全量）** 的活。别在这一刀里顺手改工具协议——那会把两个阶段的风险叠一起。
 
-## 4. 遗留（明确没做）
+## 3.7 `.gitignore` 把新包吞了（提交后才发现）
 
+`.gitignore` 里有一条**裸目录**规则 `runtime/`（本意是根下那个运行态目录）。
+Git 的目录规则不锚根，于是 `core/runtime/` 一起被忽略：`git add core/runtime`
+**静默跳过**（只在终端留一行 "paths are ignored" 提示），第一次提交 `10a21cd`
+里整个包不存在——而本地跑得好好的，回归也绿。换台机器 clone 下来就是"少个模块"。
+
+已修：规则改成 `/runtime/`（只锚根，并写明踩坑注释），包补进提交（amend 成 `49575b0`）。
+并新增护栏 `tests/test_tracked_sources.py`（7 项）：忽略规则不许有会吞源码的裸目录写法、
+`core/` 下每个含 `.py` 的子包都必须有文件被 git 跟踪、`core/runtime/` 三件在库里。
+**这类坑只有静态检查守得住**，跑测试永远发现不了。
+
+## 4. 遗留（明确没做）
 1. **自治 Runtime 还没接 Broker**。它现在仍在自己的线程里直接 `self.agent.run()`，
    而且**和桌面聊天共用同一个 Agent 与会话**（`Runtime(self.agent, ...)`）。
    要把自治切成独立会话再走 Broker，属于 S7e（会话即目录）之后的事；
