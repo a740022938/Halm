@@ -10,6 +10,8 @@
     label    人看的名字
     kind     llm / image / audio / other（只用于分组与图标，不参与逻辑）
     exe      可执行文件（可以是 .bat/.exe；支持 ${ROOT} ${MODELS} 占位）
+    binary   引擎包里那个可执行文件名（如 llama-server.exe）；S7m-2c 起，真实
+             server_path 由「激活指针的 tag-variant 目录 + binary」推导，不再手写
     args     参数列表（支持同样的占位）
     port     监听端口（健康探测按它拼 url）
     health   健康路径，默认 /health
@@ -49,6 +51,7 @@ class Manifest:
     label: str = ""
     kind: str = "other"
     exe: str = ""
+    binary: str = ""
     args: tuple = ()
     port: int = 0
     health: str = "/health"
@@ -97,6 +100,7 @@ class Manifest:
             label=str(raw.get("label") or name),
             kind=kind,
             exe=_expand(str(raw.get("exe") or ""), root, models),
+            binary=str(raw.get("binary") or "").strip(),
             args=tuple(_expand(str(a), root, models) for a in args),
             port=port,
             health=str(raw.get("health") or "/health"),
@@ -123,7 +127,8 @@ class Manifest:
     def brief(self) -> dict:
         return {"name": self.name, "label": self.label, "kind": self.kind,
                 "port": self.port, "health": self.health, "deps": list(self.deps),
-                "stop": self.stop, "note": self.note, "managed": bool(self.exe)}
+                "stop": self.stop, "note": self.note, "managed": bool(self.exe),
+                "binary": self.binary}
 
 
 def load(path, root=None, models=None) -> Manifest:

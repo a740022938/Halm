@@ -4,10 +4,12 @@
     manifest.py    一台侧车的「身份证」：怎么起、听哪个口、健康怎么算、怎么停
     registry.py    把 manifests/*.json 读成一张表，按名字取
     manifests/     llama-server / sd-server 两台现役侧车的声明（样例，可改）
+    downloader.py  引擎包下载原语：Range 续传 / sha256 校验 / 镜像回退 / 解压（S7m-2c-1）
+    manager.py     引擎管理器：激活指针 + 切版 / 回滚 / 删旧版（S7m-2c-2，纯文件层）
+    runtime.py     把 manifest + 激活指针包装成 supervisor 能起停的 Service（S7m-2c-2）
 
-**边界**：这一版只做「声明 + 读取 + 校验」。真正按 manifest 起停进程、
-重拉、逆序关停仍由 `core.infra.supervisor` 管（S7f 已经有那套）；把 supervisor
-接上来是 S7m-2。所以现在换引擎＝改一份 json，不动 Python。
+**边界**：声明 + 读取 + 校验在 manifest/registry；下载在 downloader；版本指针在 manager；
+真正起停进程由 runtime 接进 `core.infra.supervisor`。换引擎＝改一份 json，不动 Python。
 """
 from core.infra.engine._endpoint import (  # noqa: F401
     LOCAL_HOSTS,
@@ -17,7 +19,10 @@ from core.infra.engine._endpoint import (  # noqa: F401
     managed,
 )
 from core.infra.engine.manifest import Manifest, ManifestError  # noqa: F401
+from core.infra.engine.manager import EngineManager, EngineManagerError  # noqa: F401
 from core.infra.engine.registry import REGISTRY, Engine, Registry  # noqa: F401
+from core.infra.engine.runtime import EngineProcess, attach, make_service  # noqa: F401
 
 __all__ = ["LOCAL_HOSTS", "external_names", "health", "is_local_url", "managed",
-           "Manifest", "ManifestError", "Engine", "Registry", "REGISTRY"]
+           "Manifest", "ManifestError", "Engine", "Registry", "REGISTRY",
+           "EngineManager", "EngineManagerError", "EngineProcess", "make_service", "attach"]

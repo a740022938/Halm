@@ -3,6 +3,7 @@
   "label": "本地出图（sd-server / Comfy 侧车）",
   "kind": "image",
   "exe": "${ROOT}/engines/sd/sd-server.exe",
+  "binary": "sd-server.exe",
   "args": [
     "--listen", "127.0.0.1",
     "--port", "8188",

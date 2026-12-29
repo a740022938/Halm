@@ -65,7 +65,9 @@
 | S7m-2a | 引擎起停第一刀：桌面「引擎与启动器」补「停止」按钮（起停成对——手机端 2026-12-28 已有、桌面漏了）；走 `launchers.close` 按探活端口关（连子树），关不掉红字说清，`fire` 只交出去的边界不变 | 已完成（全量 198 绿 409s；test_launchers 95 项；抓图 engine-stop 深浅两张） | 12-30 03:35 | 03:45 | [S7m-2a-桌面起停成对](S7m-2a-桌面起停成对.md) |
 | S7m-2b | 引擎起停可靠性：`close()` 记账进程全死时不再直接说「已经不在跑了」，先按探活端口找监听者、有就连子树关掉（修掉「账上记的是壳进程、模型还挂在端口上跑却关不掉」的真坑） | 已完成（全量 198 绿；test_phone_launcher_close 49→52、test_launchers 95、test_silent_audit 10/10） | 12-30 03:55 | 04:10 | [S7m-2b-起停可靠性](S7m-2b-起停可靠性.md) |
 | S7m-2c-1 | 引擎下载器（地基第一刀）：把 FreeDL 的下载原语（多连接 Range + 断点续传 + sha256 校验）抽进 core → `core/infra/engine/downloader.py`，镜像回退 + 原子解压；不改 FreeDL 现有代码 | 已完成（test_engine_downloader 15/15；silent_audit 10/10 基线回 229；目标子集 7 支全绿） | 12-30 04:15 | 04:35 | [S7m-2c-1-引擎下载器](S7m-2c-1-引擎下载器.md) |
-| S7m-2c-2…S7m-2n | 引擎管理后续：manager 切版/回滚/激活指针 + supervisor 接管引擎（manifest→Service、起/健康/重启/关停、按 deps 排）+ 双开冲突 + 引擎页 UI 参数表单 + `fire_tracked` 弃 pid-diff 改握句柄；再 S7n Mixin 迁 views / S8 稳定期 | 未开始 | | | 逐段另立日志 |
+| S7m-2c-2 | 引擎管理器：`manager.py`（激活指针/切版/回滚/删旧版，server_path 由 tag-variant+binary 推导）+ `runtime.py`（manifest+指针 → supervisor Service，起用真实 server_path 留句柄、health 探活、stop 握句柄关） | 已完成（test_engine_manager 20/20、test_engine_runtime 10/10 含真起真停冒烟；目标子集 9 支全绿） | 12-30 04:40 | 05:00 | [S7m-2c-2-引擎管理器](S7m-2c-2-引擎管理器.md) |
+| S7m-2c-3…S7m-2n | 引擎管理后续：registry 合并展示（Engine 回填 server_path/state）+ 引擎页 UI 参数表单 + 模型下载页 + 迁移 start-model.ps1/presets.json 两个真实预设 + `fire_tracked` 弃 pid-diff 改握句柄；再 S7n Mixin 迁 views / S8 稳定期 | 未开始 | | | 逐段另立日志 |
+| 下载页 | 壳内视图聚合 FreeDL：FreeDL 继续当外挂下载引擎，壳里加一页聚合任务列表/进度/历史/统一入口——「在壳里管、底层仍是 FreeDL」，不 re-implement；排期在 S7m 引擎线收口之后 | 待排期 | | | 独立立日志 |
 ## 使用规范
 
 1. **开工先建日志**：文件名 `S{序号}-{短名}.md`，从 `_模板.md` 复制，先把「目标」写完再动手。
