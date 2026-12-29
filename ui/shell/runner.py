@@ -6,7 +6,6 @@
 import time
 
 from PySide6.QtGui import QTextCursor
-from PySide6.QtWidgets import QInputDialog
 
 from core import attach
 from core.infra import journal, store
@@ -14,6 +13,7 @@ from core.autonomous import task as auto_task
 from core.infra.logging import log
 from core.session import Session
 
+from ui.dialogs.auto_accept import ask_acceptance
 from ui.dialogs.auto_new import ask_goal
 from ui.dialogs.auto_pick import confirm_resume, pick_task
 from ui.shell.autonomous_worker import AutonomousWorker
@@ -161,18 +161,12 @@ class RunnerMixin:
         """规划结束、等用户确认验收标准。确认后沿用，回炉不放宽。"""
         if not self.ctl.runtime:
             return
-        cmd, ok = QInputDialog.getMultiLineText(
-            self, "确认验收标准",
-            "这条命令在本轮专用目录跑通、只收集本轮专属测试且全绿，才算完成（可改）。"
-            "后续回炉沿用同一套，不放宽。",
-            "python -m pytest -q")
-        cmd = (cmd or "").strip()
-        if not ok or not cmd:
-            # 取消：不硬跑，拦在这一步交人
+        task = self.ctl.runtime_task() or {}
+        acceptance = ask_acceptance(task, self)
+        if not acceptance:
+            # 取消：不硬跑，拦在这一步交人（跟改版前的口径一致）
             self.ctl.stop_autonomous()
             return
-        acceptance = [{"kind": "tests", "cmd": cmd, "expect": "",
-                       "timeout": 120, "note": "用户确认的验收命令"}]
         self.ctl.confirm_acceptance(acceptance)
         self.auto_panel.update_task(self.ctl.runtime_task())
         # 确认后重启线程跑执行轮
