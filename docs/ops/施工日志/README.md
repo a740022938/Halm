@@ -39,6 +39,7 @@
 | S7l-1 | 内核门面与面板注册表（U01/U02 地基）：`ui/shell/adapter.py` 只读门面（事件/会话/叫停/指标/错误码/能力域，**不 import Qt、不造 Agent**）；`ui/shell/panels.py` 的 `PanelSpec`+`PanelRegistry`（planned 一等公民、`make()` 三种结果、惰性工厂）；`PlaceholderCard` 占位卡 + QSS 三条；命令口补六条默认命令 | 已完成（`test_panels` 30/30（含 AST 护栏）；关联 11 支全绿；全量见 §6.1） | 12-29 15:10 | 12-29 16:05 | [S7l-1-内核门面与面板注册表](S7l-1-内核门面与面板注册表.md) |
 | S7l-2 | 右栏改从注册表取面板（U02 接线）：`main_window` 删掉四条 `from ui.views… import`，四页改 `PANELS.make(id)`（属性名与信号连线不动）；接线护栏进测试（不 import 视图页 / 不自己 new / 确实走注册表） | 已完成（`test_panels` 33/33；真机截图与改动前一致；全量见 §6.1） | 12-29 16:10 | 12-29 16:45 | [S7l-2-右栏改从注册表取面板](S7l-2-右栏改从注册表取面板.md) |
 | S7m-1 | 引擎抽象地基（E1/E2）：`core/infra/engine.py` → 包（`_endpoint.py` 原样搬、`__init__` re-export 老 API）；`manifest.py` 字段校验 + `${ROOT}/${MODELS}` 占位；`registry.py` 扫 json（坏一份记一份、重名拒收、`order()` 拓扑排序报环）；`manifests/llama-server.json`、`sd-server.json` | 已完成（`test_engine_manifest` 33/33；关联 10 支全绿；未接管进程，起停留 S7m-2） | 12-29 16:50 | 12-29 17:40 | [S7m-1-引擎抽象与manifest](S7m-1-引擎抽象与manifest.md) |
+| S7k | 按需扩展（E01/E04）：**按方案留白，不建 `apps/`**——现在只有一件真实业务，空目录会被误当承诺；契约已有三处落点（能力域声明 S7g / 面板注册表 S7l / 引擎 manifest S7m-1）。触发条件与最小形状写进 `docs/architecture/S7k-按需扩展留白-2026-12-29.md` | 已完成（留白决策 + 触发条件；无代码变更，故不打 tag） | 12-29 17:45 | 12-29 17:50 | [S7k-按需扩展留白](../architecture/S7k-按需扩展留白-2026-12-29.md) |
 | S7m-2…S7n | supervisor 接管引擎起停 → 视图迁移（以 `docs/architecture/架构方案-v1.3-定稿-2026-12-29.md` §8 为准） | 未开始 | | | 逐段另立日志 |
 
 ## 使用规范
