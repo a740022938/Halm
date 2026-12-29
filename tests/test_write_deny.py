@@ -64,7 +64,8 @@ def main():
     # 拿临时目录冒充项目根：写禁前缀按「根」算，别真拿 D:\Halm 当实验台
     treg._guard_root = lambda: work
     treg.configure(cfg_for(work))
-    treg.WORK_DIR = work.resolve()            # 测试里不动真实工作目录
+    # 测试里不动真实工作目录：S7b-5 之后 WORK_DIR 属于冻结快照，换整份而不是赋值
+    treg.set_perm(treg.perm().with_work_dir(work.resolve()))
 
     print("\n-- 文件工具：禁区一律拒 --")
     msg = denied(treg.resolve_write, str(work / "config" / "config.json"))

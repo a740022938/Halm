@@ -12,13 +12,16 @@
 """
 import os
 import re
+import threading
+from dataclasses import replace
 from pathlib import Path
 
+from core.tools._framework.perm import (ACCESS_HINTS, ACCESS_LABELS,
+                                        ALLOWED_MODES, Perm)
+from core.tools._framework.perm import WRITE_DENY_HINT as _WRITE_DENY_HINT
 from core.tools._framework.validate import validate
 
 REGISTRY: dict = {}
-WORK_DIR = Path.cwd()
-SHELL_ALLOWED = False
 DISABLED: set = set()
 # 懒加载：只下发这些组，其余挂起。None = 全量下发（老行为，测试和界面照旧）。
 # 69 个工具的说明书本身就是 15.7K token，占 57K 窗口的 27.5%，而且每轮请求
@@ -28,50 +31,81 @@ ACTIVE_GROUPS = None
 ALWAYS_GROUPS = {"meta"}
 # 厂房锁：这一轮点名的组真的调不到（enable_group 也揽不回来），给业务系统插头用。
 DENY_GROUPS: set = set()
-ACCESS = "standard"          # read / standard / full
 SETTINGS: dict = {}          # 工具自己的配置段（web 等），configure 时现取
-EXTRA_ROOTS: list = []       # 工作目录之外还允许碰的目录（下载夹等），configure 时现取
-# 会话级临时放行：模型经用户当场授权加进来的目录，只活在本次进程里，
-# 不写 config.json，重启/重开即失效；configure() 重新加载长期名单时不重置它。
-SESSION_ROOTS: list = []
 ASK_HANDLER = None           # agent 每轮挂上：模型要问用户时走这个回调
 PROGRESS = None              # agent 每轮挂上：工具执行中上报进度，界面上要看得到
 
-# ── 写禁前缀（S7b · ADR-005 P1-4）─────────────────────────────────────────
-# 有几处位置即使「完全」权限也不许工具写：写了就等于模型能给自己提权、
-# 改掉配置里的密钥，或者悄悄篡改聊天历史。读不封，只封写。
-WRITE_DENY: list = []
-PROTECT_SOURCE = True        # 项目源码也算写禁区：模型不许改自己
+# ── 权限快照（S7b-5 · ADR-002 D01-C）────────────────────────────────────
+# 原来这里是六个模块级可变全局：ACCESS / SHELL_ALLOWED / EXTRA_ROOTS /
+# SESSION_ROOTS / WRITE_DENY / PROTECT_SOURCE。谁都能 `registry.ACCESS = "full"`
+# 改一行，于是「这一轮该按什么权限」和「这一次调用实际按什么权限」不是一回事：
+# 界面切档会改到别的会话那条正在跑的链路上；自治任务改完忘了改回来，人回来
+# 干活时档位是错的。现在收成一份冻结的 Perm：
+#   · _PERM 进程级快照，configure() 整体换一份，没有就地改的口子
+#   · _CALL 这一次调用用的那份（线程本地）。call(perm=...) 显式传进来就绑它、
+#           退出还原；工具函数里调 resolve_write() 看到的正是这一份，
+#           所以两个会话各按各的权限跑，谁也串不到谁。
+_PERM = Perm()
+_CALL = threading.local()
+
+
+def perm() -> Perm:
+    """进程级权限快照（只读）。要改就 set_perm() 换一份。"""
+    return _PERM
+
+
+def set_perm(p: Perm) -> Perm:
+    global _PERM
+    _PERM = p
+    return _PERM
+
+
+def _call_perm() -> Perm:
+    """这一次调用该按哪份权限：显式传的优先，没有就用进程级快照。"""
+    return getattr(_CALL, "perm", None) or _PERM
+
+
+_LOCKED_NAMES = frozenset({
+    "ACCESS", "SHELL_ALLOWED", "WORK_DIR", "EXTRA_ROOTS",
+    "SESSION_ROOTS", "WRITE_DENY", "PROTECT_SOURCE"})
+
+
+def __getattr__(name):
+    """老名字仍能读（`registry.WORK_DIR` 这类 9 处调用点不用改）。
+
+    模块 __getattr__ 只在本模块真找不到这个名字时才会被调用——所以我们故意
+    不再定义这些模块级变量：留着就是留了「又能就地改」的第二个来源。
+    """
+    fields = {"ACCESS": "access", "SHELL_ALLOWED": "shell_allowed",
+              "WORK_DIR": "work_dir", "EXTRA_ROOTS": "extra_roots",
+              "SESSION_ROOTS": "session_roots", "WRITE_DENY": "write_deny",
+              "PROTECT_SOURCE": "protect_source"}
+    if name in fields:
+        return getattr(_PERM, fields[name])
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+class _PermLocked(type(__import__(__name__))):
+    """模块级「写不进去」。
+
+    只加 __getattr__ 还不够：`registry.ACCESS = "full"` 会**悄悄**在模块字典里
+    盖一层同名属性——读它的人看见 full，真正判权限的 _PERM 还是老档，
+    于是「看着改成功了、其实一点没变」，比直接报错难查得多。这里把赋值当场
+    变成 AttributeError，逼调用方走 set_access() / set_perm()。
+    """
+
+    def __setattr__(self, name, value):
+        if name in _LOCKED_NAMES:
+            raise AttributeError(
+                f"registry.{name} 不能直接赋值（S7b-5）：权限是一份冻结快照，"
+                "改档位用 set_access()、换整份用 set_perm()、"
+                "加/删会话目录用 grant_root() / revoke_root()。")
+        super().__setattr__(name, value)
+
+
 _GUARD_VERBS = re.compile(
     r"(>>?|out-file|set-content|add-content|clear-content|remove-item|new-item|"
     r"move-item|copy-item|rename-item|tee-object|\|\s*tee)", re.IGNORECASE)
-_WRITE_DENY_HINT = (
-    "这个位置是写禁区：{d0}\n"
-    "配置、会话记录和项目源码不许用工具直接写（写了模型就能自我提权或篡改历史）。\n"
-    "要改配置请用户在「设置」里改；新文件请放到 data/ 或 var/ 下。\n"
-    "别换个工具再试——同一处换个写法还是这个错。")
-
-# 每一档允许哪些 mode
-ALLOWED_MODES = {
-    "read": ("read",),
-    "standard": ("read", "write", "exec"),
-    "full": ("read", "write", "exec"),
-}
-
-ACCESS_LABELS = {
-    "read": "只读",
-    "standard": "标准",
-    "full": "完全",
-}
-
-ACCESS_HINTS = {
-    "read": "只能看不能改：列目录、读文件、问你需要选什么",
-    "standard": "能改文件（改前自动备份），跑命令要先问你",
-    "full": "全部放行，跑命令也不再问你——只适合你盯着的时候。"
-            "注意：这档管的是「能不能做」，不管「能在哪儿做」，"
-            "能碰哪些目录仍由工作目录 + 额外目录决定",
-}
-
 
 class Tool:
     def __init__(self, name, description, parameters, func,
@@ -104,13 +138,19 @@ class Tool:
             },
         }
 
-    def blocked_reason(self):
+    def blocked_reason(self, perm=None):
+        """这个工具在当前权限下能不能跑（不能跑就一句话说清为什么）。
+
+        perm 传进来就按它判，不传按本次调用那份（见 `_call_perm`）——这就是
+        「权限跟着调用走」而不是「跟着进程走」的落点。
+        """
+        p = perm or _call_perm()
         if self.name in DISABLED:
             return f"工具 {self.name} 已在配置里禁用"
-        if self.mode == "exec" and not SHELL_ALLOWED:
+        if self.mode == "exec" and not p.shell_allowed:
             return f"危险工具 {self.name} 未放行（config.json → enable_shell）"
-        if self.mode not in ALLOWED_MODES.get(ACCESS, ("read",)):
-            return (f"当前访问权限是「{ACCESS_LABELS.get(ACCESS, ACCESS)}」，"
+        if not p.can(self.mode):
+            return (f"当前访问权限是「{p.label()}」，"
                     f"不允许 {self.mode} 类操作（{self.name}）")
         return None
 
@@ -138,10 +178,7 @@ def register_remote(name, description, parameters, func,
 
 
 def configure(cfg: dict) -> None:
-    global WORK_DIR, SHELL_ALLOWED, DISABLED, ACCESS, SETTINGS, EXTRA_ROOTS
-    global WRITE_DENY, PROTECT_SOURCE
-    WORK_DIR = Path(cfg.get("work_dir") or Path.cwd()).resolve()
-    SHELL_ALLOWED = bool(cfg.get("enable_shell"))
+    global DISABLED, SETTINGS
     # 停用清单按服务商分档：本地那档可以关掉一堆，云端那档全开。
     # 老结构（一份 list）也认，不至于让没迁移的调用方用不成。
     raw = (cfg.get("tools") or {}).get("disabled")
@@ -151,22 +188,13 @@ def configure(cfg: dict) -> None:
         DISABLED = set(raw or [])
     SETTINGS = dict(cfg.get("web") or {})
     # 例外目录：浏览器的下载夹在 data 下，不进这个名单模型就读不到自己刚下的文件
-    roots = []
-    for x in cfg.get("extra_roots") or []:
-        try:
-            roots.append(Path(os.path.expandvars(str(x))).expanduser().resolve())
-        except Exception:                    # noqa: BLE001
-            pass
-    EXTRA_ROOTS = roots
-    WRITE_DENY = build_deny(cfg)
-    PROTECT_SOURCE = bool((cfg.get("guard") or {}).get("protect_source", True))
+    p = Perm.from_cfg(cfg, _guard_root(), tuple(build_deny(cfg)))
     # 项目根和写禁区都不该出现在「额外目录」里：留着就是把刚封的写区又开后门
     # （config.json 里那条 D:\Halm 就是这么来的，S2.5 时已删，这里再兜一次）。
     base = _guard_root()
-    kept = [r for r in roots if r != base and not deny_of(r)]
-    EXTRA_ROOTS = kept
-    a = cfg.get("access") or "standard"
-    ACCESS = a if a in ALLOWED_MODES else "standard"
+    kept = tuple(r for r in p.extra_roots if r != base and not p.deny_hit(r))
+    # 会话临时放行不跟着重载走（那是本次进程里用户当场放的，不是配置里的长期名单）
+    set_perm(replace(p, extra_roots=kept, session_roots=_PERM.session_roots))
     # 调度层（超时 / 缓存 / 重试）跟着同一份配置走；延迟导入避免循环依赖。
     try:
         from core.tools._framework import dispatch
@@ -175,11 +203,19 @@ def configure(cfg: dict) -> None:
         pass
 
 
+def clear_session_roots() -> None:
+    """清空本次会话的临时放行（测试与「重开会话」用）。"""
+    if _PERM.session_roots:
+        set_perm(replace(_PERM, session_roots=()))
+
+
 def set_access(level: str) -> str:
-    """界面实时切档，不用重启。返回实际生效的档位。"""
-    global ACCESS
-    ACCESS = level if level in ALLOWED_MODES else "standard"
-    return ACCESS
+    """界面实时切档，不用重启。返回实际生效的档位。
+
+    换的是一整份快照，不是改某个字段——正在跑的那一刀手里攥着旧快照，
+    要等它跑完，下一刀才按新档位走。
+    """
+    return set_perm(_PERM.with_access(level)).access
 
 
 def _norm_root(path_str: str) -> Path | None:
@@ -196,18 +232,12 @@ def _norm_root(path_str: str) -> Path | None:
     return p
 
 
-def list_roots() -> list[str]:
+def list_roots(perm=None) -> list[str]:
     """当前放行的额外目录（长期名单 + 会话临时放行，去重保序）。"""
-    out, seen = [], set()
-    for r in list(EXTRA_ROOTS) + list(SESSION_ROOTS):
-        key = str(r)
-        if key not in seen:
-            seen.add(key)
-            out.append(key)
-    return out
+    return (perm or _call_perm()).list_roots()
 
 
-def grant_root(path_str: str) -> tuple[bool, str]:
+def grant_root(path_str: str, perm=None) -> tuple[bool, str]:
     """把一个目录加进会话临时放行名单（内存，不写配置）。
 
     返回 (是否新增, 说明)。已在名单里返回 (False, 原话)；非法路径返回 (False, 原因)。
@@ -216,14 +246,15 @@ def grant_root(path_str: str) -> tuple[bool, str]:
     p = _norm_root(path_str)
     if p is None:
         return False, f"路径不存在或不是文件夹，没放行：{path_str}"
+    p0 = perm or _PERM
     target = str(p)
-    for r in EXTRA_ROOTS + SESSION_ROOTS:
+    for r in p0.roots():
         if str(r) == target:
             return False, f"已经在放行名单里：{target}"
     # 工作目录本身也不必重复加
-    if str(WORK_DIR) == target:
+    if str(p0.work_dir) == target:
         return False, "工作目录本来就放行，不用再加。"
-    SESSION_ROOTS.append(p)
+    set_perm(_PERM.with_session_root(p))
     return True, f"本次会话临时放行：{target}（重启/重开后失效，不写进设置）"
 
 
@@ -231,51 +262,42 @@ def revoke_root(path_str: str) -> tuple[bool, str]:
     """从会话临时放行名单移除（长期名单不动，那是用户在设置里配的）。"""
     p = _norm_root(path_str)
     target = str(p) if p else str(path_str).strip()
-    before = len(SESSION_ROOTS)
-    kept = [r for r in SESSION_ROOTS if str(r) != target and str(r) != str(path_str).strip()]
-    SESSION_ROOTS[:] = kept
-    if len(kept) == before:
+    new, cut = _PERM.without_session_root(target)
+    if not cut and target != str(path_str).strip():
+        new, cut = new.without_session_root(str(path_str).strip())
+    if not cut:
         return False, f"本次会话名单里没有这个目录：{target or path_str}"
+    set_perm(new)
     return True, f"已移除本次会话临时放行：{target}"
 
 
-def resolve(path_str: str) -> Path:
+def resolve(path_str: str, perm=None) -> Path:
     """相对路径按工作目录解析；越界直接拒绝（文件类工具的公共闸门）。
-    「越界」以 WORK_DIR 为准，例外目录（长期名单 EXTRA_ROOTS + 会话临时放行
-    SESSION_ROOTS）同样放行——浏览器的下载夹就是这样，否则模型下完文件读不了自己下的东西。"""
-    p = Path(os.path.expandvars(str(path_str))).expanduser()
-    if not p.is_absolute():
-        p = WORK_DIR / p
-    p = p.resolve()
-    roots = [WORK_DIR] + list(EXTRA_ROOTS) + list(SESSION_ROOTS)
-    for r in roots:
-        if p == r or r in p.parents:
-            return p
-    # 报错要给出路：模型会把这句话原样转述，用户才知道去哪儿加目录
-    raise PermissionError(
-        f"路径越界，不在工作目录内：{p}"
-        f"（要让它能碰这个位置，请到 设置 → 额外目录 里加上；"
-        f"注意「完全」权限只放开能不能做，不放开能碰哪些目录）")
+
+    「越界」以工作目录为准，长期例外 + 会话临时放行同样放行——浏览器的下载夹
+    就是这样，否则模型下完文件读不了自己下的东西。
+
+    perm 是「这一次调用该按哪份权限」；不传就用本次调用绑定的那份。
+    """
+    return (perm or _call_perm()).resolve_read(path_str)
 
 
-def allowed_roots() -> list[Path]:
+def allowed_roots(perm=None) -> list[Path]:
     """当前放行的目录根（工作目录 + 长期例外 + 会话临时放行），保序。"""
-    return [WORK_DIR] + list(EXTRA_ROOTS) + list(SESSION_ROOTS)
+    return list((perm or _call_perm()).roots())
 
 
-def is_inside(path_str: str) -> bool:
+def is_inside(path_str: str, perm=None) -> bool:
     """路径是否落在放行目录内（不抛异常，给 shell / 命令链路做闸门用）。"""
+    p0 = perm or _call_perm()
     try:
         p = Path(os.path.expandvars(str(path_str))).expanduser()
         if not p.is_absolute():
-            p = WORK_DIR / p
+            p = p0.work_dir / p
         p = p.resolve()
     except OSError:
         return False
-    for r in allowed_roots():
-        if p == r or r in p.parents:
-            return True
-    return False
+    return p0.inside(p)
 
 
 def _guard_root() -> Path:
@@ -308,31 +330,20 @@ def build_deny(cfg: dict) -> list[Path]:
     return out
 
 
-def deny_of(p) -> Path | None:
+def deny_of(p, perm=None) -> Path | None:
     """这个路径落在哪个写禁区里（不在任何禁区返回 None）。"""
-    try:
-        p = Path(p).resolve()
-    except OSError:
-        return None                      # silent-ok: 解析不出路径（坏盘符/超长）就当不在禁区，写路径 resolve 那关还会再拦一次
-    for d in WRITE_DENY:
-        if p == d or p == d.parent or d in p.parents:
-            return d
-    return None
+    return (perm or _call_perm()).deny_hit(p)
 
 
-def resolve_write(path_str: str) -> Path:
+def resolve_write(path_str: str, perm=None) -> Path:
     """写类工具的统一闸门：先过路径沙箱，再过写禁区。
 
     跟 resolve() 分开是有意的——读配置、读会话记录是正常工作（模型要能看历史、
     要能解释配额），封的只是「写」。"""
-    p = resolve(path_str)
-    hit = deny_of(p)
-    if hit:
-        raise PermissionError(_WRITE_DENY_HINT.format(d0=hit))
-    return p
+    return (perm or _call_perm()).resolve_write(path_str)
 
 
-def guard_command(command: str) -> None:
+def guard_command(command: str, perm=None) -> None:
     """命令类工具的兜底：命令行里明摆着要写禁区就挡在启动之前。
 
     只认「写得出来」的证据：绝对路径命中即拒；相对路径（config\\…、core\\…）
@@ -343,7 +354,7 @@ def guard_command(command: str) -> None:
         return
     root = _guard_root()
     write_verb = bool(_GUARD_VERBS.search(text))
-    for d in WRITE_DENY:
+    for d in (perm or _call_perm()).write_deny:
         full = str(d).lower().replace("/", "\\")
         if full and full in text:
             raise PermissionError(_WRITE_DENY_HINT.format(d0=d))
@@ -361,7 +372,13 @@ def guard_command(command: str) -> None:
         raise PermissionError(_WRITE_DENY_HINT.format(d0=d))
 
 
-def call(name: str, args: dict) -> str:
+def call(name: str, args: dict, perm=None) -> str:
+    """统一执行入口：查表 → 权限闸门 → 参数校验 → 进函数。
+
+    perm 显式传入时，这一次调用（连同它内部所有路径闸门）就按这一份判，
+    并且只绑在**跑这一刀的那个线程**上，退出即还原——另一个会话同时改成
+    别的档位也影响不到它。不传就用进程级快照（脚本、测试、老调用方）。
+    """
     t = REGISTRY.get(name)
     if t is None:
         raise KeyError(f"未知工具：{name}")
@@ -372,13 +389,19 @@ def call(name: str, args: dict) -> str:
             "**别换别的同类工具再试，也别 enable_group**——重试只会再拿一次这个错，"
             "直接用手里有的工具把用户问的事答完。"
         )
-    why = t.blocked_reason()
-    if why:
-        raise PermissionError(why)
-    errs = validate(t.parameters, args)
-    if errs:
-        raise ValueError("工具参数校验未通过：" + "；".join(errs))
-    out = t.func(**(args or {}))
+    own = perm if perm is not None else _call_perm()
+    prev = getattr(_CALL, "perm", None)
+    _CALL.perm = own
+    try:
+        why = t.blocked_reason(own)
+        if why:
+            raise PermissionError(why)
+        errs = validate(t.parameters, args)
+        if errs:
+            raise ValueError("工具参数校验未通过：" + "；".join(errs))
+        out = t.func(**(args or {}))
+    finally:
+        _CALL.perm = prev
     return out if isinstance(out, str) else str(out)
 
 
@@ -469,3 +492,9 @@ def groups() -> dict:
     for t in REGISTRY.values():
         out.setdefault(t.group, []).append(t.name)
     return {k: sorted(v) for k, v in out.items()}
+
+
+# 最后一行才换模块类：模块体执行期间还是普通模块（下面的函数定义不受影响），
+# 执行完再上锁——从这一刻起 registry.ACCESS = ... 直接报错。
+import sys as _sys
+_sys.modules[__name__].__class__ = _PermLocked

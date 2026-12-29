@@ -77,7 +77,7 @@ def main():
     from ui.widgets import chat_view as CV
 
     real_work = tools.WORK_DIR
-    tools.WORK_DIR = tmp / "work"
+    tools.set_perm(tools.perm().with_work_dir(tmp / "work"))   # S7b-5：WORK_DIR 在冻结快照里
     try:
         w._switch_session(b.id)
         before = len(w.chat.findChildren(CV.ArtifactCard))
@@ -97,7 +97,7 @@ def main():
         check("导出的是当前这场（先落盘再导）",
               made and "会话乙的问题" in made[0].read_text(encoding="utf-8"))
     finally:
-        tools.WORK_DIR = real_work
+        tools.set_perm(tools.perm().with_work_dir(real_work))
     w._switch_session(a.id)                  # 回到甲：下面那段「删当前会话」的前提
 
     # 侧栏搜历史：输入即搜（220ms 停手才真查），清空即还原

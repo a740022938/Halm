@@ -12,6 +12,8 @@
     - 超时是外层兜底：Python 没法强杀线程，超时后后台线程跑完结果丢弃，不卡住主流程。
 """
 import json
+import functools
+import inspect
 import threading
 import time
 
@@ -127,7 +129,25 @@ def _cache_put(name: str, args: dict, result: str, allowed: bool) -> None:
         _cache[key] = entry
 
 
-def _exec_with_timeout(backend, name: str, args: dict, timeout: float | None) -> str:
+@functools.lru_cache(maxsize=256)
+def _takes_perm(fn) -> bool:
+    """这个后端吃不吃 perm 关键字。
+
+    真后端是 registry.call / tools.call，都吃；测试里 mock 出来的假后端多半只认
+    (name, args)——拿 perm 硬顶会 TypeError，而且**不能**靠 except TypeError 兜底：
+    那会把工具内部真抛的 TypeError 也当成「签名不对」再跑一遍，副作用翻倍。
+    """
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return True   # silent-ok: 拿不到签名（内建/C 扩展）就按能接受处理，真不接受会在调用处明报
+    if "perm" in params:
+        return True
+    return any(p.kind is p.VAR_KEYWORD for p in params.values())
+
+
+def _exec_with_timeout(backend, name: str, args: dict, timeout: float | None,
+                       perm=None) -> str:
     """把底层执行放进**本次调用自己的** daemon 线程，到点不等了。
 
     线程不可强杀，超时后它还在后台跑，结果丢弃。这里不用固定大小的共享池：
@@ -137,13 +157,19 @@ def _exec_with_timeout(backend, name: str, args: dict, timeout: float | None) ->
     换来的是「一次卡住不拖死整进程」，这个取舍更划算。
 
     timeout 为 None 表示不套限时（挂起等人 / 改面板类工具），一直等到底层返回。
+
+    perm 原样传给底层（registry.call / tools.call）。必须在**这个新线程里**才生效：
+    权限快照绑的是「跑这一刀的线程」，顺着线程一路带过去才不会被别的会话串改。
     """
     box: dict = {}
     done = threading.Event()
 
     def work() -> None:
         try:
-            box["out"] = backend(name, args)
+            if perm is not None and _takes_perm(backend):
+                box["out"] = backend(name, args, perm=perm)
+            else:
+                box["out"] = backend(name, args)
         except BaseException as e:              # noqa: BLE001  原样带回，按老口径分类
             box["err"] = e
         finally:
@@ -158,12 +184,14 @@ def _exec_with_timeout(backend, name: str, args: dict, timeout: float | None) ->
     return box["out"]
 
 
-def run(name: str, args: dict, backend=None) -> dict:
+def run(name: str, args: dict, backend=None, perm=None) -> dict:
     """生产链路入口。返回 ``{ok, output, kind, cached, elapsed}``。
 
     kind 为 "ok" 表示成功；失败时是 errors.py 的类别名。
     backend 是底层执行入口（默认 ``registry.call``）；agent 传 ``tools.call``，
     这样既有老测试 mock ``tools.call`` 拦截后端的链路仍然生效。
+    perm 是「这一次调用该按哪份权限」（agent 传自己这一轮的快照）；
+    不传就按进程级快照，老调用方与测试行为不变。
     不在这一层抛异常——失败也结构化回给 agent，由它决定回灌和换手。
     """
     backend = backend or registry.call
@@ -177,8 +205,8 @@ def run(name: str, args: dict, backend=None) -> dict:
         # 工具已查不到（未知 / 已注销）也不放行陈旧缓存，交后端闸门走未知工具口径。
         if tool is None:
             cached = None
-        elif tool.blocked_reason():
-            why = tool.blocked_reason()
+        elif tool.blocked_reason(perm):
+            why = tool.blocked_reason(perm)
             return {"ok": False, "output": why, "kind": errors.PERMISSION,
                     "cached": False, "elapsed": 0.0}
         if cached is not None:
@@ -198,7 +226,7 @@ def run(name: str, args: dict, backend=None) -> dict:
 
     for i in range(attempts):
         try:
-            out = _exec_with_timeout(backend, name, args or {}, deadline)
+            out = _exec_with_timeout(backend, name, args or {}, deadline, perm)
             _cache_put(name, args or {}, out, allowed_cache)
             return {"ok": True, "output": out, "kind": "ok",
                     "cached": False, "elapsed": time.time() - t0}

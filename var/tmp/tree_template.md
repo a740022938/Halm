@@ -11,10 +11,10 @@
 |---|---|
 | 项目根 | `D:\Halm` |
 | 顶层目录 | 15 个（其中 `data / engines / runtime / venv / work` 不进 git） |
-| 已对齐的新层 | `core/infra/`（L1，8 py）+ `core/agent/`（L3，9 py）+ `core/tools/_framework/`（6 py）+ `core/tools/<8 域>`（40 模块）+ `ui/`（五件套 46 py）+ `core/phone/`（server / remote / tokens / static + netutil）+ `mcp/manifests/`（5 份 json） |
+| 已对齐的新层 | `core/infra/`（L1，8 py）+ `core/agent/`（L3，9 py）+ `core/tools/_framework/`（7 py）+ `core/tools/<8 域>`（40 模块）+ `ui/`（五件套 46 py）+ `core/phone/`（server / remote / tokens / static + netutil）+ `mcp/manifests/`（5 份 json） |
 | 还散在 `core/` 根下的扁平模块 | 61 个 `.py`（agent 八件已归位） |
 | 工具注册数 | 85（静态 `@tool(` 定义数同为 85） |
-| 回归 | 174 脚本全绿（3 个环境噪声按机器状态跳过） |
+| 回归 | 175 脚本全绿（3 个环境噪声按机器状态跳过） |
 
 目标树 = **组装根 + 5 层（L1–L5）+ 用户插件位**。当前完成度 **6/6**——`core/infra/`（L1）、`core/agent/`（L3）、`core/tools/`（L2 全线：机制层 + 8 个能力域）、`ui/`（L4 五件套）、`core/phone/`（L4：server / remote / tokens / static）、`mcp/` manifest（S7c-6）已落地。剩下 `scripts/` 复核（S7c-7）这一刀收尾。后面每一刀见 §5。
 
@@ -44,7 +44,7 @@ D:\Halm\                       ← 组装根（唯一可执行入口）
 │   │   └── turn_prompt.py
 │   ├── runtime/                ← TurnBroker / Runtime（单轮调度与并发）
 │   ├── tools/                  ← L2 能力层
-│   │   ├── _framework/         ← 框架五件套 registry / dispatch / validate / errors / loader
+│   │   ├── _framework/         ← 框架六件套 perm / registry / dispatch / validate / errors / loader
 │   │   ├── fs/ office/ media/ web/ desktop/ dev/ phone/ …   ← 85 工具按能力域，域名在前
 │   │   └── builtin/__init__.py ← 只做聚合注册
 │   ├── phone/                  ← L4 手机接入（server / remote / static 三拆）
@@ -60,7 +60,7 @@ D:\Halm\                       ← 组装根（唯一可执行入口）
 │
 ├── mcp/                        ← MCP 服务：manifests/<name>.json 一人一份声明 + 各 server 代码
 ├── tools/                      ← 用户插件位（不进框架，随时增删）
-├── tests/                      ← 回归（174 脚本，不许删）
+├── tests/                      ← 回归（175 脚本，不许删）
 ├── scripts/                    ← dev / bench / shots / ops
 ├── docs/                       ← architecture / guides / ops / archive / personas
 ├── assets/                     ← icons / brand / shots
@@ -88,7 +88,7 @@ D:\Halm\                       ← 组装根（唯一可执行入口）
 |---|---|---|
 | `core/infra/` | 7 模块已归位 + `__init__.py`（8 个 py；S7b-2 新增 `dpapi.py`） | **已完成**（S7c-1，提交 `8d2ddb9`） |
 | `core/agent/` | ✅ 8 件已归位，懒加载入口对外零改动 | **已完成**（S7c-2） |
-| `core/tools/_framework/` | ✅ 五件套已归位 + `__init__.py`（6 个 py），门面不再外挂模块属性 | **已完成**（S7c-3a） |
+| `core/tools/_framework/` | ✅ 六件套：五件套 + `perm.py`（7 个 py），权限判据是冻结快照 | **已完成**（S7c-3a + S7b-5） |
 | `core/tools/<domain>/` | ✅ 8 域 40 模块 / 85 工具，`builtin/` 已消失，域间跨域 import 有白名单 | **已完成**（S7c-3b） |
 | `ui/shell` + `ui/views` | ✅ 根下只剩 `__init__.py`；五件套 22 / 6 / 12 / 5 / 1，`window/`、`panels/` 已删 | **已完成**（S7c-4） |
 | `core/phone/` | ✅ 落位：`server.py` / `remote.py` / `tokens.py` / `static/page.py`，`netutil.py` 留根共用 | **已完成**（S7c-5 + S7b-4） |
@@ -127,7 +127,7 @@ __PHONE__
 
 1. 一律 `git mv`，保留历史；批量改引用走 **AST**，禁止正则（正则会把 `from core import a, b, c` 整行误判）。
 2. 批量写盘一律 `read_bytes / write_bytes`，**不碰换行符**。本项目 LF/CRLF 混用，Python 默认文本写盘会把 LF 写成 CRLF，直接制造整文件假 diff。
-3. 提交前 `git diff --stat` 必须与预期量级吻合；回归必须全绿才算过（当前 174 脚本）。
+3. 提交前 `git diff --stat` 必须与预期量级吻合；回归必须全绿才算过（当前 175 脚本）。
 
 ---
 

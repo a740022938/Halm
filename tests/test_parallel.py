@@ -159,9 +159,9 @@ treg.DISABLED = {"t_a"}
 chk("被禁用的退回单跑", a._par_ok(call("t_a")) is False)
 treg.DISABLED = set()
 chk("解开后又可并发", a._par_ok(call("t_a")) is True)
-treg.ACCESS = "read"
+treg.set_access("read")
 chk("只读档下只读工具照样可并发", a._par_ok(call("t_a")) is True)
-treg.ACCESS = "standard"
+treg.set_access("standard")
 a.cfg["confirm_danger"] = True
 chk("需要审批的不并发（mode 不是 exec，这条也走单跑）",
     a._par_ok(call("t_a")) is True)

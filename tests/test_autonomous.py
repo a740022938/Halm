@@ -365,7 +365,7 @@ def main() -> int:
 
         # ── 3. 执行级验收 ──
         print("== 3. 验收器 ==")
-        registry.WORK_DIR = tmp
+        registry.set_perm(registry.perm().with_work_dir(tmp))
 
         def runner_ok(cmd, cwd, timeout):
             return {"code": 0, "out": "1 passed", "cwd": cwd}
@@ -1230,7 +1230,7 @@ def main() -> int:
 
     finally:
         taskmod._OVERRIDE_DIR = saved_dir
-        registry.WORK_DIR = saved_work
+        registry.set_perm(registry.perm().with_work_dir(saved_work))
         projects.PATH = saved_proj
         pending.PATH = saved_pending
         config.load = saved_config_load

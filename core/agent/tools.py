@@ -53,7 +53,7 @@ class LoopToolsMixin:
         t = treg.REGISTRY.get(call["function"]["name"])
         if t is None or not t.par or t.mode != "read":
             return False
-        if t.blocked_reason():        # 禁用 / 权限不够：交回单跑那条路原样报错
+        if t.blocked_reason(self._perm_now()):   # 禁用 / 权限不够：交回单跑那条路原样报错
             return False
         return not self._need_confirm(t.name)
 
@@ -84,7 +84,11 @@ class LoopToolsMixin:
 
         一件就单跑（和以前一模一样）；多件只读就并发，但结果按原顺序排回来，
         回灌给模型的 tool 消息因此永远对得上它自己写的 tool_call_id。
+
+        进批先钉一份权限快照（S7b-5）：这一批里无论几个并发线程，看的都是同一份，
+        中途界面切档只影响下一批。
         """
+        self.__dict__["_turn_perm"] = treg.perm()
         if len(group) < 2:
             c = group[0]
             out, imgs = self._exec_one(c, messages)
@@ -110,6 +114,14 @@ class LoopToolsMixin:
                     got[i] = (group[i], f"{type(e).__name__}: {e}", [])
         return [(c, self._hide_secrets(out, c["function"]["name"]), imgs)
                 for c, out, imgs in got]
+
+    def _perm_now(self):
+        """这一条消息的权限快照（S7b-5）。
+
+        一批工具调用共用同一份快照：用户在界面中途切档，不会让同一批里前一条
+        按「完全」跑、后一条按「只读」被拒——要么整批按旧档走完，要么下一批新档。
+        """
+        return self.__dict__.get("_turn_perm") or treg.perm()
 
     def _exec_one(self, call: dict, messages: list) -> tuple:
         """执行一个工具调用，返回 (回灌给模型的文本, 要给它看的图片附件 id)。"""
@@ -234,7 +246,8 @@ class LoopToolsMixin:
                                    "elapsed": 0.0, "args": args, "kind": "permission"})
                         self._ui_tool(name, args, False, 0.0)
                         return out, []
-            res = dispatch.run(name, args, backend=tools.call)
+            # 权限快照显式往下传：这一刀按哪份判，就一路带到 dispatch 那个新线程
+            res = dispatch.run(name, args, backend=tools.call, perm=self._perm_now())
             out = res["output"]
             ok = res["ok"]
             kind = res.get("kind", "runtime")

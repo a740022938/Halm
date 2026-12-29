@@ -149,7 +149,7 @@ def main():
     sess_dir = tmp3 / "SessionOnly"
     sess_dir.mkdir()
     tools.configure(cfg_for(work))
-    treg.SESSION_ROOTS[:] = []          # 清掉别的用例可能留下的临时放行
+    treg.clear_session_roots()          # 清掉别的用例可能留下的临时放行（S7b-5：名单不可就地改）
     ok, msg = treg.grant_root(str(sess_dir))
     chk("会话授权放行成功", ok, msg)
     chk("只进会话临时名单", any(str(sess_dir) == str(r) for r in treg.SESSION_ROOTS))

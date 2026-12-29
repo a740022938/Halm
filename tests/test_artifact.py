@@ -79,7 +79,7 @@ def bare_agent():
 tmp_root = Path(tempfile.mkdtemp(prefix="artroot_"))
 from core.tools._framework import registry                                        # noqa: E402
 
-registry.WORK_DIR = tmp_root
+registry.set_perm(registry.perm().with_work_dir(tmp_root))   # S7b-5：WORK_DIR 在冻结快照里
 tmp = tmp_root / "_art_test"
 
 

@@ -124,7 +124,7 @@ def main() -> int:
     finally:
         imagegen._run_cli = orig_run
 
-    registry.WORK_DIR = OLD_WORK
+    registry.set_perm(registry.perm().with_work_dir(OLD_WORK))   # 还原：S7b-5 换快照
     print(f"\n{PASS} 过 / {FAIL} 挂")
     return 1 if FAIL else 0
 

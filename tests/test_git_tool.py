@@ -46,7 +46,7 @@ if not gtool._exe():
 TMP = Path(tempfile.mkdtemp(prefix="git-tool-test-"))
 REPO = TMP / "repo"
 REPO.mkdir()
-registry.WORK_DIR = TMP                     # 目录围栏：TMP 之外一律拒
+registry.set_perm(registry.perm().with_work_dir(TMP))   # 目录围栏：TMP 之外一律拒（S7b-5 换快照）
 
 
 def git(*args, cwd=REPO):
