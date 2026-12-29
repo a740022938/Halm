@@ -200,8 +200,8 @@ bar = LauncherBar(c)
 chk("两条都画出来了", bar.rows.count() == 2, bar.rows.count())
 row0 = bar.rows.itemAt(0).widget()
 btns = [w.text() for w in row0.findChildren(QPushButton)]
-chk("每行四颗按钮", btns == ["启动", "切过去", "探活", "移除"], btns)
-chk("「切过去」平时藏着", not row0.findChildren(QPushButton)[1].isVisible())
+chk("每行五颗按钮", btns == ["启动", "停止", "切过去", "探活", "移除"], btns)
+chk("「切过去」平时藏着", not row0.findChildren(QPushButton)[2].isVisible())
 chk("点灯初始是空心", bar._dots[0].text() == "○", bar._dots[0].text())
 _lbl = bar.rows.itemAt(1).widget().findChildren(QLabel)[2]
 chk("长路径整条留在提示里", _lbl.toolTip() == c["launchers"][1]["path"], _lbl.toolTip())
@@ -356,6 +356,50 @@ chk("服务商不存在时红字说清", bar4.status.objectName() == "notice", b
 bar5 = LauncherBar(c3, None)
 bar5._show_switch(0)
 chk("没有回调就不露切换", not bar5._switches[0].isVisible())
+
+# 停止：起停成对——手机端早有「关闭」，桌面这半补齐
+print("— 停止 —")
+sc = {"launchers": [{"label": "Strata 启动器", "path": r"C:\AI-Models\strata\launcher\启动.vbs",
+                     "probe": "http://127.0.0.1:9/v1", "provider": "strata"}]}
+sbar = LauncherBar(sc, None, on_switch=lambda n: True)
+srow = sbar.rows.itemAt(0).widget()
+sbtn = next(b for b in srow.findChildren(QPushButton) if b.text() == "停止")
+chk("每行真有一颗「停止」", sbtn is not None)
+
+_close_calls = []
+
+
+def fake_close(cfg, path, probe=""):
+    _close_calls.append((path, probe))
+    return (True, "已关掉")
+
+
+_real_close = launchers.close
+launchers.close = fake_close
+try:
+    sbar._paint_dot(sbar._dots[0], "ok", "在线")
+    sbar._show_switch(0)
+    sbar.show()
+    sbar._stop(0)
+    chk("点了停止就走 close（带路径和探活地址）",
+        _close_calls == [(r"C:\AI-Models\strata\launcher\启动.vbs",
+                          "http://127.0.0.1:9/v1")], _close_calls)
+    chk("关掉后点转成没起", sbar._dots[0].property("state") == "down",
+        sbar._dots[0].property("state"))
+    chk("关掉后状态收掉「切过去」", not sbar._switches[0].isVisible())
+    chk("关掉后说清楚", "已关掉" in sbar.status.text(), sbar.status.text())
+finally:
+    launchers.close = _real_close
+
+# 关不掉的要说清楚（红字），别假装成功
+launchers.close = lambda cfg, path, probe="": (False, "没记到它起的进程，这条也没配探活地址，找不到它是谁")
+try:
+    sbar._stop(0)
+    chk("关不掉用红字说", sbar.status.objectName() == "notice", sbar.status.objectName())
+    chk("红字里带原因", "找不到" in sbar.status.text(), sbar.status.text())
+finally:
+    launchers.close = _real_close
+sbar.shutdown()
 
 # 点「启动」→ 走等就绪（把 wait_ready 换成假的，别真等 90 秒）
 print("— 启动后等就绪 —")

@@ -3,12 +3,14 @@
 第八十四刀把「起引擎」从程序里拆出去以后，「怎么起」需要一个入口。
 不是在程序里再做一个启停块，而是把用户桌面上的启动器挂上来：
 
-    ● Strata 启动器   …\\strata\\launcher\\启动.vbs   [启动] [切过去] [探活] [移除]
+    ● Strata 启动器   …\\strata\\launcher\\启动.vbs   [启动] [停止] [切过去] [探活] [移除]
 
 点「启动」= 交给系统跑（`core.launchers.fire`），这儿不等输出、不看退出码、
 也不留句柄。**然后等的是端点，不是进程**：配了探活地址就每 2 秒问一次 `/health`，
 起来了把点刷绿、给一颗「切过去」；配了 `provider` 的话那颗按钮只改设置里那个下拉，
 点保存才真生效——不在这里偷偷换掉正在用的端点。
+「停止」是它的对子：桌面「启动」没留句柄，所以只能按探活端口找监听者关掉（连子进程），
+没配探活地址就老实说「关不了」——起停成对，但绝不猜着乱杀。
 
 所以这一块和「插头」是两种东西：插头是 Agent 多一双手，启动器是把别人的服务叫起来。
 """
@@ -187,6 +189,13 @@ class LauncherBar(QFrame):
             go.setToolTip("交给系统跑起来（等同双击它）")
             go.clicked.connect(lambda _=False, k=i: self._start(k))
 
+            stop = QPushButton("停止")
+            stop.setObjectName("tiny")
+            stop.setFixedWidth(52)
+            stop.setToolTip("关掉它：有探活地址就按端口找监听者关掉（连子进程一起），"
+                           "没配就老实说关不了——绝不猜着乱杀")
+            stop.clicked.connect(lambda _=False, k=i: self._stop(k))
+
             # 「切过去」平时藏着：只有真起来了（或压根没配探活、只能靠人看一眼）才露出来
             sw = QPushButton("切过去")
             sw.setObjectName("tiny")
@@ -211,6 +220,7 @@ class LauncherBar(QFrame):
             line.addWidget(name)
             line.addWidget(path, 1)
             line.addWidget(go)
+            line.addWidget(stop)
             line.addWidget(sw)
             line.addWidget(pv)
             line.addWidget(rm)
@@ -301,6 +311,34 @@ class LauncherBar(QFrame):
         else:
             self._say(f"「{name}」还没起来（等了 {secs:g} 秒，最后一句：{text}）。"
                       f"引擎加载大模型慢的话，过一会儿看那个点或顶栏那盏灯。", bad=True)
+
+    def _stop(self, i: int) -> None:
+        """关掉这一行起的那台东西。
+
+        桌面「启动」走 `fire()`——只交出去、不留句柄，所以「停止」不能靠句柄杀，
+        只能走 `launchers.close` 的端口兜底：有探活地址就按端口找监听者（连子进程一起
+        `taskkill /T`），没配就老实说「关不了」。绝不猜着乱杀一个不知道是谁的进程。
+        """
+        items = launchers.entries(self.cfg)
+        if not (0 <= i < len(items)):
+            return
+        it = items[i]
+        # 刚点完「启动」还在等就绪，这会儿点「停止」：先把那个等端点的线程收了，
+        # 别让它 90 秒后回来把点又刷绿
+        if self._wait is not None and self._wait.isRunning():
+            self._wait.stop()
+            self._wait.wait(4000)
+            self._wait = None
+        ok, msg = launchers.close(self.cfg, it["path"], probe=it.get("probe") or "")
+        if ok:
+            if i < len(self._dots):
+                self._paint_dot(self._dots[i], "down", msg)
+            if i < len(self._switches):
+                self._switches[i].hide()
+            self._say(f"「{it['label']}」{msg}")
+        else:
+            self._say(f"「{it['label']}」{msg}", bad=True)
+        self._refresh_dots()
 
     def _show_switch(self, i: int) -> None:
         """露「切过去」：只改设置里那个下拉，点保存才生效——不在背后换掉正在用的端点。"""
