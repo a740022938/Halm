@@ -1011,6 +1011,8 @@ class ChatView(QScrollArea):
     # 正文列的最大宽度。900 换算下来一行中文四十来字，
     # 正好是"眼睛一跳到行尾、不用回头找"的长度。窗口再宽也不拉长。
     MAX_COL = 900
+    # 列内左右留白。左右必须相等——这是「书页」的页边，不齐就整页发歪。
+    PAD = 20
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1034,7 +1036,7 @@ class ChatView(QScrollArea):
         outer.addStretch(1)
 
         self._v = QVBoxLayout(self._col)
-        self._v.setContentsMargins(20, 16, 20, 18)
+        self._v.setContentsMargins(self.PAD, 16, self.PAD, 18)
         self._v.setSpacing(16)
         self._v.addStretch(1)            # 末尾留伸缩，消息往上堆
         self.setWidget(self._host)
@@ -1438,6 +1440,7 @@ class ChatView(QScrollArea):
         sb.setValue(sb.maximum())
 
     def _on_range(self, lo: int, hi: int) -> None:
+        self._sync_col()                 # 滚动条进出会吃掉 10px，页边得跟着回正
         self._sync_jump()
         if self._want_bottom:
             self.verticalScrollBar().setValue(hi)
@@ -1486,8 +1489,21 @@ class ChatView(QScrollArea):
         self._sync_jump()
 
     def _sync_col(self) -> None:
-        """内容列宽 = min(可用宽度, MAX_COL)。窄窗口跟着收，宽窗口不再拉长。"""
-        avail = max(320, self.viewport().width() - 8)
+        """内容列宽 = min(可用宽度, MAX_COL)。窄窗口跟着收，宽窗口不再拉长。
+
+        S7o-13：右内距要把滚动条那一条扣回来。原来列宽取「viewport - 8」，
+        滚动条一出现，正文左右留白就变成 24 / 34，输入框还比正文宽 10px——
+        看着就是整块内容偏左、右下角多探出一截，页边不齐。
+        现在列宽就吃满 viewport，右边让出的那 10px 从内距里扣，
+        正文左右恒等 20、滚动条进出一动不动。
+        """
+        sb = self.verticalScrollBar()
+        sbw = sb.width() if sb.maximum() > sb.minimum() else 0
+        m = self._v.contentsMargins()
+        want_r = max(0, self.PAD - sbw)
+        if (m.left(), m.right()) != (self.PAD, want_r):
+            self._v.setContentsMargins(self.PAD, m.top(), want_r, m.bottom())
+        avail = max(320, self.viewport().width())
         want = min(avail, self.MAX_COL)
         if self._col.width() != want:
             self._col.setFixedWidth(want)

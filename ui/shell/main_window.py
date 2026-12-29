@@ -425,7 +425,7 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         """把输入区收到和正文一样宽，两处用同一个上限。"""
         if not hasattr(self, "_bcol"):
             return
-        avail = max(360, self._bottom.width() - 8)
+        avail = max(360, self._bottom.width())
         want = min(avail, ChatView.MAX_COL)
         if self._bcol.width() != want:
             self._bcol.setFixedWidth(want)
