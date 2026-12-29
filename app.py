@@ -22,6 +22,21 @@ if VENV_PY.exists() and not _in_venv():
 sys.path.insert(0, str(ROOT))
 
 if __name__ == "__main__":
+    # 可观测（S7j）：事件流 / 每轮指标 / 错误码。挂不上就算了——观测是旁路，
+    # 起不来也不许挡住界面（真出事时界面上会缺轨迹，但对话照常）。
+    try:
+        from core.runtime.observe import OBSERVE
+        OBSERVE.install()
+    except Exception as e:        # noqa: BLE001  silent-ok: 观测层起不来不许挡住启动，原因由下面一行出声
+        print(f"[warn] 可观测没挂上：{type(e).__name__}: {e}")
+
     from ui.shell.main_window import main
 
-    main()
+    try:
+        main()
+    finally:
+        try:
+            from core.runtime.observe import OBSERVE
+            OBSERVE.stop()
+        except Exception:         # noqa: BLE001  silent-ok: 退出途中摘订阅失败没有可修复的动作，进程马上结束
+            pass

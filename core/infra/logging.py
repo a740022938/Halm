@@ -29,11 +29,16 @@ def log(message: str) -> None:
         f.write(f"[{time.strftime('%H:%M:%S')}] {message}\n")
 
 
-_RECENT: list[tuple[float, str, str]] = []
+_RECENT: list[tuple[float, str, str, str]] = []
 _RECENT_KEEP = 50
 
+# 可观测层（S7j）挂上来的口子：每记一条内部故障，顺带告诉它一声（它负责落
+# errors.jsonl、算错误码的检索面）。设成回调而不是直接 import，
+# 是为了让日志层不依赖 runtime（否则 logging → runtime → bus → logging 成环）。
+ON_PROBLEM = None
 
-def problem(where: str, exc: object) -> None:
+
+def problem(where: str, exc: object) -> str:
     """记一条「本该办成、实际没办成」的内部故障：一条进日志，同时留一份在内存里。
 
     用在兜底路径上（读配置文件、删临时记录、杀进程、存会话）。这些位置为什么不能
@@ -45,21 +50,33 @@ def problem(where: str, exc: object) -> None:
     一行进当天日志，内存里留最近 50 条给自检和测试看。
 
     where 用「模块.函数」的点分名，别写中文句子——日志要能 grep。
+
+    返回这条故障的**错误码**（S7j）：同一个 where 永远是同一个码，凭码能翻全链路。
+    码缀在行尾而不是行首，老日志的老格式 grep 习惯不受影响。
     """
+    from core.infra import errcode
     detail = exc if isinstance(exc, str) else f"{type(exc).__name__}: {exc}"
     detail = " ".join(str(detail).split())[:300] or "-"
-    _RECENT.append((time.time(), where, detail))
+    code = errcode.code_for(where)
+    _RECENT.append((time.time(), where, detail, code))
     del _RECENT[:-_RECENT_KEEP]
     try:
-        log(f"[problem] {where} —— {detail}")
+        log(f"[problem] {where} —— {detail} · {code}")
     except OSError:
         pass          # 连日志都写不成就算了，别在兜底路径上再抛一次
+    hook = ON_PROBLEM
+    if hook is not None:
+        try:
+            hook(where, detail, code)
+        except Exception:        # silent-ok: 观测层自己的故障不许把「原本只是降级」的路径变成抛异常
+            pass
+    return code
 
 
 def recent_problems(limit: int = 20) -> list[dict]:
     """最近的内部故障（新的在后）。给测试、自检、排障用。"""
     items = _RECENT[-max(1, int(limit)):]
-    return [{"time": t, "where": w, "detail": d} for t, w, d in items]
+    return [{"time": t, "where": w, "detail": d, "code": c} for t, w, d, c in items]
 
 
 def clear_problems() -> None:

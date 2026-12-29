@@ -161,11 +161,17 @@ class TurnBroker:
                               "turn_id": ctx.turn_id, "origin": ctx.origin,
                               "elapsed": round(ctx.age, 3)})
             return ctx if out is None else out
-        except BaseException:
+        except BaseException as e:
             # 跑崩了也要发「结束」：视图只认这一个信号解锁，漏一条界面就一直忙。
+            # 顺带把「哪一层崩的、原话是什么、对应哪个错误码」写进事件（S7j）：
+            # 界面能显示码，用户报障时把码一给，日志里直接定位。
+            from core.infra import errcode
+            code = errcode.code_for("core.runtime.broker.submit")
             self.bus.publish({"type": "turn_finished", "sid": sid,
                               "turn_id": ctx.turn_id, "origin": ctx.origin,
-                              "elapsed": round(ctx.age, 3), "error": True})
+                              "elapsed": round(ctx.age, 3), "error": True,
+                              "error_text": f"{type(e).__name__}: {e}"[:300],
+                              "code": code})
             raise
         finally:
             with self._lock:

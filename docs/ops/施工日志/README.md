@@ -35,7 +35,8 @@
 | S7g | 工具分域与能力契约（D08/D10）：8 个域各一行 `DOMAIN` 声明（name/label/caps/desc），`domains.py` 用 AST 读声明（不 import 域包）；`loader.domain_of()` **按模块路径**定域（不按 `group`），装载后校验「工具 mode 必须被本域 caps 覆盖」 | 已完成（`test_domains` 20/20；护栏当场揪出 office/system 的 3 个 exec 工具声明写小；关联 7 支全绿；全量 178 全绿见 §6.1） | 12-29 12:05 | 12-29 12:35 | [S7g-工具分域与能力契约](S7g-工具分域与能力契约.md) |
 | S7h | 状态归位全量（D01-B）：`TurnContext` 收下本轮工具表状态（`ToolState`：挂哪些组/锁哪些组/停用/配置段）与 `ask`/`progress` 两个回调，registry 全部改读 `cur_*()`（没人绑才退回进程默认）；`registry.bind(ctx)` + `dispatch.run(ctx=…)` 把 ctx 带进执行工具的**子线程**重新绑；`enable_group` 当轮生效（写同一份 `ToolState`）；新增 `run_agent()` 按签名决定带不带 ctx | 已完成（`test_turn_ctx` 22/22（含「内核无裸全局」静态护栏）；关联 14 支全绿；全量见 §6.1） | 12-29 12:40 | 12-29 13:20 | [S7h-状态归位与TurnContext](S7h-状态归位与TurnContext.md) |
 | S7i | 事件总线与命令口（D03）：`core/runtime/bus.py` 的 `Bus`（seq/ts、每会话环形缓冲 500 条、`subscribe(sid=)`、`since()` 补课、订阅方出错只记账）+ `Commands`（未注册明确 `KeyError`）；`BROKER` 发 `turn_started`/`turn_finished`（跑崩也发带 `error`）；`Agent` 的 emit 经 `_tee` 进总线并补 `sid/turn_id`；手机层改订阅总线、换会话换订阅 | 已完成（`test_bus` 26/26（含真跑一轮 9 条事件全带 sid/turn_id）；关联 9 支全绿；全量第一轮红 1（新兜底未标记）→ 补理由后 181 全绿 420s） | 12-29 13:30 | 12-29 14:05 | [S7i-事件总线与命令口](S7i-事件总线与命令口.md) |
-| S7j–S7n | 可观测 → 引擎抽象 → 视图迁移（以 `docs/architecture/架构方案-v1.3-定稿-2026-12-29.md` §8 为准） | 未开始 | | | 逐段另立日志 |
+| S7j | 可观测性（D11/E02）：`core/infra/errcode.py` 稳定错误码（`HALM-E-` + 出错点 sha1 前 8 位，非递增号）；`problem()` 行尾缀码并返码、`ON_PROBLEM` 回调槽；`core/runtime/observe.py` 的 `Tracer` 订阅总线写 `var/log/trace/<sid>.jsonl`（正文只记长度）+ `metrics.jsonl` 一轮一行 + `errors.jsonl`；`find(code)` 翻码回原文 | 已完成（`test_observe` 31/31；关联 9 支全绿；全量见 §6.1） | 12-29 14:10 | 12-29 15:05 | [S7j-可观测性](S7j-可观测性.md) |
+| S7k–S7n | 按需扩展 → UI 地基 → 引擎抽象 → 视图迁移（以 `docs/architecture/架构方案-v1.3-定稿-2026-12-29.md` §8 为准） | 未开始 | | | 逐段另立日志 |
 
 ## 使用规范
 
