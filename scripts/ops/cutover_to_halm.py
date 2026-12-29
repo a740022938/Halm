@@ -109,12 +109,13 @@ def do_copy_file(src: Path, dst: Path) -> None:
     say(f"    · 已复制：{dst}")
 
 
-def do_lnk() -> None:
+def do_lnk() -> bool:
+    """建成返回 True。没有 pywin32 时返回 False——**不能记成做完了**。"""
     try:
         from win32com.client import Dispatch  # type: ignore
     except Exception:      # noqa: BLE001
         say("    · 没有 pywin32，跳过快捷方式（可手工建，或用 启动.bat）")
-        return
+        return False
     shell = Dispatch("WScript.Shell")
     lnk = DESKTOP / "Halm.lnk"
     s = shell.CreateShortCut(str(lnk))
@@ -124,6 +125,36 @@ def do_lnk() -> None:
     s.IconLocation = str(ROOT / "assets" / "icons" / "app.ico") + ",0"
     s.Save()
     say(f"    · {lnk} 已指向 {ROOT}")
+    return True
+
+
+def lnk_points_here() -> bool:
+    """只读核对：桌面 Halm.lnk 是不是已经指着本树。
+
+    两级：有 pywin32 就读快捷方式里的目标/工作目录；没有就退一步，直接在 `.lnk` 的
+    字节里找本树路径（lnk 把工作目录、相对路径以 UTF-16 记着）。两级都判不出来时
+    返回 False——**不知道就不说好话**，宁可报「未验证」也别打勾。
+    """
+    lnk = DESKTOP / "Halm.lnk"
+    me = str(ROOT).lower()
+    try:
+        from win32com.client import Dispatch  # type: ignore
+        s = Dispatch("WScript.Shell").CreateShortCut(str(lnk))
+        tgt, wd = str(s.Targetpath or "").lower(), str(s.WorkingDirectory or "").lower()
+        return bool(tgt or wd) and (me in tgt or me in wd)
+    except Exception:      # noqa: BLE001
+        pass
+    try:
+        raw = lnk.read_bytes()
+    except OSError:
+        return False
+    for enc in ("utf-16-le", "mbcs"):
+        try:
+            if str(ROOT).encode(enc) in raw:
+                return True
+        except (LookupError, UnicodeEncodeError):
+            continue
+    return False
 
 
 def main() -> int:
@@ -178,14 +209,24 @@ def main() -> int:
         from core.infra import store
         moved = store.migrate_all(archive=True)
         say(f"    · 转了 {len(moved)} 条旧格式会话" + (f" → {store.archive_dir()}" if moved else ""))
+        done.append("会话格式已对齐（旧档冷备）")
     except Exception as e:                       # noqa: BLE001
         # 迁移失败不挡切主：懒迁移会在下次打开会话时接手，这里只把情况说出来
         say(f"    · 没迁成（{e}）；打开会话时会懒迁，或手工跑 scripts/ops/migrate_sessions.py")
-    done.append("会话格式已对齐（旧档冷备）")
+        say("    · 这一项**没做**，别在清单里打勾")
 
     say(f"[{stamp}] 快捷方式")
-    do_lnk()
-    done.append("快捷方式指向新树")
+    # 先做后记：没 pywin32 时 do_lnk() 什么都不做，那就不能记成做完了。
+    # 但桌面那份以前可能就建好了（S6-2 阶段），所以建不成时再只读核一次，
+    # 真的指着本树才记 ✓，否则明确写「未验证」而不是打勾。
+    if do_lnk():
+        done.append("快捷方式指向新树")
+    elif lnk_points_here():
+        say("    · 建不了（没 pywin32），但桌面那份已经指着本树，沿用")
+        done.append("快捷方式指向新树（沿用既有）")
+    else:
+        say("    · 快捷方式没建、也没核实到指向本树——桌面双击进不去 Halm，需手工建或修 启动.bat")
+
 
     say(f"[{stamp}] 母项目改名 legacy")
     MOTHER.rename(LEGACY)
