@@ -244,7 +244,13 @@ class Runtime:
         """
         self.agent.unattended = True
         try:
-            self.agent.run()
+            # 自治轮也带一份 ctx（S7h）：来源标 auto、无人可问，
+            # 这样工具那层按「自治」的口径判，不靠模块全局。
+            # 假 Agent（测试里）的 run() 不收参数，按签名决定带不带，不靠 catch TypeError。
+            from core.runtime.context import TurnContext, run_agent
+            sid = getattr(getattr(self.agent, "session", None), "id", "")
+            run_agent(self.agent, TurnContext.make(sid, perm=treg.perm(),
+                                                   origin="auto", unattended=True))
         finally:
             self.agent.unattended = False
             self.agent.step_limit = None

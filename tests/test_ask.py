@@ -103,7 +103,7 @@ def main():
     checks.append(("答案回灌到模型", bool(res) and "用户选择了" in res[0]["output"]))
     checks.append(("轮次走完", events.DONE in types))
     from core.tools._framework import registry as treg
-    checks.append(("没留悬挂回调", treg.ASK_HANDLER is None))
+    checks.append(("没留悬挂回调", treg.cur_ask() is None and treg.cur() is None))
 
     # 选项容错：模型常把 options 写成字符串数组
     from core.tools.flow.ask import _norm

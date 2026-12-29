@@ -26,12 +26,13 @@ MIN_SEG = 30                       # 短于这个字数的段，并进上一段�
 
 
 def _endpoint() -> str:
-    return (registry.SETTINGS.get("searxng_url") or DEFAULT_URL).rstrip("/")
+    return (registry.cur_settings().get("searxng_url") or DEFAULT_URL).rstrip("/")
 
 
 def _max_count() -> int:
     try:
-        return max(1, min(MAX_COUNT, int(registry.SETTINGS.get("max_results") or MAX_COUNT)))
+        return max(1, min(MAX_COUNT,
+                          int(registry.cur_settings().get("max_results") or MAX_COUNT)))
     except (TypeError, ValueError):
         return MAX_COUNT
 
@@ -135,7 +136,7 @@ def web_search(query: str, count: int = DEFAULT_COUNT,
         line = f"{i}. {title}\n   {url}"
         if body:
             line += f"\n   {body}"
-        if eng and registry.SETTINGS.get("show_engine", True):
+        if eng and registry.cur_settings().get("show_engine", True):
             line += f"\n   （来源：{eng}）"
         lines.append(line)
 

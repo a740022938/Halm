@@ -16,6 +16,7 @@ import functools
 import inspect
 import threading
 import time
+from contextlib import nullcontext as _null
 
 from core.tools._framework import errors
 from core.tools._framework import registry
@@ -130,6 +131,33 @@ def _cache_put(name: str, args: dict, result: str, allowed: bool) -> None:
 
 
 @functools.lru_cache(maxsize=256)
+def _takes_kw(fn, key: str) -> bool:
+    """这个后端吃不吃 `key=` 这个关键字（perm / ctx）。
+
+    测试里 mock 出来的假后端多半只认 `(name, args)`，硬塞关键字会 TypeError；
+    而且**不能**靠 except TypeError 兜底——那会把工具内部真抛的 TypeError 也当成
+    「签名不对」再跑一遍，副作用翻倍。所以只问签名，不问运气。
+    """
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False   # silent-ok: 拿不到签名就不塞关键字，退回最保守的两参数调用
+    if key in params:
+        return True
+    return any(p.kind is p.VAR_KEYWORD for p in params.values())
+
+
+def _kw(backend, perm, ctx) -> dict:
+    """按后端签名决定传哪几个关键字（见 `_takes_kw` 里为什么不能靠 catch）。"""
+    kw = {}
+    if perm is not None and _takes_kw(backend, "perm"):
+        kw["perm"] = perm
+    if ctx is not None and _takes_kw(backend, "ctx"):
+        kw["ctx"] = ctx
+    return kw
+
+
+@functools.lru_cache(maxsize=256)
 def _takes_perm(fn) -> bool:
     """这个后端吃不吃 perm 关键字。
 
@@ -147,7 +175,7 @@ def _takes_perm(fn) -> bool:
 
 
 def _exec_with_timeout(backend, name: str, args: dict, timeout: float | None,
-                       perm=None) -> str:
+                       perm=None, ctx=None) -> str:
     """把底层执行放进**本次调用自己的** daemon 线程，到点不等了。
 
     线程不可强杀，超时后它还在后台跑，结果丢弃。这里不用固定大小的共享池：
@@ -160,16 +188,18 @@ def _exec_with_timeout(backend, name: str, args: dict, timeout: float | None,
 
     perm 原样传给底层（registry.call / tools.call）。必须在**这个新线程里**才生效：
     权限快照绑的是「跑这一刀的线程」，顺着线程一路带过去才不会被别的会话串改。
+
+    ctx 同理（S7h）：`TurnContext` 也在这个新线程里**重新绑一次**——工具函数里调
+    `report()` / `ask_user()` / `schemas()` 时看到的就是提交这一轮的状态，
+    而不是进程默认值。这正是「不靠 ContextVar 隐式传播」的落地方式。
     """
     box: dict = {}
     done = threading.Event()
 
     def work() -> None:
         try:
-            if perm is not None and _takes_perm(backend):
-                box["out"] = backend(name, args, perm=perm)
-            else:
-                box["out"] = backend(name, args)
+            with (registry.bind(ctx) if ctx is not None else _null()):
+                box["out"] = backend(name, args, **_kw(backend, perm, ctx))
         except BaseException as e:              # noqa: BLE001  原样带回，按老口径分类
             box["err"] = e
         finally:
@@ -184,7 +214,7 @@ def _exec_with_timeout(backend, name: str, args: dict, timeout: float | None,
     return box["out"]
 
 
-def run(name: str, args: dict, backend=None, perm=None) -> dict:
+def run(name: str, args: dict, backend=None, perm=None, ctx=None) -> dict:
     """生产链路入口。返回 ``{ok, output, kind, cached, elapsed}``。
 
     kind 为 "ok" 表示成功；失败时是 errors.py 的类别名。
@@ -192,6 +222,8 @@ def run(name: str, args: dict, backend=None, perm=None) -> dict:
     这样既有老测试 mock ``tools.call`` 拦截后端的链路仍然生效。
     perm 是「这一次调用该按哪份权限」（agent 传自己这一轮的快照）；
     不传就按进程级快照，老调用方与测试行为不变。
+    ctx 是「这一轮的上下文」（S7h，agent 传自己那份 `TurnContext`）：它会被带进
+    执行工具的那个子线程重新绑定，工具里读到的组/停用/回调都按这一轮算。
     不在这一层抛异常——失败也结构化回给 agent，由它决定回灌和换手。
     """
     backend = backend or registry.call
@@ -226,7 +258,7 @@ def run(name: str, args: dict, backend=None, perm=None) -> dict:
 
     for i in range(attempts):
         try:
-            out = _exec_with_timeout(backend, name, args or {}, deadline, perm)
+            out = _exec_with_timeout(backend, name, args or {}, deadline, perm, ctx)
             _cache_put(name, args or {}, out, allowed_cache)
             return {"ok": True, "output": out, "kind": "ok",
                     "cached": False, "elapsed": time.time() - t0}

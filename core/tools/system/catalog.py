@@ -57,7 +57,7 @@ def _state(t) -> tuple:
     注意这里返回的第一个值是「真的能用」，不是「没被禁用」：权限挡住的
     也是拿不到，只是原因不同。
     """
-    if t.name in registry.DISABLED:
+    if t.name in registry.cur_disabled():
         return False, ""
     why = t.blocked_reason() or ""
     return (not why), why

@@ -247,7 +247,9 @@ class LoopToolsMixin:
                         self._ui_tool(name, args, False, 0.0)
                         return out, []
             # 权限快照显式往下传：这一刀按哪份判，就一路带到 dispatch 那个新线程
-            res = dispatch.run(name, args, backend=tools.call, perm=self._perm_now())
+            # ctx 也一起带（S7h）：组/停用/回调按这一轮算，不靠线程隐式传播
+            res = dispatch.run(name, args, backend=tools.call, perm=self._perm_now(),
+                               ctx=self.__dict__.get("_ctx"))
             out = res["output"]
             ok = res["ok"]
             kind = res.get("kind", "runtime")

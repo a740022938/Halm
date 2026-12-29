@@ -56,7 +56,7 @@ def ask_user(question: str, options: list, multi: bool = False,
     if len(opts) < 2:
         raise ValueError("ask_user 至少需要两个选项，否则直接问就行")
 
-    handler = registry.ASK_HANDLER
+    handler = registry.cur_ask()
     if handler is None:
         raise RuntimeError("当前环境没有界面，无法向用户提问，请自行决定并说明理由")
     return handler(question=str(question).strip(), options=opts,

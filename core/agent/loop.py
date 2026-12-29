@@ -41,7 +41,8 @@ from core.tools._framework import dispatch
 from core.agent.prompt import (ATTACH_RE, EMPTY_RETRY, SMALL_TMPL, SYSTEM_CHAT_TMPL,
                            SYSTEM_TMPL, _cap_digest, _groups_for,
                            _is_local_endpoint, _local_identity, images_text,
-                           jobs_brief, memory_digest, _ui_args, wire_message)
+                           jobs_brief, memory_digest, plan_groups, _ui_args,
+                           wire_message)
 
 # mixin：`Agent` 只剩循环骨架，四块各自可单独读、单独改（成员名一个没变，
 # UI/测试/脚本照旧 `agent._ask(...)`）。
@@ -156,7 +157,16 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
         self._answer_event.set()         # 也叫醒可能在等选择的
         self._grant_event.set()          # 同样叫醒授权等待流
 
-    def run(self) -> None:
+    def run(self, ctx=None) -> None:
+        # 这一轮的身份与状态（S7h）：TurnBroker 传下来的 ctx 带着 sid / turn_id /
+        # perm / origin；直接 `agent.run()`（脚本、老调用方）就现造一份。
+        # 从这一刀起，工具表状态与两个回调**不再写进 registry 模块全局**，而是
+        # 挂在这份 ctx 上、经 `treg.bind()` 绑到本轮线程（工具跑在 dispatch 的
+        # 子线程里，子线程会再绑一次）。所以桌面在跑、手机进来改档，两边互不影响。
+        from core.runtime.context import TurnContext
+        ctx = ctx if ctx is not None else TurnContext.make(
+            getattr(self.session, "id", ""), perm=treg.perm(), origin="desktop")
+        self._ctx = ctx
         self._stop = False
         self._fails = {}                    # 撞墙计数按"这一次任务"重算
         self._dog.reset()                   # 看门狗同理：新任务不带旧账
@@ -230,13 +240,16 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
         # 占窗口一大截，本地 35B 每轮都要重新预填充——有一截就慢在这里。
         # 配置写 tools.lazy=false 回到全量下发的老样子；tool_full 直接全量放开。
         if not self.has_tools:
-            treg.set_deny(())
-            treg.set_active(None)
+            self._ctx = self._ctx.with_tools(disabled=treg.cur_disabled(),
+                                             active_groups=None, deny_groups=())
         elif self.tool_full:
-            treg.set_deny(())
-            treg.set_active(None)
+            self._ctx = self._ctx.with_tools(disabled=treg.cur_disabled(),
+                                             active_groups=None, deny_groups=())
         else:
-            treg.set_active(_groups_for(self.cfg, self.session))
+            groups, deny = plan_groups(self.cfg, self.session)
+            self._ctx = self._ctx.with_tools(
+                disabled=treg.cur_disabled(), active_groups=groups,
+                deny_groups=deny)
         mem_txt = memory_digest(self.session.id, self.cfg)
         nothink = config.no_think(self.cfg)
         lvl = treg.ACCESS
@@ -302,9 +315,12 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
                        "text": f"当前模型不看图 · {n_img} 张附件改用本机 OCR 认字给它读"})
 
 
-        treg.ASK_HANDLER = self._ask_user
-        treg.PROGRESS = self._on_progress
+        # 两个回调也挂在 ctx 上（S7h）：无人值守 / 手机那一轮自己带着自己的；
+        # 不再往 registry 全局上写，收工时也不用"记得清掉"。
+        self._ctx = self._ctx.with_hooks(ask=self._ask_user, progress=self._on_progress)
         said = ""                        # 最后一次模型说的正文，收尾时要看它有没有
+        _binder = treg.bind(self._ctx)   # 本线程按这一轮的状态跑（子线程见 dispatch）
+        _binder.__enter__()
         try:
             step = step0
             while step < max_steps:            # 用 while 而不是 for：记账类的刀要把预算还回去
@@ -493,7 +509,6 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
             self._finish(f"已达步数上限 {max_steps}，停在这里"
                          + (" · 补了一句交代" if wrap else ""))
         finally:
-            treg.ASK_HANDLER = None         # 线程收工，别留悬挂的回调
-            treg.PROGRESS = None
-            treg.set_active(None)           # 懒加载只管这一轮，别带进下一次任务
-            treg.set_deny(())               # 厂房锁同理：出了这一轮就放
+            # 这一轮的状态与回调都随 ctx 走，退出时只要解绑：进程级默认值一个没动，
+            # 下一个 turn 进来看到的就是干净的默认（不再需要"手动清回 None"）。
+            _binder.__exit__(None, None, None)

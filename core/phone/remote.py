@@ -206,8 +206,9 @@ class RemoteAgent:
         直接告诉人"电脑正在用这条会话"）——绝不再并排起第二个执行流。
         """
         from core.runtime import BROKER, Busy
+        from core.runtime.context import run_agent
         try:
-            BROKER.submit(sid, lambda ctx: self._run(), origin="phone",
+            BROKER.submit(sid, lambda ctx: self._run(ctx), origin="phone",
                           unattended=True, blocking=False)
         except Busy:
             self._busy = False
@@ -215,9 +216,9 @@ class RemoteAgent:
                             "text": "这条会话电脑上正在用，等它跑完再发（或新建一条）",
                             "ok": True})
 
-    def _run(self) -> None:
+    def _run(self, ctx=None) -> None:
         try:
-            self._agent.run()
+            run_agent(self._agent, ctx)
         except Exception as e:  # 兜底，别让线程静默死掉（与 GUI worker 同口径）
             self._on_event({"type": events.ERROR, "message": f"线程内部异常：{e}"})
             # 兜底也发 DONE：前端只认 DONE 解锁，漏了会一直卡忙。

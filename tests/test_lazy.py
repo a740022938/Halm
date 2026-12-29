@@ -226,7 +226,8 @@ if len(SEEN) >= 2:
     chk("第二轮 system 里桌面已从挂起清单消失",
         "【桌面】" not in SEEN[1]["system"])
 
-chk("跑完复位成全开（不把挂载带进下一次任务）", treg.active() is None,
+chk("跑完不把挂载写回进程默认（本轮状态随 ctx 走，S7h）",
+    treg.cur() is None and treg.active() == set(config.LAZY_BASE),
     treg.active())
 chk("有结束事件", any(e["type"] == events.DONE for e in got_ev))
 

@@ -54,7 +54,7 @@ def _title(g: str) -> str:
     mode="read",
 )
 def enable_group(group: str = "") -> str:
-    cur = registry.ACTIVE_GROUPS
+    cur = registry.cur_active()
     if cur is None:
         return "所有工具都已经在手上（没有挂起的组），直接调就行，不用挂。"
     have = registry.groups()

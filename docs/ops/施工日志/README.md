@@ -33,7 +33,8 @@
 | S7e | 会话即目录（D07）：`data/sessions/<sid>/` = state.json + transcript.jsonl（追加式 + retry 标记 + `valid_line` 有效末行指针）+ overrides.json；旧单文件档懒迁移 + 迁移器 `scripts/ops/migrate_sessions.py`（干跑/--apply，冷备 `var/archive/sessions-legacy/`） | 已完成（`test_session_dir` 39/39；关联 7 支全绿；全量 177 全绿 404s；真数据 3 条迁完 0 失败，另处置 1 条旧进程残渣）。产物/附件目录**位置留好但没搬**（写禁区会挡工具写，见日志 §3.4） | 12-29 11:05 | 12-29 11:20 | [S7e-会话即目录](S7e-会话即目录.md) |
 | S7f | 侧车 manifest + 生命周期 supervisor（D05/E03）：`core/infra/supervisor.py` 统一启动/停止/健康/重拉策略（never·on-fail·always + 次数上限）/逆序关停；`Manager` 每台 server 登记成一台服务，调用前 `ensure()` 可自愈；P2-6 `_warm_mcp` 接 `LatestGen` 代次号，晚回来的一发不再覆盖且自收进程 | 已完成（`test_supervisor` 22/22；关联 11 支全绿；真机 6 台 MCP gen=1 全起 68–173ms；全量 178 全绿 413s） | 12-29 11:25 | 12-29 11:45 | [S7f-侧车manifest与supervisor](S7f-侧车manifest与supervisor.md) |
 | S7g | 工具分域与能力契约（D08/D10）：8 个域各一行 `DOMAIN` 声明（name/label/caps/desc），`domains.py` 用 AST 读声明（不 import 域包）；`loader.domain_of()` **按模块路径**定域（不按 `group`），装载后校验「工具 mode 必须被本域 caps 覆盖」 | 已完成（`test_domains` 20/20；护栏当场揪出 office/system 的 3 个 exec 工具声明写小；关联 7 支全绿；全量 178 全绿见 §6.1） | 12-29 12:05 | 12-29 12:35 | [S7g-工具分域与能力契约](S7g-工具分域与能力契约.md) |
-| S7h–S7n | 状态归位 → 事件总线 → 可观测 → 引擎抽象 → 视图迁移（以 `docs/architecture/架构方案-v1.3-定稿-2026-12-29.md` §8 为准） | 未开始 | | | 逐段另立日志 |
+| S7h | 状态归位全量（D01-B）：`TurnContext` 收下本轮工具表状态（`ToolState`：挂哪些组/锁哪些组/停用/配置段）与 `ask`/`progress` 两个回调，registry 全部改读 `cur_*()`（没人绑才退回进程默认）；`registry.bind(ctx)` + `dispatch.run(ctx=…)` 把 ctx 带进执行工具的**子线程**重新绑；`enable_group` 当轮生效（写同一份 `ToolState`）；新增 `run_agent()` 按签名决定带不带 ctx | 已完成（`test_turn_ctx` 22/22（含「内核无裸全局」静态护栏）；关联 14 支全绿；全量见 §6.1） | 12-29 12:40 | 12-29 13:20 | [S7h-状态归位与TurnContext](S7h-状态归位与TurnContext.md) |
+| S7i–S7n | 事件总线 → 可观测 → 引擎抽象 → 视图迁移（以 `docs/architecture/架构方案-v1.3-定稿-2026-12-29.md` §8 为准） | 未开始 | | | 逐段另立日志 |
 
 ## 使用规范
 

@@ -17,8 +17,9 @@ class AgentWorker(QThread):
 
     def run(self) -> None:
         from core.runtime import BROKER
+        from core.runtime.context import run_agent
         try:
             sid = self.agent.session.id
-            BROKER.submit(sid, lambda ctx: self.agent.run(), origin="desktop")
+            BROKER.submit(sid, lambda ctx: run_agent(self.agent, ctx), origin="desktop")
         except Exception as e:  # 兜底，避免线程静默死掉
             self.event.emit({"type": "error", "message": f"线程内部异常：{e}"})

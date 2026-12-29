@@ -13,6 +13,7 @@
 import os
 import re
 import threading
+from contextlib import nullcontext as _null
 from dataclasses import replace
 from pathlib import Path
 
@@ -47,6 +48,95 @@ PROGRESS = None              # agent 每轮挂上：工具执行中上报进度�
 #           所以两个会话各按各的权限跑，谁也串不到谁。
 _PERM = Perm()
 _CALL = threading.local()
+
+# ── 本轮状态的绑定（S7h · ADR-002 D01-B）────────────────────────────────
+# 上面那几个模块级名字（DISABLED / ACTIVE_GROUPS / DENY_GROUPS / SETTINGS /
+# ASK_HANDLER / PROGRESS）从这一刀起**只是进程级默认值**，给脚本、测试、老调用方兜底。
+# 真跑一轮的时候，Agent 每轮造一份 TurnContext 显式带下来，经 `bind(ctx)` 绑在本线程
+# （dispatch 起的工作线程会再绑一次，见 `dispatch.run`），下面这些 `cur_*()` 优先读它。
+# 为什么要显式带：S7a 之后工具跑在独立线程里，threading.Thread 拿不到父线程的
+# context，靠 ContextVar 隐式传播一定失效（方案 §4.1 的关键工程决定）。
+
+
+_UNSET = object()
+
+
+def bind(ctx):
+    """把一轮的 `TurnContext` 绑到当前线程（用 `with`）。没有库依赖，返回上下文管理器。
+
+    支持嵌套：内层跑完还原外层，退出后回到 `None`（= 无人绑定，读进程默认）。
+    """
+    return _Binder(ctx)
+
+
+class _Binder:
+    def __init__(self, ctx):
+        self.ctx = ctx
+        self.prev = _UNSET
+
+    def __enter__(self):
+        self.prev = getattr(_CALL, "ctx", _UNSET)
+        _CALL.ctx = self.ctx
+        return self.ctx
+
+    def __exit__(self, *exc):
+        if self.prev is _UNSET:
+            try:
+                del _CALL.ctx
+            except AttributeError:            # silent-ok: 本来就没有绑过，删不掉等于已还原
+                pass
+        else:
+            _CALL.ctx = self.prev
+        return False
+
+
+_UNSET_KEEP = _UNSET
+
+
+
+def cur():
+    """当前线程绑着的那份 `TurnContext`；没人绑返回 None。"""
+    return getattr(_CALL, "ctx", None)
+
+
+def cur_disabled() -> set:
+    """这一轮停用了哪些工具：绑了上下文读它，否则读进程默认。"""
+    ctx = cur()
+    return set(ctx.disabled) if ctx is not None else set(DISABLED)
+
+
+def cur_active() -> set | None:
+    """这一轮只下发哪些组（None = 全量）。"""
+    ctx = cur()
+    if ctx is not None:
+        return None if ctx.active_groups is None else set(ctx.active_groups)
+    return set(ACTIVE_GROUPS) if ACTIVE_GROUPS is not None else None
+
+
+def cur_deny() -> set:
+    """这一轮被厂房锁点名的组。"""
+    ctx = cur()
+    return set(ctx.deny_groups) if ctx is not None else set(DENY_GROUPS)
+
+
+def cur_settings() -> dict:
+    """这一轮工具自己的配置段（web 等）。"""
+    ctx = cur()
+    if ctx is not None and ctx.settings:
+        return ctx.settings
+    return SETTINGS
+
+
+def cur_ask():
+    """这一轮「问用户」的回调；绑了上下文时**以它为唯一口径**（None 就是没人可问）。"""
+    ctx = cur()
+    return ctx.ask if ctx is not None else ASK_HANDLER
+
+
+def cur_progress():
+    """这一轮「报进度」的回调。"""
+    ctx = cur()
+    return ctx.progress if ctx is not None else PROGRESS
 
 
 def perm() -> Perm:
@@ -145,7 +235,7 @@ class Tool:
         「权限跟着调用走」而不是「跟着进程走」的落点。
         """
         p = perm or _call_perm()
-        if self.name in DISABLED:
+        if self.name in cur_disabled():
             return f"工具 {self.name} 已在配置里禁用"
         if self.mode == "exec" and not p.shell_allowed:
             return f"危险工具 {self.name} 未放行（config.json → enable_shell）"
@@ -372,17 +462,20 @@ def guard_command(command: str, perm=None) -> None:
         raise PermissionError(_WRITE_DENY_HINT.format(d0=d))
 
 
-def call(name: str, args: dict, perm=None) -> str:
+def call(name: str, args: dict, perm=None, ctx=None) -> str:
     """统一执行入口：查表 → 权限闸门 → 参数校验 → 进函数。
 
     perm 显式传入时，这一次调用（连同它内部所有路径闸门）就按这一份判，
     并且只绑在**跑这一刀的那个线程**上，退出即还原——另一个会话同时改成
     别的档位也影响不到它。不传就用进程级快照（脚本、测试、老调用方）。
+
+    ctx 显式传入时同理：这一刀看哪几个组、哪些工具停用、进度报给谁，全按这份
+    `TurnContext` 走（S7h）。不传就读进程级默认值。
     """
     t = REGISTRY.get(name)
     if t is None:
         raise KeyError(f"未知工具：{name}")
-    if t.group in DENY_GROUPS:
+    if t.group in cur_deny():
         raise PermissionError(
             f"这一轮是酿酒车间场景，厂房类工具（{t.group}）收着：文件、命令行、代码都不开，"
             "要看文件或改程序请老板单独开一轮。车间里的事走 beer 插件。"
@@ -393,13 +486,14 @@ def call(name: str, args: dict, perm=None) -> str:
     prev = getattr(_CALL, "perm", None)
     _CALL.perm = own
     try:
-        why = t.blocked_reason(own)
-        if why:
-            raise PermissionError(why)
-        errs = validate(t.parameters, args)
-        if errs:
-            raise ValueError("工具参数校验未通过：" + "；".join(errs))
-        out = t.func(**(args or {}))
+        with (bind(ctx) if ctx is not None else _null()):
+            why = t.blocked_reason(own)
+            if why:
+                raise PermissionError(why)
+            errs = validate(t.parameters, args)
+            if errs:
+                raise ValueError("工具参数校验未通过：" + "；".join(errs))
+            out = t.func(**(args or {}))
     finally:
         _CALL.perm = prev
     return out if isinstance(out, str) else str(out)
@@ -411,7 +505,7 @@ def report(name: str, done: int = 0, total: int = 0, text: str = "") -> None:
     工具是同步阻塞的，模型在等结果、看不到中间过程；这一路是给**人**看的。
     没挂回调（纯脚本跑、测试里）就静默丢弃——进度永远不是必需品。
     """
-    cb = PROGRESS
+    cb = cur_progress()
     if cb is None:
         return
     try:
@@ -425,12 +519,24 @@ def set_active(groups) -> None:
 
     ALWAYS_GROUPS 会被并进来——元工具不在，模型就没法把挂起的组唤回来。
     被「厂房锁」（set_deny）点名的组，连 ALWAYS_GROUPS 也算不进去。
+
+    **绑了 ctx 就写 ctx**（S7h）：`enable_group` 在工具调用里执行，它要的是「这一轮
+    多挂一组」，写进程全局的话，同一轮下一步拼提示词时看不见（那个全局还压着别人的
+    场次）。写 `ctx.tools` 是同一份对象，Agent 线程与 dispatch 子线程立刻都看得见。
     """
     global ACTIVE_GROUPS
+    ctx = cur()
     if groups is None:
+        if ctx is not None:
+            ctx.tools.set_active(None)
         ACTIVE_GROUPS = None
         return
-    ACTIVE_GROUPS = (set(groups) | ALWAYS_GROUPS) - set(DENY_GROUPS)
+    want = set(groups) | ALWAYS_GROUPS
+    if ctx is not None:
+        want -= set(ctx.tools.deny)
+        ctx.tools.set_active(want)
+        return
+    ACTIVE_GROUPS = want - set(DENY_GROUPS)
 
 
 def set_deny(groups) -> None:
@@ -439,26 +545,32 @@ def set_deny(groups) -> None:
     给业务系统的「使用权不给拆房权」落地用：AI 在酿酒场景里只需要车间接口，
     文件、命令行、代码这些组一旦在场，它就能绕过接口去改数据库或改程序本身，
     应用层角色矩阵再严也没用。锁的是组，不是单个工具——漏一个工具就等于没锁。
+
+    绑了 ctx 就写 ctx（同上）：锁是「这一轮」的。
     """
     global DENY_GROUPS
+    ctx = cur()
+    if ctx is not None:
+        ctx.tools.set_deny(groups)
+        return
     DENY_GROUPS = set(groups or ())
 
 
 def deny_groups() -> set:
-    return set(DENY_GROUPS)
-
+    return cur_deny()
 
 
 def active() -> set | None:
-    return ACTIVE_GROUPS
+    return cur_active()
 
 
 def is_active(group: str) -> bool:
-    if group in DENY_GROUPS:
+    if group in cur_deny():
         return False                     # 厂房锁优先：全量下发也扣掉
-    if ACTIVE_GROUPS is None:
+    act = cur_active()
+    if act is None:
         return True
-    return group in ACTIVE_GROUPS
+    return group in act
 
 
 def parked() -> dict:
@@ -468,11 +580,13 @@ def parked() -> dict:
     模型会以为手上没有这些能力，直接告诉用户「做不到」。
     被厂房锁点名的组不算「挂起」：它是这轮不许开，写成挂起等于骗模型去 enable_group。
     """
-    if ACTIVE_GROUPS is None:
+    act = cur_active()
+    if act is None:
         return {}
+    deny = cur_deny()
     out = {}
     for t in REGISTRY.values():
-        if t.group in DENY_GROUPS:
+        if t.group in deny:
             continue
         if t.blocked_reason() is None and not is_active(t.group):
             out.setdefault(t.group, []).append(t.name)
