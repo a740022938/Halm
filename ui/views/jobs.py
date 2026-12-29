@@ -157,6 +157,9 @@ class JobsPanel(QWidget):
     def _title(self, text: str) -> None:
         lb = QLabel(text)
         lb.setObjectName("groupTitle")
+        # 分节标题站出来：右栏里它下面是同色的 11px 说明句，不分开看着像一段话
+        # （S7o-20，QSS 里 `QLabel#groupTitle[strong="true"]` 是 12px/主色）
+        lb.setProperty("strong", "true")
         self._box.addWidget(lb)
 
     def _hint(self, text: str) -> None:
@@ -171,6 +174,9 @@ class JobsPanel(QWidget):
         b.setObjectName("jobAct")
         b.setCursor(Qt.PointingHandCursor)
         b.setFixedHeight(22)
+        # 给个最小宽度：QSS 的 padding 不计进 minimumSizeHint，右栏一窄，
+        # 这两颗就会先被压成 14px 宽、「看 / 删」两个字各裁掉一半（S7o-20 真机复检撞到）。
+        b.setMinimumWidth(26)
         if tip:
             b.setToolTip(tip)
         # 给按钮贴上「这行是谁、按了干嘛」——测试和自动化靠它精确取，
@@ -236,11 +242,15 @@ class JobsPanel(QWidget):
         def click() -> None:
             if btn.property("armed"):
                 btn.setProperty("armed", False)
+                btn.setMinimumWidth(26)
                 self._repolish(btn)
                 run()
                 return
             btn.setProperty("armed", True)
             btn.setText("确定删?")
+            # 「确定删?」比「删」宽一倍多：不放宽就会把问句裁成「确定删」，
+            # 第二下点的是哪个字都看不清。
+            btn.setMinimumWidth(56)
             btn.setToolTip("再点一下就真删了；三秒不管自己复原")
             self._repolish(btn)
 
@@ -249,6 +259,7 @@ class JobsPanel(QWidget):
                     if btn.property("armed"):
                         btn.setProperty("armed", False)
                         btn.setText(btn.property("plain"))
+                        btn.setMinimumWidth(26)
                         btn.setToolTip("删掉它")
                         JobsPanel._repolish(btn)
                 except RuntimeError:          # 按钮已经跟着那一行一起销毁

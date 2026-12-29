@@ -1,50 +1,67 @@
 """新建服务商：选一个预设当模板，填个名字就完事。
 
 预设只是"起点"，建完还能在设置里逐项改——地址、模型、Key 都是普通字段。
+
+S7o-20 换皮：这一框原来是全程序最后一块"原生态 Qt"——`QFormLayout` 撑页边、
+`QDialogButtonBox` 摆按钮（那颗「创建」跟「取消」长得一模一样，主次不分，还是
+Windows 自己的按钮高度）。现在换成：标题 `dlgTitle`、两行 `kit.FormRow`（标签定宽
+132，跟设置页逐项对齐）、按钮两颗由 `kit.button` 出（创建 primary / 取消 ghost）、
+页边取 `SPACE["xl"] / SPACE["lg"]`，跟小确认框那一族一致。
 """
 import copy
 
-from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit,
-)
+from PySide6.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout
 
+from core import tokens
 from core.infra import config
+from ui.widgets import kit
 
 
 class NewProviderDialog(QDialog):
     def __init__(self, existing: set, parent=None):
         super().__init__(parent)
         self.setWindowTitle("新建服务商")
-        self.setMinimumWidth(420)
+        self.setMinimumWidth(460)
         self.existing = set(existing or ())
 
-        form = QFormLayout(self)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(tokens.SPACE["xl"], tokens.SPACE["lg"],
+                             tokens.SPACE["xl"], tokens.SPACE["lg"])
+        v.setSpacing(tokens.SPACE["md"])
+
+        title = QLabel("加一个服务商")
+        title.setObjectName("dlgTitle")
+        v.addWidget(title)
 
         self.preset = QComboBox()
         for key in ("deepseek", "openai", "ollama", "local", "custom"):
             p = config.PRESETS[key]
             self.preset.addItem(f"{p['label']}（{p['base_url'] or '自己填地址'}）", key)
         self.preset.currentIndexChanged.connect(self._sync_name)
-        form.addRow("模板", self.preset)
+        v.addWidget(kit.FormRow("模板", self.preset))
 
         self.name = QLineEdit()
         self.name.setPlaceholderText("英文小写，用作配置里的键名，如 kimi")
-        form.addRow("名字", self.name)
+        v.addWidget(kit.FormRow("名字", self.name))
 
         tip = QLabel(
-            "模板只帮你把地址和常用模型填好，建完可以在设置里逐项改。\n"
+            "模板只帮你把地址和常用模型填好，建完可以在设置里逐项改。"
             "名字不能和已有的重复。"
         )
         tip.setObjectName("muted")
         tip.setWordWrap(True)
-        form.addRow("", tip)
+        v.addWidget(tip)
 
-        btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        btns.accepted.connect(self._ok)
-        btns.rejected.connect(self.reject)
-        btns.button(QDialogButtonBox.Ok).setText("创建")
-        btns.button(QDialogButtonBox.Cancel).setText("取消")
-        form.addRow(btns)
+        row = QHBoxLayout()
+        row.setSpacing(tokens.SPACE["sm"])
+        row.addStretch(1)
+        cancel = kit.button("取消", "ghost")
+        cancel.clicked.connect(self.reject)
+        row.addWidget(cancel)
+        ok = kit.button("创建", "primary")      # 这一框唯一的主操作
+        ok.clicked.connect(self._ok)
+        row.addWidget(ok)
+        v.addLayout(row)
 
         self._sync_name()
 

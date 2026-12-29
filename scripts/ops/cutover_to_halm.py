@@ -142,17 +142,17 @@ def lnk_points_here() -> bool:
         s = Dispatch("WScript.Shell").CreateShortCut(str(lnk))
         tgt, wd = str(s.Targetpath or "").lower(), str(s.WorkingDirectory or "").lower()
         return bool(tgt or wd) and (me in tgt or me in wd)
-    except Exception:      # noqa: BLE001
+    except Exception:      # noqa: BLE001  silent-ok: 只读探测，COM 读不出来就往下走字节法子
         pass
     try:
         raw = lnk.read_bytes()
-    except OSError:
+    except OSError:        # silent-ok: 只读探测，读不到 .lnk ＝ 按「不是本树」处理
         return False
     for enc in ("utf-16-le", "mbcs"):
         try:
             if str(ROOT).encode(enc) in raw:
                 return True
-        except (LookupError, UnicodeEncodeError):
+        except (LookupError, UnicodeEncodeError):   # silent-ok: 换个编码再试，本身不是失败
             continue
     return False
 

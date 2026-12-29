@@ -11,6 +11,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QVBoxLayout
 
+from core import tokens
 from ui.widgets import kit
 from ui.widgets.launch_bar import LauncherBar
 
@@ -27,11 +28,15 @@ class EngineCenter(QDialog):
         self.bar = LauncherBar(cfg, self, on_switch=on_switch)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 16, 16, 16)
-        root.setSpacing(12)
+        # S7o-20：页边跟设置、插件管理、任务日志这一族大窗一致（12），
+        # 标题走 dlgTitle。原先是 16 页边 + `pageTitle`——那个 objectName 在
+        # theme.py 里根本没有规则，标题一直悄悄掉回 13px 默认档。
+        root.setContentsMargins(tokens.SPACE["md"], tokens.SPACE["md"],
+                                tokens.SPACE["md"], tokens.SPACE["md"])
+        root.setSpacing(tokens.SPACE["md"])
 
         title = QLabel("引擎与启动器")
-        title.setObjectName("pageTitle")
+        title.setObjectName("dlgTitle")
         root.addWidget(title)
         note = QLabel("这里管的是「这个程序之外」的进程：本机模型、外部服务。"
                       "点「启动」只是交给系统去跑，程序不等它的输出；"

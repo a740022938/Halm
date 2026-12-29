@@ -297,7 +297,8 @@ class StepLine(QWidget):
         out += (f'<span style="color:{ccol};font-size:11px">'
                 f'&nbsp;&nbsp;{cost}</span>')
         # 收起的箭头放行尾：扫一眼就知道这一行还能点
-        out += (f'<span style="color:{c.get("muted")};font-size:10px">'
+        # （字号 10 是第七阶段留下的越档值，锁定的字阶只有 11/12/13/15/20，S7o-20 收回 11）
+        out += (f'<span style="color:{c.get("muted")};font-size:11px">'
                 f'&nbsp;&nbsp;{"▾" if self._open else "▸"}</span>')
         self.head.setText(out)
         self.rail.set_state(self._state)

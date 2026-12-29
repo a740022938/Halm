@@ -178,11 +178,24 @@ QLabel#placeholderNote {{ color:{c['muted']}; font-size:12px; }}
 /* 插头页那盏灯：背后那个服务在不在（只对配了 health 的插头出现） */
 QLabel#healthOn {{ color:{c['ok']}; font-size:12px; }}
 QLabel#healthOff {{ color:{c['muted']}; font-size:12px; }}
+/* 启动器那一排点（引擎中心 / 插件页顶）：QLabel 版的「灯」。
+   原先只设了 objectName 和 state 属性，theme.py 里却一直没有对应规则 ——
+   于是 ok/down 都是同一个 ●、同一个默认色，起了没起看不出来（S7o-20 复检撞到）。
+   top_bar 那盏是自绘的 _Lamp，选择器带 QLabel 前缀，不会撞上。 */
+QLabel#lamp[state="ok"] {{ color:{c['ok']}; font-size:11px; }}
+QLabel#lamp[state="loading"] {{ color:{c['warn']}; font-size:11px; }}
+QLabel#lamp[state="error"] {{ color:{c['err']}; font-size:11px; }}
+QLabel#lamp[state="down"] {{ color:{c['dot_idle']}; font-size:11px; }}
+QLabel#lamp {{ font-size:11px; padding:0; }}
 QLabel#groupTitle {{ color:{c['muted']}; font-size:11px; font-weight:600;
                     padding:8px 0 1px 2px; }}
+/* 右栏「进度」里那两节（定时任务 / 流程）的分节标题：跟正文同色同号的 11px muted
+   分不出层级，整块看着像一段灰话；这里给到 12px/主色。别处（观测页表头、
+   能力页分组）仍是 muted 小标，靠 [strong="true"] 把口径收窄在这一处。 */
+QLabel#groupTitle[strong="true"] {{ color:{c['fg']}; font-size:12px; }}
 /* 流程那一行总账：看着像小标题，实际能点开（第七十五刀） */
-QPushButton#flowHead {{ background:transparent; border:none; color:{c['muted']};
-                        font-size:11px; font-weight:600; text-align:left;
+QPushButton#flowHead {{ background:transparent; border:none; color:{c['ghost_fg']};
+                        font-size:12px; font-weight:600; text-align:left;
                         padding:8px 0 1px 2px; }}
 QPushButton#flowHead:hover {{ color:{c['accent']}; }}
 QLabel#toolsSummary {{ color:{c['muted']}; font-size:11px; padding:2px 2px 4px 2px; }}

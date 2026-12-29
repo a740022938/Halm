@@ -47,9 +47,11 @@ class PlanPanel(QWidget):
 
         # 图例：○◐● 这排符号本身没人看得懂，摆一行小字说明白。
         # 只在真有步骤时出现——空的时候多一行解释等于多一行噪音。
+        # 顶上留 8px：它跟在「↳ 说明」后面时，靠 4px 的行距分不开，看着像说明的续行。
         self._legend = QLabel("○ 待  ·  ◐ 在做  ·  ● 完  ·  – 跳过")
         self._legend.setObjectName("muted")
         self._legend.setWordWrap(True)
+        self._legend.setContentsMargins(0, 8, 0, 0)
         self._legend.hide()
         self._v.addWidget(self._legend)
 
@@ -123,8 +125,14 @@ class PlanPanel(QWidget):
         for st in steps:
             state = st.get("state", "todo")
             mark = MARK.get(state, "○")
-            lb = QLabel(f'<span style="color:{dot.get(state, c.get("muted"))}">{mark}</span>'
-                        f'&nbsp;&nbsp;{st.get("text", "")}')
+            # 状态点跟正文放进同一个表格的两格，而不是一串 `●&nbsp;&nbsp;文字`：
+            # 窄栏里步骤描述几乎都要折行，串成一行的话第二行会顶到最左边、
+            # 跑到圆点底下去（真机上看着像另一条步骤）。两格之后折行落在文字这一列，
+            # 跟第一行对齐，扫下来是一条竖线。
+            lb = QLabel(f'<table cellspacing="0" cellpadding="0"><tr>'
+                        f'<td valign="top" style="color:{dot.get(state, c.get("muted"))}">'
+                        f'{mark}&nbsp;</td>'
+                        f'<td valign="top">{st.get("text", "")}</td></tr></table>')
             lb.setTextFormat(Qt.RichText)
             lb.setWordWrap(True)
             lb.setObjectName({

@@ -14,11 +14,12 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QFont, QGuiApplication
 from PySide6.QtWidgets import (
-    QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout,
+    QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout,
 )
 
-from core import jobs
+from core import jobs, tokens
 from core.tools.flow import jobs as jtools
+from ui.widgets import kit
 
 LIVE = ("pending", "running")
 
@@ -38,8 +39,17 @@ class JobLogDialog(QDialog):
         self._timer.timeout.connect(self.refresh)
 
         v = QVBoxLayout(self)
-        v.setContentsMargins(12, 10, 12, 10)
-        v.setSpacing(8)
+        # S7o-20：页边跟设置、插件管理、引擎中心这一族大窗一致（12/12）；
+        # 原先 12/10 上下不对称，底边那排按钮贴着窗沿。
+        v.setContentsMargins(tokens.SPACE["md"], tokens.SPACE["md"],
+                             tokens.SPACE["md"], tokens.SPACE["md"])
+        v.setSpacing(tokens.SPACE["sm"])
+
+        # 稳定的一行标题。上面那行 head 是随时在变的「j1 · 名字 · 跑完了」，
+        # 不能拿它当标题——窗口刚开、任务刚删的时候那行字会整个换掉。
+        title = QLabel("看跑到哪了")
+        title.setObjectName("dlgTitle")
+        v.addWidget(title)
 
         self.head = QLabel("")
         self.head.setObjectName("muted")
@@ -58,32 +68,33 @@ class JobLogDialog(QDialog):
         v.addWidget(self.body, 1)
 
         h = QHBoxLayout()
-        h.setSpacing(6)
+        h.setSpacing(tokens.SPACE["sm"])
 
         # 只有失败了才露这个：跑成功的时候没什么可查的，多一个按钮只是干扰
-        self.btn_ask = QPushButton("让它查这个错")
-        self.btn_ask.setToolTip("把命令、退出码、第一处错行、日志尾整理成一段发给它，让它诊断");
+        self.btn_ask = kit.button("让它查这个错", "ghost")
+        self.btn_ask.setToolTip("把命令、退出码、第一处错行、日志尾整理成一段发给它，让它诊断")
         self.btn_ask.clicked.connect(self._ask)
         self.btn_ask.setVisible(False)
         h.addWidget(self.btn_ask)
 
-        self.btn_refresh = QPushButton("刷新")
+        self.btn_refresh = kit.button("刷新", "ghost")
         self.btn_refresh.setToolTip("重新读一遍（正在跑的也会自己刷，1.2 秒一次）")
         self.btn_refresh.clicked.connect(self.refresh)
         h.addWidget(self.btn_refresh)
 
-        self.btn_copy = QPushButton("复制全部")
+        self.btn_copy = kit.button("复制全部", "ghost")
         self.btn_copy.setToolTip("整段日志进剪贴板，方便贴给别人看")
         self.btn_copy.clicked.connect(self._copy)
         h.addWidget(self.btn_copy)
 
-        self.btn_open = QPushButton("打开日志文件")
+        self.btn_open = kit.button("打开日志文件", "ghost")
         self.btn_open.setToolTip("用资源管理器定位到 data\\jobs 里那份日志")
         self.btn_open.clicked.connect(self._open_file)
         h.addWidget(self.btn_open)
 
         h.addStretch(1)
-        self.btn_close = QPushButton("关了")
+        # 「关闭」不叫「关了」：同一件事全程序只有一种叫法（引擎中心那颗也叫「关闭」）
+        self.btn_close = kit.button("关闭", "ghost")
         self.btn_close.clicked.connect(self.close)
         h.addWidget(self.btn_close)
         v.addLayout(h)
