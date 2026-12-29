@@ -9,3 +9,12 @@
     以及本域兄弟；跨域调用要走 `core.tools.call("工具名", ...)`，不要直接 import 别的域；
   * 域名用英文小写，因为它是路径的一部分，且要被 core/tools/_framework/loader.py 直接遍历。
 """
+
+
+# 能力域声明（S7g）：loader 按这份声明校验本域工具，界面按它列能力。
+DOMAIN = {
+    "name": "media",
+    "label": "媒体",
+    "caps": ('read', 'write', 'media'),
+    "desc": "音视频转换、图片处理、播放",
+}

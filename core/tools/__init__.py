@@ -2,7 +2,8 @@
 
 上层只用这里的名字，不直接碰 registry / loader 内部。
 """
-from core.tools._framework.loader import load_all, load_builtin, load_user_tools
+from core.tools._framework.domains import brief as capability_brief
+from core.tools._framework.loader import domain_of, load_all, load_builtin, load_user_tools
 from core.tools._framework.registry import (Tool, call, configure, groups, is_inside, perm,
                        register_remote, resolve, schemas, set_perm, tool)
 
@@ -10,7 +11,7 @@ __all__ = [
     "Tool", "REGISTRY", "WORK_DIR", "DISABLED",
     "tool", "configure", "resolve", "is_inside", "call", "schemas", "groups",
     "register_remote", "load_all", "load_builtin", "load_user_tools",
-    "perm", "set_perm",
+    "perm", "set_perm", "capability_brief", "domain_of",
 ]
 
 
