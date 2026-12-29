@@ -125,11 +125,20 @@ with mock.patch.object(st.config, "data_dir", return_value=tmp), \
     chk("露脸才开算", panel._loaded is True)
     panel.refresh_now()
     chk("位置那行写出来了", "数据都在这里" in panel.where.text())
-    chk("大字行有会话数", "会话 3 个" in panel.big.text(), panel.big.text())
+    # S7o-6：句子换成了「大数字 + 一句说明」，数字在 num、说明在 cap
+    chk("附件那颗 KPI 报字节", panel.k_attach.num.text() == "8 KB", panel.k_attach.num.text())
+    chk("附件那颗 KPI 带张数与会话数",
+        "4 张附件" in panel.k_attach.cap.text() and "会话 3 个" in panel.k_attach.cap.text(),
+        panel.k_attach.cap.text())
+    chk("能清那颗 KPI 报字节", panel.k_orphan.num.text() == "4 KB", panel.k_orphan.num.text())
+    chk("能清那颗 KPI 报张数", "2 张" in panel.k_orphan.cap.text(), panel.k_orphan.cap.text())
     chk("孤儿行报了张数", "2 张" in panel.dead.text(), panel.dead.text())
     chk("有孤儿时按钮可点", panel.clean.isEnabled())
-    chk("档案那块报了总量", "600.0 MB" in panel.pbig.text(), panel.pbig.text())
-    chk("能清的报了数", "220.0 MB" in panel.pclear.text(), panel.pclear.text())
+    chk("清附件那颗是 danger 不是 ghost",
+        panel.clean.property("kitVariant") == "danger", panel.clean.property("kitVariant"))
+    chk("档案那块报了总量", "600.0 MB" in panel.k_prof.num.text(), panel.k_prof.num.text())
+    chk("能清的报了数", "220.0 MB" in panel.k_pclear.num.text(), panel.k_pclear.num.text())
+    chk("能清的报了处数", "9 处" in panel.k_pclear.cap.text(), panel.k_pclear.cap.text())
     chk("不敢动的点了名", "ProvenanceData" in panel.pkeep.text(), panel.pkeep.text())
     chk("登录态写了还在", "Login Data" in panel.pstate.text(), panel.pstate.text())
 

@@ -15,11 +15,11 @@
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QMessageBox,
-                               QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import QLabel, QMessageBox, QVBoxLayout, QWidget
 
 from core import attach, profile
 from core.infra import config, store
+from ui.widgets import kit
 
 
 def _size(n: int) -> str:
@@ -47,16 +47,6 @@ def _dir_bytes(p: Path) -> int:
     return total
 
 
-def _card() -> tuple:
-    """一块白底卡片（跟其它页的 panel 一个样）。返回 (frame, layout)。"""
-    box = QFrame()
-    box.setObjectName("panel")
-    lay = QVBoxLayout(box)
-    lay.setContentsMargins(12, 10, 12, 10)
-    lay.setSpacing(6)
-    return box, lay
-
-
 def _label(text: str, name: str = "muted") -> QLabel:
     lb = QLabel(text)
     lb.setObjectName(name)
@@ -77,70 +67,74 @@ class StoragePanel(QWidget):
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 14, 14, 14)
-        lay.setSpacing(10)
+        lay.setSpacing(12)
 
         # ---------- 附件 ----------
-        card1, c1 = _card()
+        # 三颗 KPI 排一行：占了多少 / 能清多少 / 整盘多少。数字先给，句子后说——
+        # 这一页的问题只有两个（占了多少、能不能清），用大数字回比用一句话回快。
+        c1 = kit.Card("附件", "删对话只删聊天记录，图还留在盘上；这里清的就是「对话已经没了、"
+                            "却还占着地方」的图。刚存 24 小时内的不动，清掉后旧对话里会显示"
+                            "「这张图已经找不到了」，删了找不回来。")
+        self.k_attach = kit.StatCard("正在统计…", "正在统计…")
+        self.k_orphan = kit.StatCard("—", "正在统计…")
+        self.k_data = kit.StatCard("—", "整个 data 目录（含日志、浏览器档案）")
+        kpi = kit.Band()
+        kpi.add(self.k_attach, 1)
+        kpi.add(self.k_orphan, 1)
+        kpi.add(self.k_data, 1)
+        c1.add(kpi)
+
         self.where = _label("", "muted")
         self.where.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.big = _label("正在统计…", "panelTitle")
         self.dead = _label("", "muted")
-        for w in (self.where, self.big, self.dead):
-            c1.addWidget(w)
+        c1.add(self.where)
+        c1.add(self.dead)
 
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(8)
-        self.rescan = QPushButton("重新统计")
-        self.rescan.setObjectName("ghost")
+        row = kit.Band()
+        self.rescan = kit.button("重新统计", "ghost")
         self.rescan.clicked.connect(self.refresh)
-        self.clean = QPushButton("清掉没人用的")
-        self.clean.setObjectName("ghost")
+        # 会真删盘上的东西 → danger。这一页只有这一颗红的，缓存那颗留给 ghost：
+        # 缓存删了自己重建，跟「删了找不回来」不是一个量级，一颗红就够吓人了。
+        self.clean = kit.button("清掉没人用的", "danger")
         self.clean.setToolTip("只删「会话都删了、却还占着地方」的附件；在用的一个不动")
         self.clean.clicked.connect(self._clean)
-        row.addWidget(self.rescan)
-        row.addWidget(self.clean)
-        row.addStretch(1)
-        c1.addLayout(row)
+        row.add(self.rescan)
+        row.add(self.clean)
+        row.stretch()
+        c1.add(row)
 
         self.verdict = _label("", "noticeOk")
         self.verdict.hide()      # 空着也是一条 2px 蓝边（noticeOk 自带左边框），先藏
-        c1.addWidget(self.verdict)
-        lay.addWidget(card1)
+        c1.add(self.verdict)
+        lay.addWidget(c1)
 
         # ---------- 浏览器档案 ----------
-        card2, c2 = _card()
-        self.pbig = _label("正在统计…", "panelTitle")
-        self.pclear = _label("", "muted")
+        c2 = kit.Card("浏览器档案", "这是本程序自己那份（不是你的 Edge）。清的只有缓存，"
+                                "登录态 / 装过的扩展 / 历史一个不碰；代价只是下次打开网页慢一点。")
+        self.k_prof = kit.StatCard("正在统计…", "本程序自己那份，不是你的 Edge")
+        self.k_pclear = kit.StatCard("—", "能清的部分：删了它自己重建")
+        kpi2 = kit.Band()
+        kpi2.add(self.k_prof, 1)
+        kpi2.add(self.k_pclear, 1)
+        c2.add(kpi2)
+
         self.pkeep = _label("", "muted")
         self.pstate = _label("", "muted")
-        for w in (self.pbig, self.pclear, self.pkeep, self.pstate):
-            c2.addWidget(w)
+        c2.add(self.pkeep)
+        c2.add(self.pstate)
 
-        prow = QHBoxLayout()
-        prow.setContentsMargins(0, 0, 0, 0)
-        prow.setSpacing(8)
-        self.pclean = QPushButton("清浏览器缓存")
-        self.pclean.setObjectName("ghost")
+        prow = kit.Band()
+        self.pclean = kit.button("清浏览器缓存", "ghost")
         self.pclean.setToolTip("只清网页缓存 / 组件包 / 崩溃现场；登录态和扩展一个不动")
         self.pclean.clicked.connect(self._clean_profile)
-        prow.addWidget(self.pclean)
-        prow.addStretch(1)
-        c2.addLayout(prow)
+        prow.add(self.pclean)
+        prow.stretch()
+        c2.add(prow)
 
         self.pverdict = _label("", "noticeOk")
         self.pverdict.hide()
-        c2.addWidget(self.pverdict)
-        lay.addWidget(card2)
-
-        tip = _label(
-            "附件：删对话只删聊天记录，图还留在盘上——这里清的就是那些「对话已经没了、"
-            "却还占着地方」的图。刚存 24 小时内的不动；清掉后旧对话里会显示"
-            "「这张图已经找不到了」，删了找不回来。\n"
-            "浏览器档案：这是本程序自己那份（不是你的 Edge）。清的只有缓存，"
-            "登录态 / 装过的扩展 / 历史一个不碰；代价只是下次打开网页慢一点。"
-        )
-        lay.addWidget(tip)
+        c2.add(self.pverdict)
+        lay.addWidget(c2)
         lay.addStretch(1)
 
         self._loaded = False
@@ -155,8 +149,9 @@ class StoragePanel(QWidget):
 
     def refresh(self) -> None:
         self.where.setText(f"数据都在这里：{config.data_dir()}")
-        self.big.setText("正在统计…")
-        self.pbig.setText("正在统计…")
+        self.k_attach.set_value("正在统计…")
+        self.k_attach.cap.setText("正在统计…")
+        self.k_prof.set_value("正在统计…")
         QTimer.singleShot(0, self._async1)
 
     def refresh_now(self) -> None:
@@ -193,12 +188,11 @@ class StoragePanel(QWidget):
 
     def _render_attach(self) -> None:
         info = self._info
-        # 第一段自己记住，等第三段量完 data 目录再拼到前头（别在旧文本上再拼一次）
-        self._attach_line = (
-            f"会话 {self._n_sess} 个　·　附件 {_size(info['total_bytes'])}"
-            f"（{info['total']} 张）"
-        )
-        self.big.setText(self._attach_line)
+        self.k_attach.set_value(_size(info["total_bytes"]))
+        self.k_attach.cap.setText(f"{info['total']} 张附件　·　会话 {self._n_sess} 个")
+        self.k_orphan.set_value(_size(info["orphan_bytes"]) if info["orphans"] else "0 B")
+        self.k_orphan.cap.setText(
+            f"{info['orphans']} 张没有任何会话在用" if info["orphans"] else "没有可以清的")
         if info["orphans"]:
             extra = (f"；另有 {info['young']} 张是最近一天的，先留着"
                      if info.get("young") else "")
@@ -219,28 +213,28 @@ class StoragePanel(QWidget):
                            if info["orphans"] else "清掉没人用的")
 
     def _render_total(self) -> None:
-        line = getattr(self, "_attach_line", "")
-        self.big.setText(f"整个 data 目录 {_size(self._total_data)}　·　{line}")
+        self.k_data.set_value(_size(self._total_data))
 
     def _render_profile(self) -> None:
         p = self._prof
         if not p.get("exists"):
-            self.pbig.setText("还没有浏览器档案（第一次开浏览器才有）")
-            self.pclear.setText("")
+            self.k_prof.set_value("—")
+            self.k_prof.cap.setText("还没有浏览器档案：第一次开浏览器才有")
+            self.k_pclear.set_value("—")
+            self.k_pclear.cap.setText("")
             self.pkeep.setText("")
             self.pstate.setText("")
             self.pclean.setEnabled(False)
             return
 
-        self.pbig.setText(f"浏览器档案 {_size(p['total_bytes'])}"
-                          f"（本程序自己那份，不是你的 Edge）")
+        self.k_prof.set_value(_size(p["total_bytes"]))
+        self.k_prof.cap.setText("本程序自己那份，不是你的 Edge")
+        self.k_pclear.set_value(_size(p["clear_bytes"]) if p["clear_bytes"] else "0 B")
         if p["clear_bytes"]:
-            self.pclear.setText(
-                f"能清的 {_size(p['clear_bytes'])}（{p['clear_dirs']} 处）："
-                "网页缓存、脚本编译缓存、组件包、崩溃现场——删了它自己重建"
-            )
+            self.k_pclear.cap.setText(
+                f"{p['clear_dirs']} 处：网页缓存、脚本编译缓存、组件包、崩溃现场——删了它自己重建")
         else:
-            self.pclear.setText("缓存已经是空的了")
+            self.k_pclear.cap.setText("缓存已经是空的了，没什么可清")
         if p["keeps"]:
             names = "、".join(f"{k} {_size(v)}" for k, v in p["keeps"][:2])
             self.pkeep.setText(
