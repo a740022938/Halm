@@ -20,9 +20,10 @@ from __future__ import annotations
 from PySide6.QtCore import (QEasingCurve, QPointF, QRectF, QSize, Qt,
                             QVariantAnimation, Signal)
 from PySide6.QtGui import QColor, QPainter, QPolygonF
-from PySide6.QtWidgets import (QAbstractButton, QFrame, QGridLayout, QHBoxLayout,
-                               QLabel, QPushButton, QSizePolicy, QSpinBox,
-                               QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QComboBox, QDoubleSpinBox, QFrame,
+                               QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+                               QPlainTextEdit, QPushButton, QSizePolicy, QSpinBox,
+                               QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
 from core import tokens
 from ui.theme import motion, theme
@@ -31,6 +32,13 @@ from ui.theme import motion, theme
 LABEL_W = 132
 # 标准行高：开关、数字框、按钮站在同一行时对齐用
 ROW_H = 32
+# 输入类控件要吃掉行内剩余宽度；开关、按钮、勾选框按自己大小站着。
+# 数字框单独一类：它该窄——「600 秒」铺满 640px 看着像没填完的输入框。
+WIDE_TYPES = (QLineEdit, QComboBox, QPlainTextEdit, QTextEdit)
+NUM_TYPES = (QSpinBox, QDoubleSpinBox)
+FIELD_TYPES = WIDE_TYPES + NUM_TYPES
+# 数字框的宽度：够放「262144 tokens」这种最长的一档
+NUM_W = 168
 
 
 def _c() -> dict:
@@ -86,6 +94,23 @@ class Card(QFrame):
         d = Divider()
         self.body.addWidget(d)
         return d
+
+    def add_hint(self, w: QWidget, indent: bool = True) -> QWidget:
+        """一排说明（已有的灰字 QLabel）缩进到控件那一列。
+
+        以前这些说明是 `form.addRow("", label)`——从标签列起，跟控件左边缘错开 132px，
+        一页里十几行全歪着。说明该跟着控件走。
+        """
+        box = QWidget()
+        box.setObjectName("kitPlain")
+        h = QHBoxLayout(box)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(0)
+        if indent:
+            h.addSpacing(LABEL_W + tokens.SPACE["md"])
+        h.addWidget(w, 1)
+        self.body.addWidget(box)
+        return box
 
 
 class Divider(QFrame):
@@ -153,8 +178,7 @@ class FormRow(QWidget):
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(tokens.SPACE["sm"])
         if widget is not None:
-            h.addWidget(widget)
-            h.addStretch(1)
+            self._put(widget)
         g.addWidget(self.holder, 0, 1)
 
         self.hint = QLabel(hint)
@@ -164,10 +188,26 @@ class FormRow(QWidget):
         g.addWidget(self.hint, 1, 1)
         g.setColumnStretch(1, 1)
 
-    def set_widget(self, w: QWidget) -> QWidget:
+    def _put(self, w: QWidget) -> None:
+        """宽的占满这一行，窄的按自己的宽度站左边。
+
+        以前给每个控件后面都加一根弹簧，输入框就只按 sizeHint 站着——
+        「接口地址」那条框只有一百来像素宽，右边一大片空着，看着像没填完。
+        反过来，全铺满也不行：「600 秒」横跨整张卡，数字就像还没填。
+        """
         lay = self.holder.layout()
-        lay.insertWidget(0, w)
-        lay.addStretch(1)
+        if isinstance(w, NUM_TYPES):
+            w.setFixedWidth(NUM_W)
+            lay.addWidget(w)
+            lay.addStretch(1)
+        elif isinstance(w, WIDE_TYPES):
+            lay.addWidget(w, 1)
+        else:
+            lay.addWidget(w)
+            lay.addStretch(1)
+
+    def set_widget(self, w: QWidget) -> QWidget:
+        self._put(w)
         return w
 
     def set_hint(self, text: str) -> None:
@@ -477,6 +517,21 @@ def button(text: str, variant: str = "ghost", parent=None) -> QPushButton:
     return b
 
 
+def plain(vertical: bool = True, spacing: int = None, parent=None) -> QWidget:
+    """透明容器：卡片里装一组控件用（勾选组、路径框 + 按钮那一排）。
+
+    直接用裸 `QWidget` 会把页面底色刷进卡片（全局 QSS 给所有 QWidget 配了底），
+    看上去像卡片被横着切一刀。给它一个名字 `kitPlain`，QSS 只放过这一个。
+    """
+    w = QWidget(parent)
+    w.setObjectName("kitPlain")
+    lay = QVBoxLayout(w) if vertical else QHBoxLayout(w)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(tokens.SPACE["xs"] if spacing is None else spacing)
+    w.box = lay                 # 挂个名字，调用方直接 w.box.addWidget(...)
+    return w
+
+
 def icon_button(text: str, tip: str = "", parent=None) -> QToolButton:
     """一个只有字的小方按钮（卡片标题行右边那种）。"""
     b = QToolButton(parent)
@@ -490,5 +545,5 @@ def icon_button(text: str, tip: str = "", parent=None) -> QToolButton:
 
 
 __all__ = ["Card", "Divider", "Band", "FormRow", "Switch", "NumberField",
-           "EmptyState", "Chip", "StatCard", "button", "icon_button",
+           "EmptyState", "Chip", "StatCard", "button", "icon_button", "plain",
            "LABEL_W", "ROW_H", "VARIANTS"]

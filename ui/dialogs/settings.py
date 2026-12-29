@@ -12,18 +12,19 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
-    QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
-    QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton, QSpinBox,
-    QTabWidget, QVBoxLayout, QWidget,
+    QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton, QScrollArea,
+    QSpinBox, QTabWidget, QVBoxLayout, QWidget,
 )
 
-from core import discover
+from core import discover, tokens
 from core.infra import config
 from core.client import LLMClient
 from ui.dialogs.mcp_manage import McpDialog
 from ui.dialogs.new_provider import NewProviderDialog
 from ui.views.storage import StoragePanel
 from ui.views.tool_settings import ToolSettingsPanel
+from ui.widgets import kit
 
 
 def _is_download_dir(p) -> bool:
@@ -103,8 +104,27 @@ class SettingsDialog(QDialog):
         self._on_tool_bulk = on_tool_bulk
 
         self.tabs = QTabWidget(self)
-        page_model = QWidget()
-        form = QFormLayout(page_model)
+        # --- 模型页：一页塞 20 多项，摊成一条竖线就是「WinForms 属性面板」。
+        #     按「连接 / 推理 / 行为 / 目录 / 通知」分成五张卡，整页可滚：
+        #     窗口小就滚，不把卡片挤扁；卡片自己不滚，滚的是这一页。
+        page_model = QScrollArea()
+        page_model.setObjectName("settingsScroll")
+        page_model.setWidgetResizable(True)
+        page_model.setFrameShape(QFrame.NoFrame)
+        page_model.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        flow = kit.plain(spacing=tokens.SPACE["md"])
+        fv = flow.box
+        fv.setContentsMargins(tokens.SPACE["md"], tokens.SPACE["md"],
+                              tokens.SPACE["md"], tokens.SPACE["md"])
+        card_conn = kit.Card("连接", note="换服务商只动这一块；模型名、窗口、能力都按模型各记一份")
+        card_think = kit.Card("推理", note="窗口与余量按模型记，切到别的模型会换成它自己的")
+        card_run = kit.Card("行为", note="两个步数不是一回事：一个管单次对话，一个管自治的每一轮")
+        card_dir = kit.Card("目录", note="读、写、列目录都只认这里列出来的目录")
+        card_notify = kit.Card("通知与语音")
+        for cd in (card_conn, card_think, card_run, card_dir, card_notify):
+            fv.addWidget(cd)
+        fv.addStretch(1)
+        page_model.setWidget(flow)
 
         # --- 服务商 ---
         self.combo = QComboBox()
@@ -123,15 +143,12 @@ class SettingsDialog(QDialog):
         rm.setToolTip("删掉当前这个服务商")
         rm.clicked.connect(self._del_provider)
 
-        prow = QHBoxLayout()
-        prow.setContentsMargins(0, 0, 0, 0)
-        prow.setSpacing(6)
-        prow.addWidget(self.combo, 1)
-        prow.addWidget(add)
-        prow.addWidget(rm)
-        pwrap = QWidget()
-        pwrap.setLayout(prow)
-        form.addRow("服务商", pwrap)
+        prow = kit.plain(False, spacing=tokens.SPACE["sm"])
+        prow.box.addWidget(self.combo, 1)
+        prow.box.addWidget(add)
+        prow.box.addWidget(rm)
+        pwrap = prow
+        card_conn.add_row("服务商", pwrap)
 
         self.base = QLineEdit()
         self.model = QComboBox()
@@ -156,13 +173,10 @@ class SettingsDialog(QDialog):
         self.key_clear.setObjectName("ghost")
         self.key_clear.setToolTip("只清这一家的 Key。点「保存」之后才落盘")
         self.key_clear.clicked.connect(self._clear_key)
-        krow = QHBoxLayout()
-        krow.setContentsMargins(0, 0, 0, 0)
-        krow.setSpacing(6)
-        krow.addWidget(self.key, 1)
-        krow.addWidget(self.key_clear)
-        kwrap = QWidget()
-        kwrap.setLayout(krow)
+        krow = kit.plain(False, spacing=tokens.SPACE["sm"])
+        krow.box.addWidget(self.key, 1)
+        krow.box.addWidget(self.key_clear)
+        kwrap = krow
 
         self.temp = QDoubleSpinBox()
         self.temp.setRange(0.0, 2.0)
@@ -172,8 +186,8 @@ class SettingsDialog(QDialog):
         self.timeout.setRange(10, 1800)
         self.timeout.setSuffix(" 秒")
 
-        form.addRow("接口地址", self.base)
-        form.addRow("模型名", self.model)
+        card_conn.add_row("接口地址", self.base)
+        card_conn.add_row("模型名", self.model)
         # 模型名下面这行灰字：只报「线上和本地差几个」，一个字节都不替人写。
         # 全自动对齐故意不做——本地引擎没起的时候服务端清单是空的，
         # 照着它对齐会把整份清单清空，那是灾难。
@@ -181,16 +195,16 @@ class SettingsDialog(QDialog):
         self.models_hint.setWordWrap(True)
         # 颜色交给 QSS 的 #muted：这儿以前硬写 #8b8b8b，换主题时它不会跟着变
         self.models_hint.setObjectName("muted")
-        form.addRow("", self.models_hint)
-        form.addRow("API Key", kwrap)
+        card_conn.add_hint(self.models_hint)
+        card_conn.add_row("API Key", kwrap)
         # Key 下面这行灰字：说清这把 Key 到底从哪来的、能不能用。
         # 「无缘无故失效」十次里有八次是这里——存的是占位符，或者根本读的是环境变量。
         self.key_hint = QLabel("")
         self.key_hint.setWordWrap(True)
         self.key_hint.setObjectName("muted")
-        form.addRow("", self.key_hint)
-        form.addRow("温度", self.temp)
-        form.addRow("超时", self.timeout)
+        card_conn.add_hint(self.key_hint)
+        card_think.add_row("温度", self.temp)
+        card_think.add_row("超时", self.timeout)
 
         # --- 能力：按模型记，不支持就别让它假装能 ---
         self.cap_tools = QCheckBox("支持工具调用（function calling）")
@@ -202,18 +216,15 @@ class SettingsDialog(QDialog):
         self.cap_vision = QCheckBox("能看图（vision）")
         self.cap_vision.setToolTip("能接收图片输入；纯文本模型塞图进去多半直接报错")
 
-        capbox = QWidget()
-        cv = QVBoxLayout(capbox)
-        cv.setContentsMargins(0, 0, 0, 0)
-        cv.setSpacing(4)
+        capbox = kit.plain(spacing=tokens.SPACE["xs"])
         for w in (self.cap_tools, self.cap_json, self.cap_vision):
-            cv.addWidget(w)
-        form.addRow("能力", capbox)
+            capbox.box.addWidget(w)
+        card_think.add_row("能力", capbox)
 
         self.cap_hint = QLabel("按模型记。不确定「支持工具调用」就点下面「探测」，让它自己证明一下。")
         self.cap_hint.setObjectName("muted")
         self.cap_hint.setWordWrap(True)
-        form.addRow("", self.cap_hint)
+        card_think.add_hint(self.cap_hint)
 
         # --- 可访问目录：第一行是主目录，后面几行跟它一样能读写 ---
         roots = [str(self.cfg.get("work_dir") or "")]
@@ -236,19 +247,14 @@ class SettingsDialog(QDialog):
         set_main.setObjectName("ghost")
         set_main.setToolTip("把第一行（主目录）换成别的；后面的行不动")
         set_main.clicked.connect(self._pick_dir)
-        rbtns = QVBoxLayout()
-        rbtns.setContentsMargins(0, 0, 0, 0)
-        rbtns.setSpacing(4)
-        rbtns.addWidget(add_root)
-        rbtns.addWidget(set_main)
-        rbtns.addStretch(1)
-        rrow = QHBoxLayout()
-        rrow.setContentsMargins(0, 0, 0, 0)
-        rrow.setSpacing(6)
-        rrow.addWidget(self.roots, 1)
-        rrow.addLayout(rbtns, 0)
-        rwrap = QWidget()
-        rwrap.setLayout(rrow)
+        rbtns = kit.plain(spacing=tokens.SPACE["xs"])
+        rbtns.box.addWidget(add_root)
+        rbtns.box.addWidget(set_main)
+        rbtns.box.addStretch(1)
+        rrow = kit.plain(False, spacing=tokens.SPACE["sm"])
+        rrow.box.addWidget(self.roots, 1)
+        rrow.box.addWidget(rbtns, 0)
+        rwrap = rrow
 
         roots_hint = QLabel("第一行是主目录；加进来的目录读、写、列目录都认。"
                             "「完全」权限管能不能做，不管能碰哪儿。")
@@ -343,61 +349,51 @@ class SettingsDialog(QDialog):
         self.mem_hint.setWordWrap(True)
 
         # --- 额外目录已并进上面的列表，这里只留最大步数往后 ---
-        form.addRow("可访问目录", rwrap)
-        form.addRow("", roots_hint)
-        form.addRow("最大步数", self.max_steps)
-        form.addRow("", self.steps_hint)
-        form.addRow("自治每轮步数", self.auto_steps)
-        form.addRow("", self.auto_hint)
-        form.addRow("上下文窗口", self.ctx_max)
-        form.addRow("预留回复", self.ctx_reserve)
-        form.addRow("", self.ctx_hint)
-        form.addRow("跨会话记忆", self.mem_mode)
-        form.addRow("", self.mem_hint)
-        form.addRow("", self.shell)
-        form.addRow("托盘气泡", self.notify_tray)
-        form.addRow("提示音", self.notify_sound)
-        form.addRow("朗读语速", self.speak_rate)
+        card_dir.add_row("可访问目录", rwrap)
+        card_dir.add_hint(roots_hint)
+        card_run.add_row("最大步数", self.max_steps)
+        card_run.add_hint(self.steps_hint)
+        card_run.add_row("自治每轮步数", self.auto_steps)
+        card_run.add_hint(self.auto_hint)
+        card_think.add_row("上下文窗口", self.ctx_max)
+        card_think.add_row("预留回复", self.ctx_reserve)
+        card_think.add_hint(self.ctx_hint)
+        card_think.add_row("跨会话记忆", self.mem_mode)
+        card_think.add_hint(self.mem_hint)
+        card_run.add_row("执行命令", self.shell)
+        card_notify.add_row("托盘气泡", self.notify_tray)
+        card_notify.add_row("提示音", self.notify_sound)
+        card_notify.add_row("朗读语速", self.speak_rate)
 
-        # --- 模型页专属的动作：接管 / 探测 / 测试，留在这一页里 ---
-        #     放页签外面会在「工具」页也杵着，跟那一页毫无关系
-        acts = QHBoxLayout()
-        acts.setContentsMargins(0, 0, 0, 0)
-        acts.setSpacing(6)
+        # --- 模型页专属的动作：接管 / 探测 / 同步 / 测试 ---
+        #     以前它们跟「保存/取消」一起挤在页尾，主次不分：一次都没保存过的人
+        #     先去按「测试连接」，测的还是上一份配置。现在放进「连接」这张卡的头部，
+        #     跟它们要动的那几个字段挨着，测试连接是这一页唯一的主按钮。
+        self.test_btn = kit.button("测试连接", "primary")
+        self.test_btn.clicked.connect(self._test)
+        card_conn.head.addWidget(self.test_btn)
 
-        self.takeover_btn = QPushButton("一键接管")
-        self.takeover_btn.setObjectName("ghost")
+        self.takeover_btn = kit.button("一键接管", "ghost")
         self.takeover_btn.setToolTip(
             "拉这个服务商的模型清单、问服务端窗口、实测一次工具调用，\n"
             "然后把模型清单/窗口/能力一次填好——不用一个个手敲")
         self.takeover_btn.clicked.connect(self._takeover)
-        acts.addWidget(self.takeover_btn)
+        card_conn.head.addWidget(self.takeover_btn)
 
-        self.sync_btn = QPushButton("同步列表")
-        self.sync_btn.setObjectName("ghost")
+        self.sync_btn = kit.button("同步列表", "quiet")
         self.sync_btn.setToolTip(
             "只问一件事：这个服务端此刻到底有哪些模型（一条 GET /models，\n"
             "不探窗口、不花工具额度）。\n"
             "对齐后，改名的、下线的就从候选里拿掉，新出的自动补上")
         self.sync_btn.clicked.connect(self._sync_models)
-        acts.addWidget(self.sync_btn)
+        card_conn.head.addWidget(self.sync_btn)
 
-        self.probe_btn = QPushButton("探测工具调用")
-        self.probe_btn.setObjectName("ghost")
+        self.probe_btn = kit.button("探测工具调用", "quiet")
         self.probe_btn.setToolTip(
             "给它一个必须调工具才能回答的问题，看它到底会不会返回 tool_calls。\n"
             "会花一次极小的请求额度")
         self.probe_btn.clicked.connect(self._probe)
-        acts.addWidget(self.probe_btn)
-
-        self.test_btn = QPushButton("测试连接")
-        self.test_btn.setObjectName("ghost")
-        self.test_btn.clicked.connect(self._test)
-        acts.addWidget(self.test_btn)
-        acts.addStretch(1)
-        actwrap = QWidget()
-        actwrap.setLayout(acts)
-        form.addRow("", actwrap)
+        card_conn.head.addWidget(self.probe_btn)
 
         # --- 保存 / 取消：钉在页签下面，三页共用 ---
         btns = QDialogButtonBox(
@@ -407,6 +403,9 @@ class SettingsDialog(QDialog):
         btns.rejected.connect(self.reject)
         btns.button(QDialogButtonBox.Ok).setText("保存")
         btns.button(QDialogButtonBox.Cancel).setText("取消")
+        # 保存是这一屏的主操作：一屏只许一颗实心色，就是它。
+        btns.button(QDialogButtonBox.Ok).setProperty("kitVariant", "primary")
+        btns.button(QDialogButtonBox.Cancel).setProperty("kitVariant", "ghost")
 
         # --- 工具页：分类在左、卡片在右，拨一下立即生效 ---
         # 标题带上当前这档的名字：开关是按服务商分存的，不写清在给谁设

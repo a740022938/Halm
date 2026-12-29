@@ -102,6 +102,16 @@ def main() -> int:
     ok(not hits, "生成的 QSS 里每个颜色都能在 token 里找到出处"
        + (f"（来路不明：{hits[:6]}）" if hits else ""))
 
+    print("— QSS 里引的图片都得真的在盘上 —")
+    # 这条是补一次真坑：图标放在 assets/brand/，而主题按 assets/ 拼路径，
+    # `image:url()` 加载失败是静默的——下拉框没有箭头、勾选框没有对勾，
+    # 界面上只表现为「一个没有箭头的普通输入框」，谁也不会怀疑到路径。
+    urls = re.findall(r'image:\s*url\("([^"]+)"\)', q)
+    missing = [u for u in urls if not Path(u).exists()]
+    ok(urls and not missing, f"QSS 引了 {len(urls)} 张图，全部存在"
+       + (f"（缺：{missing}）" if missing else ""))
+    ok(any("brand" in u for u in urls), "图标确实从 assets/brand/ 取（不是仓库根）")
+
     print("— 深浅两套键必须一样 —")
     ok(set(tokens.LIGHT) == set(tokens.DARK),
        f"键数一致（各 {len(tokens.DARK)} 个）"

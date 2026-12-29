@@ -12,6 +12,10 @@ from core import palette
 
 # 本文件在 ui/theme/ 里，上跳三层才是仓库根：theme -> ui -> 根
 _ASSETS = Path(__file__).resolve().parent.parent.parent / "assets"
+# 图标放在 assets/brand/。以前这里直接拼 assets/arrow-down-dark.svg——那文件不在
+# 根上，`image:url()` 加载失败是**静默的**：下拉框于是没有箭头、勾选框没有对勾，
+# 看上去只是一个「没有箭头的普通输入框」，没人会怀疑到路径上。
+_BRAND = _ASSETS / "brand"
 _scheme = "light"
 # 用户偏好：auto 才去问系统，dark / light 就是定死。
 # 存两件事而不是一件：只存"当前是哪套"的话，系统一换主题用户的选择就被冲掉了，
@@ -136,8 +140,9 @@ def dark_titlebar(win, dark: bool) -> None:
 
 def qss() -> str:
     c = colors()
-    arrow = (_ASSETS / f"arrow-down-{_scheme}.svg").as_posix()
-    check = (_ASSETS / "check.svg").as_posix()
+    arrow = (_BRAND / f"arrow-down-{_scheme}.svg").as_posix()
+    up = (_BRAND / f"chevron-up-{_scheme}.svg").as_posix()
+    check = (_BRAND / "check.svg").as_posix()
     return f"""
 QWidget {{ background:{c['bg']}; color:{c['fg']};
           font-family:"Microsoft YaHei UI"; font-size:14px; }}
@@ -347,6 +352,27 @@ QSpinBox {{ background:{c['input_bg']}; color:{c['fg']};
            border:1px solid {c['input_border']}; border-radius:6px; padding:4px 6px; }}
 QDoubleSpinBox {{ background:{c['input_bg']}; color:{c['fg']};
                  border:1px solid {c['input_border']}; border-radius:6px; padding:4px 6px; }}
+/* 数字框的上下箭头：不重绘就是系统那两块灰疙瘩（用户点名的三个原生控件坑之一）。
+   自己画成一条 16px 窄条 + 两个 10px 的 V，hover 才出浅底。 */
+QSpinBox, QDoubleSpinBox {{ padding-right:18px; }}
+QSpinBox:hover, QDoubleSpinBox:hover {{ border-color:{c['accent']}; }}
+QSpinBox:focus, QDoubleSpinBox:focus {{ border-color:{c['accent']}; }}
+QSpinBox::up-button, QDoubleSpinBox::up-button {{
+    subcontrol-origin:border; subcontrol-position:top right; width:16px;
+    height:50%; border:none; background:transparent; }}
+QSpinBox::down-button, QDoubleSpinBox::down-button {{
+    subcontrol-origin:border; subcontrol-position:bottom right; width:16px;
+    height:50%; border:none; background:transparent; }}
+QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,
+QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {{
+    background:{c['ghost_hover']}; border-radius:3px; }}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{
+    image:url("{up}"); width:10px; height:10px; }}
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
+    image:url("{arrow}"); width:10px; height:10px; }}
+QSpinBox::up-arrow:disabled, QDoubleSpinBox::up-arrow:disabled,
+QSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:disabled {{
+    image:none; }}
 QComboBox {{ background:{c['input_bg']}; color:{c['fg']};
             border:1px solid {c['input_border']}; border-radius:6px; padding:5px 8px; }}
 QComboBox:hover {{ border-color:{c['accent']}; }}
@@ -569,6 +595,12 @@ QWidget#kitRowHolder {{ background:transparent; }}
 /* 卡片里的裸 QWidget 会吃全局 QWidget 的 bg，在卡片中间刷出一条页面底色
    （看着像卡片被横切）。容器一律用 kit.Band，它带这个名字，声明透明。 */
 QWidget#kitBand {{ background:transparent; }}
+/* kit.plain() 造的容器：卡片里装一组控件（勾选组、路径框 + 按钮那一排）。 */
+QWidget#kitPlain {{ background:transparent; }}
+/* 设置页整页可滚：滚的是这一页，卡片本身不滚。底留页面色，不自带边框。 */
+QScrollArea#settingsScroll {{ background:{c['bg']}; border:none; }}
+/* 滚动区的视口是 Qt 自己造的 QWidget，不吃上面的透明规则，单独给底色 */
+QWidget#qt_scrollarea_viewport {{ background:{c['bg']}; }}
 QLabel#kitRowLabel {{ color:{c['ghost_fg']}; font-size:12px; }}
 QLabel#kitRowHint {{ color:{c['muted']}; font-size:11px; }}
 QFrame#kitDivider {{ background:{c['hr']}; border:none; }}
