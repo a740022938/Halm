@@ -126,6 +126,15 @@ chk("find 不认识的码也不炸",
 chk("find 瞎串给 known=False",
     KERNELS.commands().send("find", code="瞎写")["known"] is False)
 
+# ---------- 6. 接线护栏：主窗口不再自己 new 视图页 ----------
+mw = (ROOT / "ui" / "shell" / "main_window.py").read_text(encoding="utf-8")
+chk("主窗口不再直接 import 视图页",
+    not any(f"from ui.views.{m} import" in mw for m in
+            ("plan", "jobs", "autonomous", "info")))
+chk("主窗口不再自己 new 视图页",
+    not any(f"{cls}(" in mw for cls in ("PlanPanel", "JobsPanel", "AutonomousPanel", "InfoPanel")))
+chk("主窗口从注册表取面板", "PANELS.make(" in mw and "panels_builtin()" in mw)
+
 ok = all(checks)
 print(f"\n面板与门面测试 {sum(checks)}/{len(checks)}:", "通过" if ok else "失败")
 sys.exit(0 if ok else 1)

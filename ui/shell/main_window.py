@@ -19,10 +19,7 @@ from core.phone import PhoneServer, netutil
 from core.session import Session
 from ui.theme import theme
 from ui.shell.controller import Controller
-from ui.views.autonomous import AutonomousPanel
-from ui.views.info import InfoPanel
-from ui.views.jobs import JobsPanel
-from ui.views.plan import PlanPanel
+from ui.shell.panels import REGISTRY as PANELS, builtin as panels_builtin
 from ui.shell.sidebar import Sidebar
 from ui.widgets import chat_view
 from ui.widgets.chat_view import ChatView
@@ -71,6 +68,9 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         super().__init__()
         self.setWindowTitle(f"{config.APP_NAME} v{config.APP_VERSION}")
         self.resize(*self._window_size())
+
+        # 面板清单先备好（幂等）：S7l 起右栏那几页都从注册表取，不再各自 import
+        panels_builtin()
 
         self.cfg = config.load()
         # 插头老配置升一次级（补 owner/sample、health 折成 deps）。幂等：没动过就不写盘，
@@ -518,7 +518,9 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         # ① 进度 = 计划 + 任务。它们答的是同一个问题「这活儿走到哪了」：
         #    计划是模型自己排的步骤，任务是后台在跑的活。分成两个面板，
         #    等于让用户在两个都关着的盒子里找同一件事。
-        self.plan = PlanPanel()
+        # 面板一律从注册表取（S7l）：摆哪、什么顺序、有没有占位，都由
+        # `ui/shell/panels.py` 那份清单说了算；这里只负责连线与布局。
+        self.plan = PANELS.make("plan")
         self.plan.changed.connect(self._fit_plan_view)
         self.plan.changed.connect(self._sync_plan_badge)
         self.plan.changed.connect(self._follow_plan)   # 有计划就把收着的右栏叫出来
@@ -530,7 +532,7 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         self.plan_view.setWidget(self.plan)
         self.plan_view.setMaximumHeight(150)
 
-        self.task_list = JobsPanel()
+        self.task_list = PANELS.make("jobs")
         self.task_list.changed.connect(self._on_tasks_changed)
         self.task_list.ask_model.connect(self.ask_about_job)
         self.task_view = QScrollArea()
@@ -545,7 +547,7 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         pv.setSpacing(6)
         pv.addWidget(self.plan_view, 0)
         pv.addWidget(self.task_view, 1)
-        self.auto_panel = AutonomousPanel()
+        self.auto_panel = PANELS.make("autonomous")
         self.auto_panel.delete_requested.connect(self._on_panel_delete_auto)
         self.auto_panel.open_observer.connect(self._open_observer)
         self.auto_panel_box = Panel("自治任务", self.auto_panel, expanded=False)
@@ -589,7 +591,7 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         # ② 运行信息：退休。Token / 上下文 / 工具数属于「要查才查」的东西，
         #    不值得常驻一列——真正随时要看的（模型、能不能用）已经在顶栏了。
         #    对象留着不删：`_update_info` 照常写，将来想恢复一行 show() 就行。
-        self.info = InfoPanel()
+        self.info = PANELS.make("info")
         self.info_panel = Panel("运行信息", self.info, expanded=False)
         self.info_panel.hide()
 

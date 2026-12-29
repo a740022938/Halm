@@ -37,7 +37,8 @@
 | S7i | 事件总线与命令口（D03）：`core/runtime/bus.py` 的 `Bus`（seq/ts、每会话环形缓冲 500 条、`subscribe(sid=)`、`since()` 补课、订阅方出错只记账）+ `Commands`（未注册明确 `KeyError`）；`BROKER` 发 `turn_started`/`turn_finished`（跑崩也发带 `error`）；`Agent` 的 emit 经 `_tee` 进总线并补 `sid/turn_id`；手机层改订阅总线、换会话换订阅 | 已完成（`test_bus` 26/26（含真跑一轮 9 条事件全带 sid/turn_id）；关联 9 支全绿；全量第一轮红 1（新兜底未标记）→ 补理由后 181 全绿 420s） | 12-29 13:30 | 12-29 14:05 | [S7i-事件总线与命令口](S7i-事件总线与命令口.md) |
 | S7j | 可观测性（D11/E02）：`core/infra/errcode.py` 稳定错误码（`HALM-E-` + 出错点 sha1 前 8 位，非递增号）；`problem()` 行尾缀码并返码、`ON_PROBLEM` 回调槽；`core/runtime/observe.py` 的 `Tracer` 订阅总线写 `var/log/trace/<sid>.jsonl`（正文只记长度）+ `metrics.jsonl` 一轮一行 + `errors.jsonl`；`find(code)` 翻码回原文 | 已完成（`test_observe` 31/31；关联 9 支全绿；全量见 §6.1） | 12-29 14:10 | 12-29 15:05 | [S7j-可观测性](S7j-可观测性.md) |
 | S7l-1 | 内核门面与面板注册表（U01/U02 地基）：`ui/shell/adapter.py` 只读门面（事件/会话/叫停/指标/错误码/能力域，**不 import Qt、不造 Agent**）；`ui/shell/panels.py` 的 `PanelSpec`+`PanelRegistry`（planned 一等公民、`make()` 三种结果、惰性工厂）；`PlaceholderCard` 占位卡 + QSS 三条；命令口补六条默认命令 | 已完成（`test_panels` 30/30（含 AST 护栏）；关联 11 支全绿；全量见 §6.1） | 12-29 15:10 | 12-29 16:05 | [S7l-1-内核门面与面板注册表](S7l-1-内核门面与面板注册表.md) |
-| S7l-2…S7n | 接线/主题抽离 → 引擎抽象 → 视图迁移（以 `docs/architecture/架构方案-v1.3-定稿-2026-12-29.md` §8 为准） | 未开始 | | | 逐段另立日志 |
+| S7l-2 | 右栏改从注册表取面板（U02 接线）：`main_window` 删掉四条 `from ui.views… import`，四页改 `PANELS.make(id)`（属性名与信号连线不动）；接线护栏进测试（不 import 视图页 / 不自己 new / 确实走注册表） | 已完成（`test_panels` 33/33；真机截图与改动前一致；全量见 §6.1） | 12-29 16:10 | 12-29 16:45 | [S7l-2-右栏改从注册表取面板](S7l-2-右栏改从注册表取面板.md) |
+| S7m…S7n | 引擎抽象 → 视图迁移（以 `docs/architecture/架构方案-v1.3-定稿-2026-12-29.md` §8 为准） | 未开始 | | | 逐段另立日志 |
 
 ## 使用规范
 
