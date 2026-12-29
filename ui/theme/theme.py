@@ -558,6 +558,77 @@ QProgressBar#meter {{ background:{c['ghost_bg']}; border:none; border-radius:3px
 QProgressBar#meter::chunk {{ background:{c['accent']}; border-radius:3px; }}
 QProgressBar#meter[hot="true"]::chunk {{ background:{c['warn']}; }}
 
+/* ======== 拼装件（S7o-2 · ui/widgets/kit.py）========
+   新页面共用这一套长相。以前每页各写一段 QSS，同一件事长出三种样子。
+   一律按 objectName / 动态属性选样式，不许对单个控件 setStyleSheet。 */
+QFrame#kitCard {{ background:{c['card_bg']}; border:1px solid {c['card_border']};
+                 border-radius:12px; }}
+QLabel#kitCardTitle {{ font-size:13px; font-weight:600; }}
+QLabel#kitCardNote {{ color:{c['muted']}; font-size:11px; }}
+QWidget#kitRowHolder {{ background:transparent; }}
+/* 卡片里的裸 QWidget 会吃全局 QWidget 的 bg，在卡片中间刷出一条页面底色
+   （看着像卡片被横切）。容器一律用 kit.Band，它带这个名字，声明透明。 */
+QWidget#kitBand {{ background:transparent; }}
+QLabel#kitRowLabel {{ color:{c['ghost_fg']}; font-size:12px; }}
+QLabel#kitRowHint {{ color:{c['muted']}; font-size:11px; }}
+QFrame#kitDivider {{ background:{c['hr']}; border:none; }}
+QFrame#kitEmpty {{ background:transparent; border:1px dashed {c['border']};
+                   border-radius:12px; }}
+QLabel#kitEmptyGlyph {{ color:{c['dot_idle']}; font-size:20px; }}
+QLabel#kitEmptyTitle {{ color:{c['ghost_fg']}; font-size:13px; font-weight:600; }}
+QLabel#kitEmptyNote {{ color:{c['muted']}; font-size:11px; }}
+/* 胶囊按风险着色：只读灰 / 写蓝 / 执行琥珀 / 危险红。
+   橙色在这套界面里固定是 warn，不许借去当「可以写」。 */
+QLabel#kitChip {{ background:{c['ghost_bg']}; border-radius:5px; padding:1px 7px;
+                 font-size:11px; color:{c['muted']}; }}
+QLabel#kitChip[tone="read"] {{ color:{c['ok']}; }}
+QLabel#kitChip[tone="write"] {{ color:{c['accent']}; }}
+QLabel#kitChip[tone="exec"] {{ color:{c['warn']}; }}
+QLabel#kitChip[tone="danger"] {{ color:{c['err']}; }}
+QFrame#kitStat {{ background:{c['card_bg']}; border:1px solid {c['card_border']};
+                 border-radius:12px; }}
+QLabel#kitStatNum {{ font-size:20px; font-weight:600; }}
+QLabel#kitStatCap {{ color:{c['muted']}; font-size:11px; }}
+/* 数字框：外框画描边，里面的 spin 与两颗步进键都透明，
+   原生上下箭头由 setButtonSymbols(NoButtons) 关掉——那两个小方块深色下几乎看不见。 */
+QFrame#kitNum {{ background:{c['input_bg']}; border:1px solid {c['input_border']};
+                border-radius:6px; }}
+QFrame#kitNum:hover {{ border-color:{c['accent']}; }}
+QSpinBox#kitSpin {{ background:transparent; border:none; font-size:13px;
+                   padding:0 2px; }}
+QToolButton#kitStep {{ background:transparent; border:none; color:{c['muted']};
+                      font-size:12px; padding:0; border-radius:4px; }}
+QToolButton#kitStep:hover {{ background:{c['ghost_hover']}; color:{c['fg']}; }}
+QToolButton#kitStep:disabled {{ color:{c['dot_idle']}; }}
+QToolButton#kitIconBtn {{ background:transparent; border:none; color:{c['muted']};
+                         font-size:12px; border-radius:4px; }}
+QToolButton#kitIconBtn:hover {{ background:{c['ghost_bg']}; color:{c['accent']}; }}
+/* 按钮四种语义。主操作一屏只许一颗（primary）；会删东西的才用 danger。 */
+QPushButton[kitVariant="primary"] {{ background:{c['accent']}; color:{c['on_accent']};
+                                    border:none; border-radius:6px; padding:7px 16px;
+                                    font-size:13px; }}
+QPushButton[kitVariant="primary"]:hover {{ background:{c['accent_hover']}; }}
+QPushButton[kitVariant="primary"]:disabled {{ background:{c['accent_disabled']};
+                                              color:{c['muted']}; }}
+QPushButton[kitVariant="primary"]:focus {{ border:1px solid {c['on_accent']}; }}
+QPushButton[kitVariant="ghost"] {{ background:{c['ghost_bg']}; color:{c['ghost_fg']};
+                                  border:none; border-radius:6px; padding:7px 14px;
+                                  font-size:13px; }}
+QPushButton[kitVariant="ghost"]:hover {{ background:{c['ghost_hover']}; color:{c['fg']}; }}
+QPushButton[kitVariant="ghost"]:disabled {{ background:{c['ghost_bg']}; color:{c['muted']}; }}
+QPushButton[kitVariant="quiet"] {{ background:transparent; color:{c['muted']};
+                                  border:none; border-radius:6px; padding:5px 8px;
+                                  font-size:12px; }}
+QPushButton[kitVariant="quiet"]:hover {{ background:{c['ghost_bg']}; color:{c['accent']}; }}
+QPushButton[kitVariant="quiet"]:disabled {{ color:{c['dot_idle']}; }}
+QPushButton[kitVariant="danger"] {{ background:{c['ghost_bg']}; color:{c['err_btn']};
+                                   border:1px solid {c['border']}; border-radius:6px;
+                                   padding:7px 14px; font-size:13px; }}
+QPushButton[kitVariant="danger"]:hover {{ background:{c['err_btn']};
+                                         color:{c['on_accent']}; border-color:{c['err_btn']}; }}
+QPushButton[kitVariant="danger"]:disabled {{ background:{c['ghost_bg']};
+                                            color:{c['muted']}; border-color:{c['border']}; }}
+
 QStatusBar {{ background:{c['bg']}; }}
 QStatusBar::item {{ border:none; }}
 

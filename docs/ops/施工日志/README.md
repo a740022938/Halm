@@ -41,7 +41,8 @@
 | S7m-1 | 引擎抽象地基（E1/E2）：`core/infra/engine.py` → 包（`_endpoint.py` 原样搬、`__init__` re-export 老 API）；`manifest.py` 字段校验 + `${ROOT}/${MODELS}` 占位；`registry.py` 扫 json（坏一份记一份、重名拒收、`order()` 拓扑排序报环）；`manifests/llama-server.json`、`sd-server.json` | 已完成（`test_engine_manifest` 33/33；关联 10 支全绿；未接管进程，起停留 S7m-2） | 12-29 16:50 | 12-29 17:40 | [S7m-1-引擎抽象与manifest](S7m-1-引擎抽象与manifest.md) |
 | S7k | 按需扩展（E01/E04）：**按方案留白，不建 `apps/`**——现在只有一件真实业务，空目录会被误当承诺；契约已有三处落点（能力域声明 S7g / 面板注册表 S7l / 引擎 manifest S7m-1）。触发条件与最小形状写进 `docs/architecture/S7k-按需扩展留白-2026-12-29.md` | 已完成（留白决策 + 触发条件；无代码变更，故不打 tag） | 12-29 17:45 | 12-29 17:50 | [S7k-按需扩展留白](../architecture/S7k-按需扩展留白-2026-12-29.md) |
 | S7o-1 | 设计系统地基（UI 换皮第一铲，只动地基不动页面）：`core/tokens.py` 成为**颜色唯一来源**（DARK/LIGHT 各 46 键 + 字阶 5/间距 6/圆角 4/动效 6 档 + 三族字体）；`core/palette.py` 降为读取层（老键名全保留）；`ui/theme/motion.py` 动效基座（`MOTION.ms()` 关掉返 0、`follow_system()` 读系统设置）；`ui/` 里 11 处硬写白色与 3 处自绘兜底色收进 token；`tests/test_tokens.py` 14 项护栏（ui/ 无十六进制、QSS 每个 hex 须有出处、深浅键集相等） | 已完成（`test_tokens` 14/14；全量 189 支全绿 415s；修前红 1 支 `test_silent_audit`，见日志 §3.7） | 12-29 14:05 | 12-29 14:46 | [S7o-1-设计系统地基](S7o-1-设计系统地基.md) |
-| S7o-2…S7o-n | 设计系统上层：`ui/widgets/kit.py`（Card/FormRow/Switch/NumberField/EmptyState/Button 变体）→ 能力页 → 设置页五卡片 → 自治弹窗 → 引擎/插件页拆分；字阶护栏随组件一起上 | 未开始 | | | 逐段另立日志 |
+| S7o-2 | 拼装件（`ui/widgets/kit.py`）：`Card`（标题/说明/正文，`add_row` 直出表单行）、`FormRow`（标签定宽 132 + 说明缩进）、`Switch`（36×20 自绘，程序设值不播、用户拨动才播、`MOTION.off()` 直接终态）、`NumberField`（关原生箭头 + 自画步进 + 单位）、`EmptyState`（虚线框）、`Chip`（四色风险）、`StatCard`（数字 + 右下小折线）、`button()` 四变体、`Band`（卡片内透明横排容器）；QSS 加 18 条选择器，全走 token | 已完成（`test_kit` 76/76；关联 9 支全绿 7s；全量 190 支全绿 407s） | 12-29 14:46 | 12-29 14:58 | [S7o-2-拼装件](S7o-2-拼装件.md) |
+| S7o-3…S7o-n | 页面换皮：设置页五卡片重排（模型/工具/存储/接口/自治）→ 能力页（`capability` 面板）→ 自治弹窗 → 引擎/插件页拆分 → 主窗口三栏；字阶护栏随页面一起收 | 未开始 | | | 逐段另立日志 |
 | S7m-2…S7n | supervisor 接管引擎起停 → 视图迁移（以 `docs/architecture/架构方案-v1.3-定稿-2026-12-29.md` §8 为准） | 未开始 | | | 逐段另立日志 |
 
 ## 使用规范
