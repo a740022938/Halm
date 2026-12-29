@@ -13,6 +13,8 @@
     binary   引擎包里那个可执行文件名（如 llama-server.exe）；S7m-2c 起，真实
              server_path 由「激活指针的 tag-variant 目录 + binary」推导，不再手写
     args     参数列表（支持同样的占位）
+    params   可调参数：一段 [{key,label,type,arg,default,...}]，界面上照它长表单，
+             改完的值由 `params.build_args()` 拼到 args 后面（S7m-2c-3）
     port     监听端口（健康探测按它拼 url）
     health   健康路径，默认 /health
     cwd      工作目录（可选，支持占位）
@@ -29,6 +31,8 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from core.infra.engine import params as pm
 
 KINDS = ("llm", "image", "audio", "other")
 STOPS = ("kill", "ctrl_c", "manual")
@@ -53,6 +57,7 @@ class Manifest:
     exe: str = ""
     binary: str = ""
     args: tuple = ()
+    params: tuple = ()      # 可调参数（core.infra.engine.params.Param），空＝这台不开放
     port: int = 0
     health: str = "/health"
     cwd: str = ""
@@ -92,6 +97,10 @@ class Manifest:
         deps = raw.get("deps") or []
         if not isinstance(deps, list):
             raise ManifestError(f"{name}：deps 必须是列表")
+        try:
+            params = pm.parse(raw.get("params"), owner=name)
+        except pm.ParamError as e:
+            raise ManifestError(str(e)) from None
         env = raw.get("env") or {}
         if not isinstance(env, dict):
             raise ManifestError(f"{name}：env 必须是对象")
@@ -102,6 +111,7 @@ class Manifest:
             exe=_expand(str(raw.get("exe") or ""), root, models),
             binary=str(raw.get("binary") or "").strip(),
             args=tuple(_expand(str(a), root, models) for a in args),
+            params=params,
             port=port,
             health=str(raw.get("health") or "/health"),
             cwd=_expand(str(raw.get("cwd") or ""), root, models),
@@ -124,11 +134,18 @@ class Manifest:
             return []
         return [self.exe, *self.args]
 
+    def command_with(self, values: dict = None) -> list:
+        """带上可调参数的命令行：`params` 的值拼在 `args` 后面（后写的压住先写的）。"""
+        if not self.exe:
+            return []
+        return [self.exe, *pm.build_args(self.params, values, self.args)]
+
     def brief(self) -> dict:
         return {"name": self.name, "label": self.label, "kind": self.kind,
                 "port": self.port, "health": self.health, "deps": list(self.deps),
                 "stop": self.stop, "note": self.note, "managed": bool(self.exe),
-                "binary": self.binary}
+                "binary": self.binary,
+                "params": [p.brief() for p in self.params]}
 
 
 def load(path, root=None, models=None) -> Manifest:

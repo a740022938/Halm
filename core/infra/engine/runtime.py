@@ -18,6 +18,7 @@ import os
 import subprocess
 
 from core.infra import engine
+from core.infra.engine import params as pm
 from core.infra.supervisor import NEVER, Service
 
 _CREATIONFLAGS = 0
@@ -31,13 +32,31 @@ _READY_STATES = ("ok", "loading")     # 端口有应答就算「活着」；load
 class EngineProcess:
     """一台自管引擎的进程句柄 + 起 / 停 / 健康。三个方法签名正好喂给 supervisor.Service。"""
 
-    def __init__(self, engine, manager=None, timeout: float = 5.0):
+    def __init__(self, engine, manager=None, timeout: float = 5.0, values: dict = None):
         self.engine = engine
         self.manager = manager
         self.timeout = float(timeout or 5.0)
+        self.values = values        # 可调参数；None = 读 manager 上存的那份
         self._proc = None
 
     # ---------- 命令行 ----------
+
+    def _values(self) -> dict:
+        """这一台现在该用的参数：显式给 > manager 存的 > manifest 默认。"""
+        if self.values is not None:
+            return dict(self.values)
+        if self.manager is not None:
+            got = self.manager.load_params(self.engine.manifest.name)
+            if got:
+                return got
+        return {}
+
+    def _tail(self) -> list:
+        """args + 可调参数拼出来的那一段（两边的拼法只有一套，走 params.build_args）。"""
+        mf = self.engine.manifest
+        if not mf.params:
+            return list(mf.args)
+        return pm.build_args(mf.params, self._values(), mf.args)
 
     def command(self):
         """拼起这台引擎的命令行。激活指针的 server_path 优先，回退 manifest.exe。
@@ -45,15 +64,16 @@ class EngineProcess:
         返回 list 或 None（None = 没装这一版、exe 又不存在，起不了）。
         """
         mf = self.engine.manifest
+        tail = self._tail()
         if self.manager:
             ptr = self.manager.current(mf.name)
             if ptr and ptr.get("tag") and ptr.get("variant") and mf.binary:
                 sp = self.manager.resolve_server_path(
                     mf.name, ptr["tag"], ptr["variant"], mf.binary)
                 if sp and os.path.isfile(sp):
-                    return [str(sp), *mf.args]
+                    return [str(sp), *tail]
         if mf.exe and os.path.isfile(mf.exe):
-            return mf.command()
+            return [mf.exe, *tail]
         return None
 
     # ---------- 三个钩子 ----------

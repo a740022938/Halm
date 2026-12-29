@@ -187,6 +187,26 @@ QLabel#lamp[state="loading"] {{ color:{c['warn']}; font-size:11px; }}
 QLabel#lamp[state="error"] {{ color:{c['err']}; font-size:11px; }}
 QLabel#lamp[state="down"] {{ color:{c['dot_idle']}; font-size:11px; }}
 QLabel#lamp {{ font-size:11px; padding:0; }}
+/* 引擎中心那张卡（S7m-2c-3）：灯大一号、名字比卡题更重，值走 12px。
+   参数表单和卡片要能一眼分出「这是哪台引擎」，靠的是这一档 15px 的名字；
+   值一律 12px，跟 muted 的标签同号，行才对得齐。 */
+QLabel#engineName {{ font-size:15px; font-weight:600; }}
+QLabel#engineVal {{ font-size:12px; }}
+QLabel#engineVer {{ font-size:12px; font-weight:600; }}
+QLabel#engineDot {{ font-size:13px; padding:0; }}
+QLabel#engineDot[state="ok"] {{ color:{c['ok']}; }}
+QLabel#engineDot[state="loading"] {{ color:{c['warn']}; }}
+QLabel#engineDot[state="error"] {{ color:{c['err']}; }}
+QLabel#engineDot[state="down"] {{ color:{c['dot_idle']}; }}
+/* 运行态胶囊：绿=在跑、灰=停着、琥珀=正在起。跟顶栏那盏灯同一套语义。 */
+QLabel#engineState {{ font-size:11px; padding:2px 9px; border-radius:9px; }}
+QLabel#engineState[state="ok"] {{ color:{c['ok']}; background:{c['ok_bg']}; }}
+QLabel#engineState[state="loading"] {{ color:{c['warn']}; background:{c['ghost_bg']}; }}
+QLabel#engineState[state="down"] {{ color:{c['muted']}; background:{c['ghost_bg']}; }}
+QLabel#engineState[state="error"] {{ color:{c['err']}; background:{c['err_bg']}; }}
+/* 当前激活版那格「当前」：蓝底淡蓝，跟操作按钮区分开——它不是按钮。 */
+QLabel#engineChip {{ font-size:11px; padding:1px 8px; border-radius:8px;
+                     color:{c['accent']}; background:{c['accent_soft']}; }}
 QLabel#groupTitle {{ color:{c['muted']}; font-size:11px; font-weight:600;
                     padding:8px 0 1px 2px; }}
 /* 右栏「进度」里那两节（定时任务 / 流程）的分节标题：跟正文同色同号的 11px muted

@@ -30,7 +30,7 @@ def ok(cond, msg):
 
 
 UI = ROOT / "ui"
-PKGS = {"shell": 24, "views": 8, "widgets": 15, "dialogs": 10, "theme": 2}
+PKGS = {"shell": 24, "views": 8, "widgets": 16, "dialogs": 11, "theme": 2}
 # S7o-14：views +1（capability —— 能力页：8 个域 / 85 个工具的只读清点页）。
 # S7o-15：dialogs +1（auto_new —— 新建自治任务：示例 + 三步说明 + 边界提示）。
 # S7o-16：dialogs +2（auto_pick —— 未完成任务选择 + 恢复核对；confirm —— 通用确认框）。
@@ -40,6 +40,8 @@ PKGS = {"shell": 24, "views": 8, "widgets": 15, "dialogs": 10, "theme": 2}
 # 之后：widgets +1（flash —— 复制成功的字闪）、theme +1（motion 动效基座）；
 # S7o-2：widgets +1（kit —— 卡片/表单行/开关/数字框/空态/胶囊/统计卡/按钮变体）。
 # S7o-5：dialogs +1（engine_center —— 启动器从插件页搬出去，独立成「引擎与启动器」）。
+# S7m-2c-3：widgets +1（engine_card —— 一台引擎一张卡）、dialogs +1（engine_params ——
+#           照清单的 params 段长出来的参数页）。
 # 数字只许「因为明确加了一页/一层」才动，并在提交说明里写清加了哪一个——
 # 它挡的是「模块凭空消失」，不是挡新增。
 

@@ -1,68 +1,463 @@
-"""引擎中心：把「外部服务怎么叫起来」从插件页独立出来。
+"""引擎中心：壳自己管的引擎（装了几版、怎么跑）+ 别人的启动器（只替你点一下）。
 
-第七十几刀把「起引擎」从程序里拆出去以后，挂上来的是一台台桌面启动器
-（`ui/widgets/launch_bar.py`）。它一直摆在第三方插件页的最上面——那是个误会：
-插件是「Agent 多一双手」，启动器是「把别人的服务叫起来」，两件事挤在一页，
-上半截是进程开关、下半截是工具权限，谁都不完整。
+这一页在 S7m-2c-3 分成上下两段，因为它们**不是一类东西**：
 
-这一页只管启动器：装了哪些、起没起、起完把端点切给谁。插件页留一颗按钮进来。
+* **自管引擎**——壳下载/切版/起停的那几台（llama-server、sd-server）。有版本、
+  有参数、有激活指针；「启动」是壳自己 `Popen` 起、留句柄、`stop` 时握句柄关。
+* **外部启动器**——桌面上那些 `.vbs/.bat/.lnk`（Strata 之类）。壳只负责「交给系统跑」，
+  不握句柄；起没起来看端点，停只能按端口找监听者关（`core.launchers.close`）。
+
+以前这两摊挤在插件页顶上（`LauncherBar`），于是「我起了一个进程」和
+「我给了 Agent 一双手」在同一块里，谁都不完整。S7m-2a 起就在往这一页收，2c-3 补齐了
+上半段（卡片、版本、参数、探活、计时）。
+
+**这页只做「管」，不做「装」**：下载/升级是 2c-4 的事（要 release 清单与镜像），
+所以「还没装」的卡上是灰色的「启动」加一句「往 engines/<name>/ 里放一版」——
+不摆一颗按不动的按钮骗人。
 """
+from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QVBoxLayout
+import os
+import time
+from pathlib import Path
 
-from core import tokens
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
+from PySide6.QtWidgets import (QDialog, QFrame, QLabel, QMessageBox,
+                               QScrollArea, QVBoxLayout, QWidget)
+
+from core import launchers, tokens
+from core.infra import config, engine
+from core.infra.engine import overview as ov
 from ui.widgets import kit
+from ui.widgets.engine_card import EngineCard, hms
 from ui.widgets.launch_bar import LauncherBar
+
+PROBE_MS = 2000          # 探活间隔：跟顶栏那盏灯一个节奏
+TICK_MS = 1000           # 计时刷新
+
+
+class _Probe(QThread):
+    """后台探一遍所有自管引擎。界面不等端口，起没起来由它回填。"""
+
+    done = Signal(dict)                 # {name: (state, detail)}
+
+    def __init__(self, rows: list, parent=None):
+        super().__init__(parent)
+        self.rows = list(rows or ())
+
+    def run(self) -> None:
+        out = {}
+        for name, url in self.rows:
+            if not url:
+                out[name] = ("down", "没配端口")
+                continue
+            h = engine.health(url, timeout=1.0)
+            st = str(h.get("state") or "down")
+            detail = str(h.get("detail") or "")
+            out[name] = (st, detail)
+        self.done.emit(out)
 
 
 class EngineCenter(QDialog):
-    """引擎与启动器。`on_switch` 原样往下传：那颗「切过去」只改设置里的下拉。"""
+    """引擎中心。`cfg` 是设置里那份（读 models_dir / launchers）。"""
 
-    def __init__(self, cfg: dict, parent=None, on_switch=None):
+    def __init__(self, cfg: dict = None, parent=None, on_switch=None, manager=None):
         super().__init__(parent)
-        self.setWindowTitle("引擎与启动器")
-        self.setMinimumSize(760, 320)
-        self.resize(860, 380)
-        self.cfg = cfg
-        self.bar = LauncherBar(cfg, self, on_switch=on_switch)
+        self.setWindowTitle("引擎中心")
+        self.setMinimumSize(820, 560)
+        self.resize(1000, 820)
 
+        self.cfg = cfg if isinstance(cfg, dict) else {}
+        self.on_switch = on_switch
+        self.mgr = manager or engine.EngineManager()
+        models = self.cfg.get("models_dir") or config.DEFAULTS["models_dir"]
+        self.reg = engine.load(models=models)
+        self._procs: dict = {}          # name -> EngineProcess（自己起的那几台）
+        self._states: dict = {}         # name -> (state, detail)
+        self._started: dict = {}        # name -> monotonic 起跑时刻
+        self.cards: dict = {}
+        self._items: list = []          # 上次重建的总览：探活与指标都读它，别每 2s 重扫磁盘
+        self._urls: dict = {}           # name -> 探活地址（只收装上版本的那几台）
+        self._probe = None
+        self._closing = False
+
+        self._draw()
+        self._rebuild()
+        self._probe_now()
+
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._probe_now)
+        self._timer.start(PROBE_MS)
+        self._tick = QTimer(self)
+        self._tick.timeout.connect(self._paint_uptime)
+        self._tick.start(TICK_MS)
+
+    # ---------- 画 ----------
+
+    def _draw(self) -> None:
         root = QVBoxLayout(self)
-        # S7o-20：页边跟设置、插件管理、任务日志这一族大窗一致（12），
-        # 标题走 dlgTitle。原先是 16 页边 + `pageTitle`——那个 objectName 在
-        # theme.py 里根本没有规则，标题一直悄悄掉回 13px 默认档。
         root.setContentsMargins(tokens.SPACE["md"], tokens.SPACE["md"],
                                 tokens.SPACE["md"], tokens.SPACE["md"])
         root.setSpacing(tokens.SPACE["md"])
 
-        title = QLabel("引擎与启动器")
-        title.setObjectName("dlgTitle")
-        root.addWidget(title)
-        note = QLabel("这里管的是「这个程序之外」的进程：本机模型、外部服务。"
-                      "点「启动」只是交给系统去跑，程序不等它的输出；"
-                      "起没起来看那颗点——配了探活地址就每 2 秒问一次 /health。"
-                      "起完要换端点，点「切过去」只改设置里那个下拉，点保存才真生效。")
-        note.setObjectName("muted")
-        note.setWordWrap(True)
-        root.addWidget(note)
+        top = kit.Band(spacing=8)
+        top.add(self._title())
+        top.stretch()
+        self.check_btn = kit.button("环境自检", "ghost")
+        self.check_btn.clicked.connect(self._selfcheck)
+        top.add(self.check_btn)
+        self.dir_btn = kit.button("打开引擎目录", "ghost")
+        self.dir_btn.clicked.connect(self._open_root)
+        top.add(self.dir_btn)
+        root.addWidget(top)
+        root.addWidget(self._muted(
+            "下载、切版、回滚、起停都在这页；模型权重仍放 "
+            f"{self.cfg.get('models_dir') or config.DEFAULTS['models_dir']}，"
+            f"引擎自己住 {self._root_hint()}。"))
 
-        # 不再套一层 kit.Card：启动器那块自己就是 QFrame#panel（自带标题行和说明），
-        # 外面再包一张卡就是框里套框，两个圆角还差 4px。
-        root.addWidget(self.bar)
+        self.stats = kit.Band(spacing=10)
+        self.stat_cards = []
+        for cap in ("在跑 / 已装", "版本占用", "版本份数", "外部启动器"):
+            sc = kit.StatCard("—", cap)
+            sc.setFixedHeight(84)
+            self.stat_cards.append(sc)
+            self.stats.add(sc, 1)
+        root.addWidget(self.stats)
 
-        root.addStretch(1)
-        foot = QHBoxLayout()
-        foot.addStretch(1)
+        # 滚动区：引擎卡有几台就多长，不挤在一屏里
+        holder = QWidget()
+        holder.setObjectName("kitPlain")
+        hv = QVBoxLayout(holder)
+        hv.setContentsMargins(0, 0, tokens.SPACE["sm"], 0)
+        hv.setSpacing(tokens.SPACE["md"])
+
+        self.eng_head = kit.Band(spacing=8)
+        self.eng_head.add(self._group("自管引擎"))
+        self.eng_head.stretch()
+        self.eng_note = self._muted("版本 / 参数 / 起停都在这儿", wrap=False)
+        self.eng_head.add(self.eng_note)
+        hv.addWidget(self.eng_head)
+
+        self.cards_box = QVBoxLayout()
+        self.cards_box.setSpacing(tokens.SPACE["md"])
+        hv.addLayout(self.cards_box)
+        self.empty = self._muted("manifests 里一台引擎都没有：往 core/infra/engine/manifests/ 扔一份 json。")
+        hv.addWidget(self.empty)
+
+        # —— 外部启动器：别人的进程，壳只替你点一下 ——
+        self.launch_head = kit.Band(spacing=8)
+        self.launch_head.add(self._group("外部启动器"))
+        self.launch_head.stretch()
+        self.launch_head.add(self._muted("点了就交给系统跑，壳不握句柄", wrap=False))
+        hv.addWidget(self.launch_head)
+
+        self.bar = LauncherBar(self.cfg, self, on_switch=self.on_switch)
+        hv.addWidget(self.bar)
+        hv.addStretch(1)
+
+        self.scroll = QScrollArea()
+        self.scroll.setObjectName("mcpScroll")
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        self.scroll.setWidget(holder)
+        root.addWidget(self.scroll, 1)
+
+        foot = kit.Band(spacing=8)
+        self.say = self._muted("")
+        foot.add(self.say)
+        foot.stretch()
         close = kit.button("关闭", "ghost")
         close.clicked.connect(self.accept)
-        foot.addWidget(close)
-        root.addLayout(foot)
+        foot.add(close)
+        root.addWidget(foot)
 
-    def shutdown(self) -> None:
-        """探活线程还在跑就被析构的话，Qt 会把整个进程带走。"""
-        self.bar.shutdown()
+    def _title(self) -> QLabel:
+        lab = QLabel("引擎中心")
+        lab.setObjectName("dlgTitle")
+        return lab
 
-    def closeEvent(self, e) -> None:          # noqa: N802
+    @staticmethod
+    def _muted(text: str, wrap: bool = True) -> QLabel:
+        lab = QLabel(text)
+        lab.setObjectName("muted")
+        lab.setWordWrap(wrap)
+        return lab
+
+    @staticmethod
+    def _group(text: str) -> QLabel:
+        lab = QLabel(text)
+        lab.setObjectName("groupTitle")
+        lab.setProperty("strong", "true")
+        return lab
+
+    def _root_hint(self) -> str:
+        return str(self.mgr.root)
+
+    def _say(self, text: str) -> None:
+        self.say.setText(text)
+
+    # ---------- 重建 ----------
+
+    def _briefs(self) -> list:
+        items = ov.describe_all(self.reg, self.mgr)
+        for d in items:
+            d["values"] = self.mgr.load_params(d["name"])
+            e = self.reg.get(d["name"])
+            d["manifest_path"] = getattr(e.manifest, "path", "") if e else ""
+        return items
+
+    def _rebuild(self) -> None:
+        while self.cards_box.count():
+            it = self.cards_box.takeAt(0)
+            w = it.widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+        self.cards = {}
+        items = self._briefs()
+        self._items = items
+        # 探活只探「装上了版本」的那几台：没装的连端口都没人听，探了纯等着超时
+        self._urls = {d["name"]: d["url"] for d in items if d.get("installed") and d.get("url")}
+        for d in items:
+            name = d["name"]
+            card = EngineCard(d, ctl={
+                "start": lambda n=name: self._start(n),
+                "stop": lambda n=name: self._stop(n),
+                "params": lambda n=name: self._params(n),
+                "open_dir": lambda n=name: self._open_dir(n),
+                "switch": lambda d_, n=name: self._switch(n, d_),
+                "delete": lambda d_, n=name: self._delete(n, d_),
+            })
+            st, detail = self._states.get(name, ("down", ""))
+            card.set_state(st, detail, self._uptime(name))
+            self.cards[name] = card
+            self.cards_box.addWidget(card)
+        self.empty.setVisible(not items)
+        self._paint_stats(items)
+
+    def _paint_stats(self, items) -> None:
+        t = ov.totals(items)
+        running = sum(1 for n, (st, _) in self._states.items() if st == "ok")
+        self.stat_cards[0].set_value(f"{running} / {t['installed']}")
+        self.stat_cards[1].set_value(ov.fmt_size(t["used"]))
+        self.stat_cards[2].set_value(str(t["versions"]))
+        self.stat_cards[3].set_value(str(len(launchers.entries(self.cfg))))
+
+    def _uptime(self, name: str) -> str:
+        t0 = self._started.get(name)
+        if not t0:
+            return ""
+        return hms(time.monotonic() - t0)
+
+    def _paint_uptime(self) -> None:
+        """每秒只动那一行字：卡片别整张重建（重建会把鼠标悬停和滚动位置打断）。"""
+        for name, card in self.cards.items():
+            if self._states.get(name, ("down", ""))[0] == "ok":
+                card.uptime.setText(self._uptime(name))
+
+    # ---------- 探活 ----------
+
+    def _probe_now(self) -> None:
+        if self._closing:
+            return
+        if self._probe is not None and self._probe.isRunning():
+            return                       # 上一轮还没回来，别叠着起
+        rows = list(self._urls.items())
+        if not rows:
+            return
+        self._probe = _Probe(rows, self)
+        self._probe.done.connect(self._on_probed)
+        self._probe.start()
+
+    def _on_probed(self, res: dict) -> None:
+        if self._closing:
+            return
+        changed = False
+        for name, (st, detail) in (res or {}).items():
+            if self._states.get(name) != (st, detail):
+                self._states[name] = (st, detail)
+                changed = True
+            card = self.cards.get(name)
+            if card is not None:
+                card.set_state(st, detail, self._uptime(name))
+        if changed:
+            self._paint_stats(self._items)
+
+    # ---------- 动 ----------
+
+    def _proc(self, name: str):
+        e = self.reg.get(name)
+        if e is None:
+            return None
+        p = self._procs.get(name)
+        if p is None:
+            p = engine.EngineProcess(e, manager=self.mgr)
+            self._procs[name] = p
+        return p
+
+    def _start(self, name: str) -> None:
+        p = self._proc(name)
+        if p is None:
+            self._say(f"没有名叫 {name} 的引擎")
+            return
+        cmd = p.command()
+        if not cmd:
+            self._say(f"「{name}」起不来：这一版没装（或 exe 不在）——"
+                      f"先把引擎包放进 {self.mgr.engine_dir(name)}/<tag>-<variant>/")
+            return
+        try:
+            p.start()
+        except (OSError, RuntimeError) as e:
+            self._say(f"「{name}」起不来：{e}")
+            return
+        self._started[name] = time.monotonic()
+        self._states[name] = ("loading", "正在起")
+        card = self.cards.get(name)
+        if card is not None:
+            card.set_state("loading", "正在起")
+        self._say(f"「{name}」已交给它自己起（{os.path.basename(str(cmd[0]))}），"
+                  f"正等 {self.reg.get(name).manifest.url() or '端口'} 应答…")
+        self._probe_now()
+
+    def _stop(self, name: str) -> None:
+        p = self._procs.get(name)
+        if p is None or not p.alive():
+            self._say(f"「{name}」不是这一页起的，这儿没有它的句柄——"
+                      f"去它的进程里关，或用外部启动器那条的「停止」")
+            self._states[name] = ("down", "")
+            card = self.cards.get(name)
+            if card is not None:
+                card.set_state("down", "")
+            return
+        try:
+            p.stop()
+        except (OSError, RuntimeError) as e:
+            self._say(f"「{name}」没停掉：{e}")
+            return
+        mf = self.reg.get(name).manifest
+        self._states[name] = ("down", "")
+        self._started.pop(name, None)
+        card = self.cards.get(name)
+        if card is not None:
+            card.set_state("down", "")
+        self._say(f"「{name}」已停（端口 {mf.port or '—'} 让出来）。")
+        self._probe_now()
+
+    def _params(self, name: str) -> None:
+        e = self.reg.get(name)
+        if e is None:
+            return
+        mf = e.manifest
+        ps = mf.params
+        if not ps:
+            self._say(f"「{name}」的清单里没写 params：这台不开放参数")
+            return
+        brief = next((d for d in self._items if d["name"] == name), {})
+        from ui.dialogs.engine_params import ParamsDialog
+        page = ParamsDialog(brief, ps, self.mgr.load_params(name), self)
+        if not page.exec():
+            return
+        vals = page.values()
+        self.mgr.save_params(name, vals)
+        self._rebuild()
+        self._say(f"「{name}」的参数存下了。"
+                  f"{'这几项要重启引擎才生效——点「停止」再「启动」。' if self._states.get(name, ('down',''))[0] == 'ok' else '下次启动就按新参数跑。'}")
+
+    def _open_dir(self, name: str) -> None:
+        d = self.mgr.engine_dir(name)
+        d.mkdir(parents=True, exist_ok=True)
+        try:
+            os.startfile(str(d))        # noqa: S606 用户点开的目录，不是执行
+        except OSError as e:
+            self._say(f"打不开 {d}：{e}")
+
+    def _open_root(self) -> None:
+        try:
+            self.mgr.root.mkdir(parents=True, exist_ok=True)
+            os.startfile(str(self.mgr.root))     # noqa: S606 同上
+        except OSError as e:
+            self._say(f"打不开 {self.mgr.root}：{e}")
+
+    def _switch(self, name: str, ver_dir: str) -> None:
+        tag, variant = ov.parse_dir(ver_dir)
+        if not tag:
+            self._say(f"「{ver_dir}」不是 <tag>-<variant> 形状的版本目录")
+            return
+        e = self.reg.get(name)
+        try:
+            self.mgr.activate(name, tag, variant, e.manifest.binary if e else "")
+        except engine.EngineManagerError as er:
+            self._say(f"切不过去：{er}")
+            return
+        self._rebuild()
+        self._say(f"「{name}」已切到 {ver_dir}。"
+                  f"{'点「停止」再「启动」才会换成这一版。' if self._states.get(name, ('down',''))[0] == 'ok' else ''}")
+
+    def _delete(self, name: str, ver_dir: str) -> None:
+        tag, variant = ov.parse_dir(ver_dir)
+        if not tag:
+            return
+        ask = QMessageBox.question(
+            self, "删掉这一版？",
+            f"「{name}」的 {ver_dir} 会从磁盘删掉（不可恢复）。\n"
+            f"当前激活的那一版删不动——先切走再删。")
+        if ask != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            gone = self.mgr.remove_version(name, tag, variant)
+        except engine.EngineManagerError as er:
+            self._say(str(er))
+            return
+        self._rebuild()
+        self._say(f"删掉 {ver_dir}。" if gone else f"{ver_dir} 本来就不在了。")
+
+    def _selfcheck(self) -> None:
+        """环境自检：把「起不来最常见的那几件事」一次说清，别让人自己猜。"""
+        lines = []
+        root = self.mgr.root
+        lines.append(f"引擎目录：{root}　{'在' if root.is_dir() else '还没有（第一次用会建）'}")
+        models = self.cfg.get("models_dir") or config.DEFAULTS["models_dir"]
+        mp = Path(str(models))
+        lines.append(f"模型目录：{mp}　{'在' if mp.is_dir() else '不在这台机器上'}")
+        for d in self._briefs():
+            cur = d.get("current") or {}
+            if not d["installed"]:
+                lines.append(f"· {d['label']}：没装版本")
+            elif not cur:
+                lines.append(f"· {d['label']}：装了 {len(d['versions'])} 版，但还没选当前版")
+            elif not cur.get("server_ok"):
+                lines.append(f"· {d['label']}：当前 {cur['dir']}，但 exe 不在——"
+                             f"这一版解压不完整")
+            else:
+                st = self._states.get(d["name"], ("down", ""))[0]
+                lines.append(f"· {d['label']}：当前 {cur['dir']}，"
+                             f"端口 {d['port'] or '—'}，{ '在跑' if st == 'ok' else '没起'}")
+        msgs = self.reg.errors()
+        if msgs:
+            lines.append("清单有错：")
+            lines.extend("　" + m for m in msgs)
+        QMessageBox.information(self, "环境自检", "\n".join(lines))
+
+    # ---------- 收工 ----------
+
+    def shutdown(self, ms: int = 3000) -> None:
+        """关页/退出前把后台线程叫住：线程还在跑就被析构，Qt 会把整个进程带走。"""
+        self._closing = True
+        for t in (getattr(self, "_timer", None), getattr(self, "_tick", None)):
+            if t is not None:
+                t.stop()
+        p = self._probe
+        if p is not None and p.isRunning():
+            p.wait(ms)
+        if getattr(self, "bar", None) is not None:
+            self.bar.shutdown()
+        for proc in list(self._procs.values()):
+            try:
+                proc.stop()
+            except (OSError, RuntimeError):     # silent-ok: 关页时收不掉也不该挡住退出
+                pass
+
+    def closeEvent(self, e) -> None:            # noqa: N802
         self.shutdown()
         super().closeEvent(e)
 

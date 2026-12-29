@@ -127,6 +127,9 @@ DEFAULTS = {
     "max_steps": 8,
     "access": "standard",       # read / standard / full，见 core/tools/registry.py
     "work_dir": str(Path.home()),
+    # 模型权重放哪儿（S7m-2c-3）：manifest 里的 `${MODELS}` 占位就吃这一条。
+    # 默认是本机现成的 D:\AI-Models；换盘只改这里，manifest 一个都不动。
+    "models_dir": r"D:\AI-Models",
     "enable_shell": False,
     "confirm_danger": True,     # 危险工具执行前弹窗确认
     "context": {                # 上下文预算：超了自动丢最老的几轮

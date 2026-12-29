@@ -21,6 +21,7 @@ import shutil
 from pathlib import Path
 
 DOWNLOAD_DIR = "downloads"     # 引擎目录下这个名是「续传暂存」，不是一版引擎
+PARAMS_FILE = "params.json"    # 这一台「调过的参数」；没有就用 manifest 里的默认
 
 
 class EngineManagerError(ValueError):
@@ -85,6 +86,28 @@ class EngineManager:
         if not d or not d.get("tag") or not d.get("variant"):
             return None
         return (str(d["tag"]), str(d["variant"]))
+
+    # ---------- 调过的参数 ----------
+
+    def params_path(self, name) -> Path:
+        return self.engine_dir(name) / PARAMS_FILE
+
+    def load_params(self, name) -> dict:
+        """这一台调过的参数。没有/读坏了给空 dict（＝全用 manifest 的默认）。
+
+        存在引擎目录里而不是 config.json：参数的默认值在 manifest 里，用户改的是
+        「这一台的这一版怎么跑」，跟引擎目录一起删掉才干净。
+        """
+        p = self.params_path(name)
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}           # silent-ok: 没调过/文件坏了都按「全默认」跑
+        return data if isinstance(data, dict) else {}
+
+    def save_params(self, name, values) -> None:
+        """存调过的参数（原子写，别在起引擎前留半截文件）。"""
+        self._write_atomic(self.params_path(name), dict(values or {}))
 
     # ---------- 版本目录 ----------
 

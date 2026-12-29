@@ -1,0 +1,240 @@
+# -*- coding: utf-8 -*-
+"""引擎可调参数：manifest 里那段 `params`，以及「值 → 命令行」的拼装（S7m-2c-3）。
+
+**为什么要这一段。** 2c-1 下载、2c-2 切版之后，引擎能装能换，但「上下文多大、
+几层给显卡」还锁在 manifest 的 `args` 里——用户想改只能去翻 json，翻错了就是
+一个起不来的黑窗。LocModel 那边每个引擎一页参数表单，改完点「保存并重启」，
+这条路是对的：**参数是数据，界面照着数据长**。
+
+于是 manifest 多一段：
+
+    "params": [
+      {"key": "ctx", "label": "上下文", "type": "int", "arg": "-c",
+       "default": 32768, "min": 512, "max": 262144, "step": 512,
+       "suffix": "tokens", "hint": "显存不够先降这个"},
+      {"key": "flash", "type": "bool", "arg": "-fa", "default": true},
+      {"key": "kv", "type": "choice", "arg": "-ctk", "also": ["-ctv"],
+       "options": [{"value": "f16", "label": "f16"}, {"value": "q8_0", "label": "q8_0"}]},
+      {"key": "extra", "label": "额外参数", "type": "args"}
+    ]
+
+`args` 是「这版固定要带的」，`params` 是「用户可以改的」，两段各管一段。
+拼命令行时基础参数在前、可调参数在后——llama.cpp 认后写的，先写死的就压住了。
+
+**安全边界不变**：这里只做字符串拼装，不执行任何东西；`args` 类型那一段也只
+按空格/引号切词，不做 shell 展开（`$(...)` 之类原样当普通字符）。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+TYPES = ("int", "float", "bool", "choice", "text", "args")
+
+
+class ParamError(ValueError):
+    """params 段写错了（缺 key、type 不认识、选项没给……）。"""
+
+
+@dataclass(frozen=True)
+class Param:
+    key: str
+    label: str = ""
+    type: str = "text"
+    arg: str = ""
+    also: tuple = ()            # 同一个值再喂给第二个开关（如 -ctk / -ctv）
+    default: object = None
+    minimum: float = None
+    maximum: float = None
+    step: float = None
+    suffix: str = ""
+    hint: str = ""
+    options: tuple = ()         # ((value, label), ...)
+
+    def brief(self) -> dict:
+        return {"key": self.key, "label": self.label or self.key,
+                "type": self.type, "arg": self.arg, "default": self.default,
+                "min": self.minimum, "max": self.maximum, "step": self.step,
+                "suffix": self.suffix, "hint": self.hint,
+                "options": [{"value": v, "label": t} for v, t in self.options]}
+
+    def is_open(self) -> bool:
+        """这一项用户真能改（args 那类自由输入也算）。"""
+        return self.type in TYPES
+
+
+def _num(v, name):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        raise ParamError(f"{name}：{v!r} 不是数字") from None
+
+
+def _options(raw, name):
+    if not isinstance(raw, list) or not raw:
+        raise ParamError(f"{name}：choice 得给 options（非空列表）")
+    out = []
+    for it in raw:
+        if isinstance(it, dict):
+            v = str(it.get("value") or "").strip()
+            t = str(it.get("label") or v).strip()
+        else:
+            v = str(it or "").strip()
+            t = v
+        if not v:
+            raise ParamError(f"{name}：options 里有一项没 value")
+        out.append((v, t))
+    return tuple(out)
+
+
+def parse(raw, owner: str = "") -> tuple:
+    """把 manifest 的 params 段读成 Param 列表。坏一处就报出来，别静默跳过。"""
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise ParamError(f"{owner}：params 必须是列表")
+    out, seen = [], set()
+    for i, it in enumerate(raw):
+        if not isinstance(it, dict):
+            raise ParamError(f"{owner}：params[{i}] 不是对象")
+        key = str(it.get("key") or "").strip()
+        if not key:
+            raise ParamError(f"{owner}：params[{i}] 缺 key")
+        if key in seen:
+            raise ParamError(f"{owner}：params 里 key {key!r} 重了")
+        seen.add(key)
+        typ = str(it.get("type") or "text").strip()
+        if typ not in TYPES:
+            raise ParamError(f"{owner}：{key} 的 type 只能是 {'/'.join(TYPES)}，"
+                             f"给的是 {typ!r}")
+        extra = it.get("also") or []
+        if not isinstance(extra, list):
+            raise ParamError(f"{owner}：{key} 的 also 必须是列表")
+        default = it.get("default")
+        if typ == "int":
+            default = int(_num(default if default is not None else 0, f"{owner}.{key}"))
+        elif typ == "float":
+            default = _num(default if default is not None else 0.0, f"{owner}.{key}")
+        elif typ == "bool":
+            default = bool(default)
+        elif typ == "choice":
+            opts = _options(it.get("options"), f"{owner}.{key}")
+            vals = [v for v, _ in opts]
+            if default is None:
+                default = vals[0]
+            default = str(default)
+            if default not in vals:
+                raise ParamError(f"{owner}：{key} 的默认值 {default!r} 不在 options 里")
+            out.append(Param(key=key, label=str(it.get("label") or key), type=typ,
+                             arg=str(it.get("arg") or "").strip(),
+                             also=tuple(str(a) for a in extra), default=default,
+                             suffix=str(it.get("suffix") or ""),
+                             hint=str(it.get("hint") or ""), options=opts))
+            continue
+        elif typ == "args":
+            out.append(Param(key=key, label=str(it.get("label") or key), type=typ,
+                             default=str(default or ""),
+                             hint=str(it.get("hint") or "")))
+            continue
+        out.append(Param(
+            key=key, label=str(it.get("label") or key), type=typ,
+            arg=str(it.get("arg") or "").strip(),
+            also=tuple(str(a) for a in extra), default=default,
+            minimum=None if it.get("min") is None else _num(it["min"], f"{owner}.{key}"),
+            maximum=None if it.get("max") is None else _num(it["max"], f"{owner}.{key}"),
+            step=None if it.get("step") is None else _num(it["step"], f"{owner}.{key}"),
+            suffix=str(it.get("suffix") or ""), hint=str(it.get("hint") or "")))
+    return tuple(out)
+
+
+def defaults(params) -> dict:
+    """一套默认值（「恢复默认」就是回到这个）。"""
+    return {p.key: p.default for p in params or ()}
+
+
+def coerce(p: Param, value):
+    """把界面/配置文件里的值规整成这一项的类型。认不出就回默认，别让脏值进命令行。"""
+    if p.type == "bool":
+        if isinstance(value, str):
+            return value.strip().lower() in ("1", "true", "on", "yes", "开")
+        return bool(value)
+    if p.type in ("int", "float"):
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            return p.default
+        if p.type == "int":
+            v = int(round(v))
+        if p.minimum is not None:
+            v = max(p.minimum, v)
+        if p.maximum is not None:
+            v = min(p.maximum, v)
+        return int(v) if p.type == "int" else float(v)
+    if p.type == "choice":
+        v = str(value if value is not None else "").strip()
+        vals = [x for x, _ in p.options]
+        return v if v in vals else p.default
+    if p.type == "args":
+        return str(value or "")
+    return str(value if value is not None else "")
+
+
+def normalize(params, values) -> dict:
+    """整份值表过一遍 coerce，缺的补默认（存盘/起进程前都走它）。"""
+    vals = dict(values or {})
+    out = {}
+    for p in params or ():
+        out[p.key] = coerce(p, vals.get(p.key, p.default))
+    return out
+
+
+def split_args(text: str) -> list:
+    """把「额外参数」那一格切成 argv：只认空白和双引号，不做 shell 展开。
+
+    不用 shlex：Windows 路径里的反斜杠在 posix 模式下会被当转义吃掉
+    （`D:\\AI-Models\\x.gguf` 出来就少了几根），那是真会起不来的坑。
+    """
+    out, cur, quoted = [], "", False
+    for ch in str(text or ""):
+        if ch == '"':
+            quoted = not quoted
+            continue
+        if ch.isspace() and not quoted:
+            if cur:
+                out.append(cur)
+                cur = ""
+            continue
+        cur += ch
+    if cur:
+        out.append(cur)
+    return out
+
+
+def build_args(params, values=None, base=()) -> list:
+    """基础参数 + 可调参数 → 真正的 argv 尾巴。
+
+    `base` 是 manifest 里写死的那段（排在前面），`params` 拼在后面，
+    所以用户在界面上改的值能压住写死的默认。
+    """
+    vals = normalize(params, values)
+    out = [str(a) for a in (base or ())]
+    for p in params or ():
+        v = vals.get(p.key, p.default)
+        if p.type == "bool":
+            if v and p.arg:
+                out.append(p.arg)
+            continue
+        if p.type == "args":
+            out.extend(split_args(v))
+            continue
+        if v is None or v == "":
+            continue
+        if p.arg:
+            out.append(p.arg)
+        out.append(str(v))
+        for a in p.also:
+            out.extend([a, str(v)])
+    return out
+
+
+__all__ = ["TYPES", "ParamError", "Param", "parse", "defaults", "coerce",
+           "normalize", "split_args", "build_args"]
