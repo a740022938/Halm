@@ -48,6 +48,7 @@ script = tmp / "fake_server.py"
 script.write_text(
     "import sys\n"
     "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
+    "print('fake server up', flush=True)\n"
     "class H(BaseHTTPRequestHandler):\n"
     "    def do_GET(self):\n"
     "        if self.path == '/health':\n"
@@ -74,6 +75,7 @@ script.write_text(
 mgr = EngineManager(root=tmp / "engines")
 reg = Registry(tmp / "manifests").load(root=tmp, models=tmp / "models")
 host = EngineHost(manager=mgr, registry=reg)
+host.process("fake-llm").log_dir = tmp / "logs"
 
 print("\n— 登记 —")
 chk("两台都挂进宿主", host.names() == ["fake-llm", "ghost"], host.names())
@@ -101,6 +103,28 @@ for _ in range(30):
     time.sleep(0.2)
 chk("端口探活到就绪", ready, f"port={port}")
 
+print("\n— 输出落盘：起不来那天得有人话（2c-7）—")
+lines = []
+for _ in range(20):
+    lines = host.tail("fake-llm")
+    if any("fake server up" in ln for ln in lines):
+        break
+    time.sleep(0.2)
+chk("引擎输出落进日志文件", any("fake server up" in ln for ln in lines), lines)
+chk("日志里也记了起它的那条命令", any("fake_server.py" in ln for ln in lines), lines)
+
+print("\n— 模型目录只认一个来源（真装 llama.cpp 时踩的坑）—")
+from core.infra import config                                   # noqa: E402
+mine = tmp / "my-models"
+h2 = EngineHost(manager=EngineManager(root=tmp / "engines2"), models=str(mine))
+e2 = h2.reg.get("llama-server") if h2.reg is not None else None
+chk("host 给的 models 真的替换了 ${MODELS}",
+    e2 is not None and any(str(mine) in a for a in e2.manifest.args),
+    e2.manifest.args if e2 is not None else None)
+want = config.load().get("models_dir") or config.DEFAULTS["models_dir"]
+h3 = EngineHost(manager=EngineManager(root=tmp / "engines3"))
+chk("不传 models 时跟配置里的一致", h3.models == str(want), h3.models)
+
 print("\n— 页面关掉，引擎还在（这一刀的正题）—")
 from PySide6.QtWidgets import QApplication                     # noqa: E402
 from ui.dialogs.engine_center import EngineCenter              # noqa: E402
@@ -113,6 +137,16 @@ ec.shutdown()
 chk("关页之后进程还活着", host.alive("fake-llm"))
 chk("关页之后计时还在走", host.uptime("fake-llm") > 0)
 ec.close()
+
+EngineHost.reset()
+ec2 = EngineCenter({"models_dir": str(mine), "launchers": []}, None, on_switch=None)
+e3 = ec2.host.reg.get("llama-server") if ec2.host.reg is not None else None
+chk("页面不传 manager 时，页面给的 models_dir 也一路到宿主",
+    e3 is not None and any(str(mine) in a for a in e3.manifest.args),
+    e3.manifest.args if e3 is not None else None)
+ec2.shutdown()
+ec2.close()
+EngineHost.reset()
 
 print("\n— 停与散伙 —")
 host.stop("fake-llm")

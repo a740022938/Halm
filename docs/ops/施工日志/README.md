@@ -71,7 +71,8 @@
 | S7m-2c-4b | 界面接上装/升级：卡上多一条「上游」（tag + 大小 + 有新版本/已是这版/已装过），点「安装」后台下完解好、3px 条 + 百分比 + 速度看得见，装完只装不切；顶部加「检查更新」；开页只问一次上游（GitHub 60 次/小时，不跟 2s 心跳）；`overview.describe()` 带出 `release` 才真正接上这条线 | 已完成（test_engine_center 38→61 项；目标子集 12 支全绿 30s；全量 **204 支全绿 451s**；真件深浅两张含「下载 61%」形态） | 12-30 06:50 | 07:20 | [S7m-2c-4b-界面接上装与升级](S7m-2c-4b-界面接上装与升级.md) |
 | S7m-2c-5 | 引擎宿主：句柄从「引擎页对话框」提到进程级单例 `EngineHost`（manager/registry/supervisor/每台句柄），起停全走 supervisor（`restart=NEVER`、order 按依赖拓扑）；**关引擎页不再关模型**；壳退出时 `MainWindow.closeEvent` 在 `mcp.close()` 前收引擎（先让端口）；计时收归 host 一份 monotonic | 已完成（test_engine_host 24/24 含「关页进程还活着」；目标子集 15 支 40s 全绿；静默审计 229 未涨） | 12-30 07:30 | 08:05 | [S7m-2c-5-引擎宿主](S7m-2c-5-引擎宿主.md) |
 | S7m-2c-6 | 装完就可用：装完自动 `activate` + `prune(keep=2)` 清旧版（激活版豁免）+ 在跑就后台重启；手动「切换版本…」同样自动重启；三件事全在后台线程（删几百 MB 目录、等旧进程退干净）；重启失败不回滚切换 | 已完成（test_engine_center 61→74 项；目标子集全绿） | 12-30 08:10 | 08:45 | [S7m-2c-6-装完就可用](S7m-2c-6-装完就可用.md) |
-| S7m-2c-7…S7m-2n | 引擎管理后续：registry 合并展示 + 模型下载页 + 迁移 start-model.ps1/presets.json 两个真实预设 + `fire_tracked` 弃 pid-diff 改握句柄；再 S7n Mixin 迁 views / S8 稳定期 | 未开始 | | | 逐段另立日志 |
+| S7m-2c-7 | 真装 llama.cpp：785MB 两包经镜像下完、sha256 对上、两包合并解压、自动激活 b13808-cuda-12.4；真起（EngineHost）8～15s 就绪，真推理 26.7 tok/s。修掉真装暴露的两个坑：宿主单例的 `${MODELS}` 算成了 `D:\Halm\models`（两处两个值，装好也起不来）；b13808 起 `-fa` 要带值（on/off/auto）。顺带引擎输出落 `data/logs/`，起不来/自己退了都把上游最后一句顶上界面 | 已完成（test_engine_host 24→29、test_engine_params 54→57；全量 205 支全绿 445s） | 12-30 07:00 | 07:30 | [S7m-2c-7-真装-llama](S7m-2c-7-真装-llama.md) |
+| S7m-2c-8…S7m-2n | 引擎管理后续：registry 合并展示 + 模型下载页 + 迁移 start-model.ps1/presets.json 两个真实预设 + `fire_tracked` 弃 pid-diff 改握句柄；再 S7n Mixin 迁 views / S8 稳定期 | 未开始 | | | 逐段另立日志 |
 | 下载页 | 壳内视图聚合 FreeDL：FreeDL 继续当外挂下载引擎，壳里加一页聚合任务列表/进度/历史/统一入口——「在壳里管、底层仍是 FreeDL」，不 re-implement；排期在 S7m 引擎线收口之后 | 待排期 | | | 独立立日志 |
 ## 使用规范
 

@@ -16,7 +16,10 @@ from __future__ import annotations
 
 import os
 import subprocess
+import time
+from pathlib import Path
 
+from core.infra import config
 from core.infra import engine
 from core.infra.engine import params as pm
 from core.infra.supervisor import NEVER, Service
@@ -32,12 +35,39 @@ _READY_STATES = ("ok", "loading")     # 端口有应答就算「活着」；load
 class EngineProcess:
     """一台自管引擎的进程句柄 + 起 / 停 / 健康。三个方法签名正好喂给 supervisor.Service。"""
 
-    def __init__(self, engine, manager=None, timeout: float = 5.0, values: dict = None):
+    def __init__(self, engine, manager=None, timeout: float = 5.0, values: dict = None,
+                 log_dir=None):
         self.engine = engine
         self.manager = manager
         self.timeout = float(timeout or 5.0)
         self.values = values        # 可调参数；None = 读 manager 上存的那份
+        self.log_dir = Path(log_dir) if log_dir else (config.DATA_DIR / "logs")
         self._proc = None
+
+    # ---------- 输出落盘 ----------
+
+    @property
+    def log_path(self) -> Path:
+        """这台引擎的输出落到 data/logs/engine-<name>.log（每次起追加一段）。
+
+        早先 stdout/stderr 直接进 DEVNULL：起不来时用户在界面上只看到「起不来」，
+        原因一句话都不留——真装 llama.cpp 时 `-fa` 要带值那条报错就是这么被吞掉的（2c-7）。
+        """
+        return self.log_dir / f"engine-{self.engine.manifest.name}.log"
+
+    def tail(self, n: int = 8) -> list:
+        """日志最后几行（排障用；读不出来就当没有）。"""
+        try:
+            with open(self.log_path, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                size = f.tell()
+                back = min(size, 8192)
+                f.seek(size - back)
+                raw = f.read().decode("utf-8", "replace")
+        except OSError:                     # silent-ok: 日志读不出来不该影响起停判断
+            return []
+        lines = [ln.rstrip() for ln in raw.splitlines()]
+        return [ln for ln in lines if ln.strip()][-max(1, int(n)):]
 
     # ---------- 命令行 ----------
 
@@ -88,10 +118,25 @@ class EngineProcess:
         cwd = self.engine.manifest.cwd or os.path.dirname(cmd[0]) or None
         env = dict(os.environ)
         env.update(self.engine.manifest.env or {})
-        self._proc = subprocess.Popen(
-            cmd, cwd=cwd, env=env,
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            creationflags=_CREATIONFLAGS)
+        # 输出落盘：起不来那天，日志里得有上游自己说的那一句
+        out = subprocess.DEVNULL
+        try:
+            self.log_dir.mkdir(parents=True, exist_ok=True)
+            fh = open(self.log_path, "ab")
+            fh.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} 起 "
+                     f"{' '.join(cmd)}\n".encode("utf-8"))
+            fh.flush()
+            out = fh
+        except OSError:                  # silent-ok: 落不了盘也得让它起，日志只是诊断
+            out = subprocess.DEVNULL
+        try:
+            self._proc = subprocess.Popen(
+                cmd, cwd=cwd, env=env,
+                stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                creationflags=_CREATIONFLAGS)
+        finally:
+            if out is not subprocess.DEVNULL:
+                out.close()              # 子进程已继承句柄，父进程这一份可以放掉
 
     def stop(self):
         if self._proc is None:

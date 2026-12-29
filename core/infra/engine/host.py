@@ -21,6 +21,7 @@ from __future__ import annotations
 import threading
 import time
 
+from core.infra import config
 from core.infra import engine
 from core.infra import supervisor as sv
 from core.infra.engine import runtime
@@ -34,22 +35,36 @@ class EngineHost:
     _one = None
     _lock = _TH
 
-    def __init__(self, manager=None, registry=None, on_event=None):
+    def __init__(self, manager=None, registry=None, on_event=None, models=None):
         self.mgr = manager if manager is not None else engine.EngineManager()
-        self.reg = registry if registry is not None else engine.load()
+        # 模型目录只认一个来源：调用方显式给的 > 配置里的 models_dir。
+        # 早先这里 engine.load() 不带 models，退到 `${ROOT}/models`——引擎页那侧
+        # 传了 config，单例这侧没传，于是同一次运行里两处对 `${MODELS}` 算出两个路径，
+        # 装好的引擎一按启动就报「模型文件不存在」。真装 llama.cpp 时踩到的（2c-7）。
+        self.models = models or self._models_from_config()
+        self.reg = registry if registry is not None else engine.load(models=self.models)
         self.sup = sv.Supervisor(on_event=on_event or self._on_life)
         self._t0: dict = {}          # name -> time.monotonic()（起来那一刻）
         self._procs: dict = {}
         self._attach()
 
+    @staticmethod
+    def _models_from_config() -> str:
+        try:
+            return config.load().get("models_dir") or config.DEFAULTS["models_dir"]
+        except Exception:                # silent-ok: 配置读不出来时退默认值，别让引擎登录不上
+            return config.DEFAULTS["models_dir"]
+
     # ---------- 单例 ----------
 
     @classmethod
-    def instance(cls, manager=None, registry=None, on_event=None) -> "EngineHost":
+    def instance(cls, manager=None, registry=None, on_event=None,
+                 models=None) -> "EngineHost":
         """进程内只有一台。第一次带参建，之后复用——参数只在建的时候算数。"""
         with cls._lock:
             if cls._one is None:
-                cls._one = cls(manager=manager, registry=registry, on_event=on_event)
+                cls._one = cls(manager=manager, registry=registry,
+                               on_event=on_event, models=models)
             return cls._one
 
     @classmethod
@@ -123,6 +138,9 @@ class EngineHost:
             self._t0[name] = time.monotonic()
         else:
             self._t0.pop(name, None)
+            tail = self.tail(name, 2)      # 起不来要带一句上游自己说的话
+            if tail:
+                r["error"] = f"{r['error']}｜{tail[-1]}"[:400]
         return r
 
     def stop(self, name: str) -> None:
@@ -151,6 +169,11 @@ class EngineHost:
         s = self.sup.get(name)
         return (s.last_error if s is not None else "") or ""
 
+    def tail(self, name: str, n: int = 8) -> list:
+        """这台引擎最后几行输出（页面上「起不来」时给人看原因）。"""
+        p = self._procs.get(name)
+        return p.tail(n) if p is not None else []
+
     def running(self) -> list:
         return [n for n in self.sup.names() if self.alive(n)]
 
@@ -167,9 +190,9 @@ class EngineHost:
         return names
 
 
-def host() -> EngineHost:
+def host(models=None) -> EngineHost:
     """取进程里那一台（懒建）。页面与退出链路都从这儿拿，别各自 new。"""
-    return EngineHost.instance()
+    return EngineHost.instance(models=models)
 
 
 __all__ = ["EngineHost", "host"]

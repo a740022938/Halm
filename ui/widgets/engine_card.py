@@ -364,7 +364,8 @@ class EngineCard(kit.Card):
         self.go.setText("停止" if st == "ok" else "启动")
         if st == "ok":
             self.uptime.setText(self._uptime)
-            self.probe.setText("—")
+            # 通了就说「正常」：原先这一格在运行中固定写「—」，看着像没探到（2c-7 真件图里发现的）
+            self.probe.setText(detail or "正常")
         else:
             self.uptime.setText("")
             if detail:

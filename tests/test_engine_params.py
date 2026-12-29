@@ -189,6 +189,20 @@ chk("totals 数得对", ov.totals([d2]) == {"engines": 1, "installed": 1,
     ov.totals([d2]))
 
 print()
+# 仓库里那份真清单：参数拼出来的命令行得能喂进新版 llama.cpp（2c-7 真装时踩的）
+_real = ROOT / "core" / "infra" / "engine" / "manifests" / "llama-server.json"
+_mf = mf.load(_real, root=ROOT, models=r"D:\AI-Models")
+_args = pm.build_args(_mf.params, pm.defaults(_mf.params), _mf.args)
+_i = _args.index("-fa") if "-fa" in _args else -1
+chk("真清单：-fa 后面跟的是值（b13808 起必须 on/off/auto）",
+    _i >= 0 and _args[_i + 1] in ("on", "off", "auto"), _args)
+chk("真清单：-m 指向存在的分片文件",
+    any(a.endswith(".gguf") and os.path.isfile(a) for a in _args), _args)
+chk("真清单：模型路径在 ${MODELS} 下（不是仓库里那个 models/）",
+    any(a.startswith(str(ROOT / "models")) is False and a.endswith(".gguf") for a in _args),
+    [a for a in _args if a.endswith(".gguf")])
+
+print()
 if not all(checks):
     print(f"有失败（{checks.count(False)} 个）")
     raise SystemExit(1)

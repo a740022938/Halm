@@ -203,10 +203,11 @@ class EngineCenter(QDialog):
                 host = EngineHost(manager=self.mgr, registry=engine.load(models=models))
             else:
                 from core.infra.engine.host import host as engine_host
-                host = engine_host()
+                host = engine_host(models=models)
         self.host = host
         self.reg = host.reg if host.reg is not None else engine.load(models=models)
         self._states: dict = {}         # name -> (state, detail)
+        self._was_up: set = set()       # 起过又掉下来的那几台：掉下来的那一刻说一句原因
         self.cards: dict = {}
         self._items: list = []          # 上次重建的总览：探活与指标都读它，别每 2s 重扫磁盘
         self._urls: dict = {}           # name -> 探活地址（只收装上版本的那几台）
@@ -415,6 +416,12 @@ class EngineCenter(QDialog):
             return
         changed = False
         for name, (st, detail) in (res or {}).items():
+            was = (self._states.get(name) or ("", ""))[0]
+            if st in ("ok", "loading"):
+                self._was_up.add(name)
+            elif was in ("ok", "loading") and name in self._was_up:
+                self._was_up.discard(name)
+                self._say_gone(name)
             if self._states.get(name) != (st, detail):
                 self._states[name] = (st, detail)
                 changed = True
@@ -423,6 +430,12 @@ class EngineCenter(QDialog):
                 card.set_state(st, detail, self._uptime(name))
         if changed:
             self._paint_stats(self._items)
+
+    def _say_gone(self, name: str) -> None:
+        """起过又掉了：把上游自己最后说的那句顶上去，别只说「未运行」。"""
+        tail = self.host.tail(name, 1) if self.host.has(name) else []
+        why = f"：{tail[-1][:180]}" if tail else ""
+        self._say(f"「{name}」自己退了{why}")
 
     # ---------- 动 ----------
 

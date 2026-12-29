@@ -17,7 +17,7 @@
   "args": [
     "--host", "127.0.0.1",
     "--port", "8686",
-    "-m", "${MODELS}/qwen4/AD-Q4_K_M.gguf",
+    "-m", "${MODELS}/Qwen4-35B-A3B-Uncensored-AD-IQ2_XS/Qwen4-35B-A3B-Uncensored-AD-IQ2_XS-00001-of-00002.gguf",
     "--jinja"
   ],
   "params": [
@@ -33,9 +33,14 @@
     {"key": "batch", "label": "批大小", "type": "int", "arg": "-b",
      "default": 512, "min": 32, "max": 4096, "step": 32,
      "hint": "一次喂多少 token。大了快，吃显存。"},
-    {"key": "flash", "label": "Flash Attn", "type": "bool", "arg": "-fa",
-     "default": true,
-     "hint": "长上下文省显存，代价是一点点精度。"},
+    {"key": "flash", "label": "Flash Attn", "type": "choice", "arg": "-fa",
+     "default": "on",
+     "options": [
+       {"value": "on", "label": "on（开，最省显存）"},
+       {"value": "auto", "label": "auto（程序自己判断）"},
+       {"value": "off", "label": "off（关）"}
+     ],
+     "hint": "新版 llama.cpp 这一项要带值（on/off/auto），早期只写 -fa 会被当成开关——b13808 起必须带值。"},
     {"key": "kv", "label": "KV 缓存", "type": "choice",
      "arg": "-ctk", "also": ["-ctv"], "default": "f16",
      "options": [
