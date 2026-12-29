@@ -6,7 +6,7 @@
 import time
 
 from PySide6.QtGui import QTextCursor
-from PySide6.QtWidgets import QInputDialog, QMessageBox
+from PySide6.QtWidgets import QInputDialog
 
 from core import attach
 from core.infra import journal, store
@@ -15,53 +15,27 @@ from core.infra.logging import log
 from core.session import Session
 
 from ui.dialogs.auto_new import ask_goal
+from ui.dialogs.auto_pick import confirm_resume, pick_task
 from ui.shell.autonomous_worker import AutonomousWorker
-
-# 状态文案（与面板口径一致），恢复选择框 / 确认框共用。
-_AUTO_STATE_TEXT = {
-    auto_task.IDLE: "待启动", auto_task.PLANNING: "规划中",
-    auto_task.AWAITING: "等你确认验收标准", auto_task.RUNNING: "执行中",
-    auto_task.CHECKING: "验收中", auto_task.REWORK: "回炉修复",
-    auto_task.DONE: "验收通过", auto_task.BLOCKED: "已拦截",
-    auto_task.STOPPED: "已停止", auto_task.FAILED: "异常终止",
-}
 
 
 class RunnerMixin:
     # ---------- 自治长程任务 ----------
 
     def _start_autonomous(self):
-        """左侧入口：有未完成任务时先选「恢复 / 删除 / 新建」，否则直接开新任务。"""
+        """左侧入口：有未完成任务时先选「继续 / 删除 / 新建」，否则直接开新任务。"""
         if self._busy():
             return
-        active = auto_task.list_active()
-        if active:
-            choice = self._pick_resume_target(active)
-            if choice is None:
+        if auto_task.list_active():
+            action, tid = pick_task(auto_task.list_active, self._delete_autonomous, self)
+            if action == "resume":
+                self._resume_autonomous(tid)
                 return
-            if choice:                      # 非空 tid → 恢复或删除已有任务
-                action = self._confirm_resume_or_delete(choice)
-                if action == "cancel":
-                    return
-                if action == "delete":
-                    self._delete_autonomous(choice)
-                    return
-                self._resume_autonomous(choice)
-                return
-            # 空串 → 落到新建
+            if action == "delete":
+                return                      # 删完停在原处：列表还在窗里，人自己再点
+            if action != "new":
+                return                      # 取消
         self._open_new_autonomous()
-
-    def _confirm_resume_or_delete(self, tid: str) -> str:
-        """选中一条已有任务后：恢复 / 删除 / 取消。返回 resume/delete/cancel。"""
-        ans = QMessageBox.question(
-            self, "自治任务",
-            "这条未完成任务要接着恢复，还是直接删掉？",
-            QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel, QMessageBox.Cancel)
-        if ans == QMessageBox.Yes:
-            return "resume"
-        if ans == QMessageBox.No:
-            return "delete"
-        return "cancel"
 
     def _delete_autonomous(self, tid: str) -> None:
         """删除一条自治任务账并刷新面板 / 侧边栏 / 状态栏。"""
@@ -80,23 +54,6 @@ class RunnerMixin:
         task = self.ctl.runtime_task()
         if task and task.get("id"):
             self._delete_autonomous(task["id"])
-
-    def _pick_resume_target(self, active: list) -> str | None:
-        """弹选择框：「新建自治任务」或某条未完成任务。返回 tid / "" / None（取消）。"""
-        labels = ["＋ 新建自治任务"]
-        label_of: dict[str, str] = {}
-        for m in active:
-            lab = (f"{m['title']} · {_AUTO_STATE_TEXT.get(m['state'], m['state'])}"
-                   f" · 第 {m['round']} 轮")
-            labels.append(lab)
-            label_of[lab] = m["id"]
-        label, ok = QInputDialog.getItem(
-            self, "未完成的自治任务",
-            "上次有未完成任务，选一个恢复，或新建：",
-            labels, 0, False)
-        if not ok:
-            return None
-        return label_of.get(label, "")
 
     def _open_new_autonomous(self):
         """开一个独立自治会话，自动规划→验收→回炉直到收工。"""
@@ -164,22 +121,8 @@ class RunnerMixin:
 
         task = rt.task
         chk = rt.resume_check or {}
-        present = chk.get("present") or []
-        missing = chk.get("missing") or []
-        miss_lines = [f"· {m.get('path', '')}（{m.get('reason', '')}）"
-                      for m in missing[:5]]
-        msg = (f"已恢复任务：{task['title']}\n"
-               f"状态：{_AUTO_STATE_TEXT.get(task['state'], task['state'])} · "
-               f"第 {task['round']} 轮 · 回炉 {task['rework']} 次\n"
-               f"现场核对：产物 {len(present)} 个在 / {len(missing)} 个缺")
-        if miss_lines:
-            msg += "\n\n缺失：\n" + "\n".join(miss_lines)
-        msg += "\n\n从上次断点接着推进？（不会重发初始目标）"
 
-        go = QMessageBox.question(
-            self, "恢复自治任务", msg,
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-        if go != QMessageBox.Yes:
+        if not confirm_resume(task, chk, self):
             # 取消：留账在面板，不起线程；下次点自治任务还能再进来。
             self.auto_panel_box.show()
             self.auto_panel.update_task(task)

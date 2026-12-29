@@ -1,6 +1,7 @@
 """4.1 自治任务恢复入口的无头核对：开机扫描只提示不续跑；恢复交人确认。
 
-不弹真模态框：QMessageBox.question 打桩成「取消」，验证不会自行起线程。
+不弹真模态框：选择框（`pick_task`）与核对框（`confirm_resume`）都打桩，验证
+「取消就什么都不发生」「确认才起线程」。
 跑法：venv\\Scripts\\python.exe tests\\test_auto_resume_ui.py
 """
 from __future__ import annotations
@@ -19,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 from core import tools
 from core.infra import config
 from core.autonomous import task as taskmod  # noqa: E402
-from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 cfg = config.load()
 tools.configure(cfg)
@@ -67,9 +68,8 @@ def main():
         ok("扫到未完成任务并提示", "未完成自治任务" in w.status.text(),
            w.status.text())
 
-        # 恢复：弹窗打桩成「否」，只装账 + 核对，不起后台线程
-        with mock.patch("ui.shell.runner.QMessageBox.question",
-                        return_value=QMessageBox.No):
+        # 恢复：核对框打桩成「先挂起」，只装账 + 核对，不起后台线程
+        with mock.patch("ui.shell.runner.confirm_resume", return_value=False):
             w._resume_autonomous(ta["id"])
         ok("取消恢复后不起自治线程",
            w.auto_worker is None or not w.auto_worker.isRunning())
@@ -82,8 +82,7 @@ def main():
            w.ctl.runtime.resume_check)
 
         # 终态账走恢复入口：controller 层二次装账拒绝，兜底友好回落，不起线程、不挂半成品 Runtime
-        with mock.patch("ui.shell.runner.QMessageBox.question",
-                        return_value=QMessageBox.No):
+        with mock.patch("ui.shell.runner.confirm_resume", return_value=False):
             w._resume_autonomous(td["id"])
         ok("终态恢复失败不起自治线程",
            w.auto_worker is None or not w.auto_worker.isRunning())
@@ -91,20 +90,25 @@ def main():
            or w.ctl.runtime_task()["id"] != td["id"])
         ok("状态栏记恢复失败", "恢复失败" in w.status.text(), w.status.text())
 
-        # 「恢复 / 删除」三选：Yes=恢复、No=删除、Cancel=取消
-        with mock.patch("ui.shell.runner.QMessageBox.question",
-                        return_value=QMessageBox.No):
-            ok("选 No 判为删除", w._confirm_resume_or_delete(ta["id"]) == "delete")
-        with mock.patch("ui.shell.runner.QMessageBox.question",
-                        return_value=QMessageBox.Yes):
-            ok("选 Yes 判为恢复", w._confirm_resume_or_delete(ta["id"]) == "resume")
-        with mock.patch("ui.shell.runner.QMessageBox.question",
-                        return_value=QMessageBox.Cancel):
-            ok("选 Cancel 判为取消", w._confirm_resume_or_delete(ta["id"]) == "cancel")
+        # 「继续 / 删除 / 新建」三选落在选择框上：取消 → 什么都不发生；
+        # 选新建但目标为空 → 不建账。旧的两级系统框（先选再问恢复还是删）已撤掉。
+        ok("旧的系统框分支已撤掉",
+           not hasattr(w, "_pick_resume_target")
+           and not hasattr(w, "_confirm_resume_or_delete"))
+        before = len(list(tmp.glob("*.json")))
+        with mock.patch("ui.shell.runner.pick_task", return_value=("", "")):
+            w._start_autonomous()
+        ok("选择框取消 → 不起线程、不建账",
+           (w.auto_worker is None or not w.auto_worker.isRunning())
+           and len(list(tmp.glob("*.json"))) == before)
+        with mock.patch("ui.shell.runner.pick_task", return_value=("new", "")), \
+                mock.patch("ui.shell.runner.ask_goal", return_value=""):
+            w._start_autonomous()
+        ok("选新建但目标空 → 不建账",
+           len(list(tmp.glob("*.json"))) == before)
 
         # 面板「停止并删除」：信号触发后账文件消失、门面 runtime 清空
-        with mock.patch("ui.shell.runner.QMessageBox.question",
-                        return_value=QMessageBox.No):
+        with mock.patch("ui.shell.runner.confirm_resume", return_value=False):
             w._resume_autonomous(ta["id"])
         w._render_plan([{"text": "第一步：核对目录", "state": "doing"}],
                         "1/1", "规划步骤")

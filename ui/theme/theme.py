@@ -744,7 +744,7 @@ QPushButton[kitVariant="tab"] {{ background:{c['ghost_bg']}; color:{c['ghost_fg'
     border:none; border-radius:6px; padding:5px 2px; font-size:12px; }}
 QPushButton[kitVariant="tab"]:hover {{ background:{c['ghost_hover']}; color:{c['fg']}; }}
 QPushButton[kitVariant="tab"]:disabled {{ color:{c['muted']}; }}
-QPushButton[kitVariant="danger"] {{ background:{c['ghost_bg']}; color:{c['err_btn']};
+QPushButton[kitVariant="danger"] {{ background:{c['ghost_bg']}; color:{c['err_fg']};
                                    border:1px solid {c['border']}; border-radius:6px;
                                    padding:7px 14px; font-size:13px; }}
 QPushButton[kitVariant="danger"]:hover {{ background:{c['err_btn']};
