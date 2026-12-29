@@ -380,7 +380,7 @@ class SettingsDialog(QDialog):
         self.takeover_btn.clicked.connect(self._takeover)
         card_conn.head.addWidget(self.takeover_btn)
 
-        self.sync_btn = kit.button("同步列表", "quiet")
+        self.sync_btn = kit.button("同步列表", "ghost")
         self.sync_btn.setToolTip(
             "只问一件事：这个服务端此刻到底有哪些模型（一条 GET /models，\n"
             "不探窗口、不花工具额度）。\n"
@@ -388,7 +388,7 @@ class SettingsDialog(QDialog):
         self.sync_btn.clicked.connect(self._sync_models)
         card_conn.head.addWidget(self.sync_btn)
 
-        self.probe_btn = kit.button("探测工具调用", "quiet")
+        self.probe_btn = kit.button("探测工具调用", "ghost")
         self.probe_btn.setToolTip(
             "给它一个必须调工具才能回答的问题，看它到底会不会返回 tool_calls。\n"
             "会花一次极小的请求额度")

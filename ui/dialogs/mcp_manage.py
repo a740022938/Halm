@@ -191,8 +191,9 @@ class McpDialog(QDialog):
         self._dirty_guard = False
 
         root = QVBoxLayout(self)
-        pad = 0 if embed else 9
-        root.setContentsMargins(pad, pad, pad, pad)
+        # 页边跟设置里另外三页对齐（模型 12 / 工具 12 / 存储 12）：原来 9（不进设置时
+        # 还是 0），切到这页时整片内容会往左上缩一截，像换了个程序。
+        root.setContentsMargins(12, 12, 12, 12)
         root.setSpacing(12)
         self._on_switch = on_switch
         self._engine = None
@@ -422,27 +423,26 @@ class McpDialog(QDialog):
         ev = QVBoxLayout(self.empty_host)
         ev.setContentsMargins(0, 0, 0, 0)
         ev.setSpacing(12)
+        # 空态里那颗「＋ 添加插件」直接放进虚线框：它跟「还没装任何插件」是一句话的
+        # 两半。挂在框外面过（S7o-5 的第一版），结果按钮飘在虚线下方 57px 的空白里，
+        # 看着像另一个功能——Band 的纵向策略会被拉伸，按钮自己居中在那一格里。
+        if self.scope != "builtin":
+            self.empty_add = kit.button("＋ 添加插件", "primary")
+            self.empty_add.clicked.connect(lambda: self._pop_add_menu(self.empty_add))
+        else:
+            self.empty_add = None
         if self.scope == "builtin":
             self.empty = kit.EmptyState("内置能力一台都没加载",
                                         "它们随壳发行。去 config.json 的 mcp.servers 看一眼，"
                                         "或者在主窗口底栏看是不是被整体停用了。", glyph="⚙")
         else:
-            self.empty = kit.EmptyState("还没装任何插件",
-                                        "装一个外挂进程，Agent 就多一双手：工具箱、浏览器、"
-                                        "任何 stdio server 都算。装完探测一次，才知道它有哪些工具、各要什么权限。",
-                                        glyph="⚙")
+            self.empty = kit.EmptyState(
+                "还没装任何插件",
+                "装一个外挂进程，Agent 就多一双手：工具箱、浏览器、"
+                "任何 stdio server 都算。装完探测一次，才知道它有哪些工具、各要什么权限。",
+                glyph="⚙", action=self.empty_add)
         ev.addStretch(1)
         ev.addWidget(self.empty)
-        eband = kit.Band()
-        eband.stretch()
-        if self.scope != "builtin":
-            self.empty_add = kit.button("＋ 添加插件", "primary")
-            self.empty_add.clicked.connect(lambda: self._pop_add_menu(self.empty_add))
-            eband.add(self.empty_add)
-        else:
-            self.empty_add = None
-        eband.stretch()
-        ev.addWidget(eband)
         ev.addStretch(1)
         self.empty_host.setVisible(False)
         body.addWidget(self.empty_host, 1)

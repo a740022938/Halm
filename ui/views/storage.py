@@ -66,7 +66,7 @@ class StoragePanel(QWidget):
         self._total_data = 0
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setContentsMargins(12, 12, 12, 12)   # 与设置里另外三页同一个页边
         lay.setSpacing(12)
 
         # ---------- 附件 ----------

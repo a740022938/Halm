@@ -415,7 +415,8 @@ class EmptyState(QFrame):
     虚线是刻意的——实线卡会让人以为里面该有内容，点进去才发现是空的。
     """
 
-    def __init__(self, title: str, note: str = "", glyph: str = "＋", parent=None):
+    def __init__(self, title: str, note: str = "", glyph: str = "＋",
+                 action: QWidget = None, parent=None):
         super().__init__(parent)
         self.setObjectName("kitEmpty")
         v = QVBoxLayout(self)
@@ -441,6 +442,17 @@ class EmptyState(QFrame):
         v.addWidget(self.glyph)
         v.addWidget(self.title)
         v.addWidget(self.note)
+
+        # 有「从这儿开始」的动作时放进来到虚线上：动作跟这句话是一件事，
+        # 挂在框外面会飘在下面一大截空白里（插件页空态就吃过这个亏）。
+        self.action = action
+        if action is not None:
+            band = QHBoxLayout()
+            band.setContentsMargins(0, tokens.SPACE["xs"], 0, 0)
+            band.addStretch(1)
+            band.addWidget(action)
+            band.addStretch(1)
+            v.addLayout(band)
 
 
 # ---------------------------------------------------------------- 胶囊

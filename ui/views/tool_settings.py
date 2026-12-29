@@ -203,7 +203,7 @@ class ToolCard(QFrame):
         mode = tool.mode or ""
 
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(10, 7, 10, 7)
+        lay.setContentsMargins(12, 12, 12, 12)   # 与设置里另外三页同一个页边
         lay.setSpacing(8)
 
         # 风险色条：只读灰、写蓝、执行琥珀。独立一条，不用卡片边框——
