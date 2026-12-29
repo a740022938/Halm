@@ -99,10 +99,10 @@ def _split_row(line: str) -> list:
 
 def _table_html(rows: list, c: dict) -> str:
     head, body = rows[0], rows[1:]
-    cell = (f'border:1px solid {c["border"]};padding:6px 10px;'
-            f'font-size:{BODY_PX}px;')
+    cell = (f'border:1px solid {c["border"]};padding:5px 8px;'
+            f'font-size:{BODY_PX}px;line-height:150%;')
     out = [f'<table cellspacing="0" cellpadding="0" '
-           f'style="border-collapse:collapse;margin:10px 0;">']
+           f'style="border-collapse:collapse;margin:8px 0;">']
 
     out.append("<tr>")
     for h in head:
@@ -132,7 +132,7 @@ def _pre_html(code: str, lang: str, c: dict, codes) -> str:
         return (f'<pre style="background:{c["pre_bg"]};color:{c["pre_fg"]};'
                 f'font-family:{MONO};font-size:{CODE_PX}px;'
                 f'border:1px solid {c["border"]};'
-                f'padding:10px 12px;margin:10px 0;white-space:pre-wrap;">'
+                f'padding:8px 10px;margin:8px 0;white-space:pre-wrap;">'
                 + body + "</pre>")
 
     idx = len(codes)
@@ -148,14 +148,14 @@ def _pre_html(code: str, lang: str, c: dict, codes) -> str:
     # 所以表格自己不带框：顶栏与下面的 pre 同色，贴上去就是一条标题条。
     bar = ('<table width="100%" border="0" cellspacing="0" cellpadding="0" '
            f'style="background:{c["pre_bg"]};border:0;'
-           'margin:10px 0 0 0;"><tr>'
-           f'<td style="padding:5px 12px;border:0;">{left}</td>'
-           f'<td align="right" style="padding:5px 12px;border:0;">{right}</td>'
+           'margin:8px 0 0 0;"><tr>'
+           f'<td style="padding:4px 10px;border:0;">{left}</td>'
+           f'<td align="right" style="padding:4px 10px;border:0;">{right}</td>'
            "</tr></table>")
     return (bar + f'<pre style="background:{c["pre_bg"]};color:{c["pre_fg"]};'
             f'font-family:{MONO};font-size:{CODE_PX}px;'
             f'border:1px solid {c["border"]};'
-            'padding:10px 12px;margin:0 0 10px 0;white-space:pre-wrap;">'
+            'padding:8px 10px;margin:0 0 8px 0;white-space:pre-wrap;">'
             + body + "</pre>")
 
 
@@ -183,8 +183,11 @@ def render(md: str, colors: dict = None, codes: list = None,
     n = len(lines)
 
     def p(text: str, style: str = "") -> str:
+        # S7o-12 收密度：段距 10→8、行高 170%→160%。
+        # 15px 正文在 160% 下是 24px 行高——长段落里眼睛有落点，
+        # 又不至于像 170% 那样一句话拖成一片。
         base = (f'font-family:{FONT};font-size:{BODY_PX}px;'
-                f'color:{c["fg"]};margin:0 0 10px 0;line-height:170%;')
+                f'color:{c["fg"]};margin:0 0 8px 0;line-height:160%;')
         return f'<p style="{base}{style}">{text}</p>'
 
     while i < n:
@@ -224,7 +227,7 @@ def render(md: str, colors: dict = None, codes: list = None,
         # 分隔线
         if re.fullmatch(r"(-{3,}|\*{3,}|_{3,})", line.strip()):
             out.append(f'<hr style="border:none;border-top:1px solid {c["hr"]};'
-                       'margin:14px 0;">')
+                       'margin:12px 0;">')
             i += 1
             continue
 
@@ -238,7 +241,8 @@ def render(md: str, colors: dict = None, codes: list = None,
             size = {1: 20, 2: 15, 3: 13}.get(lvl, BODY_PX)
             out.append(
                 f'<p style="font-family:{FONT};font-size:{size}px;font-weight:600;'
-                f'color:{c["fg"]};margin:16px 0 8px 0;">{_inline(m.group(2), c)}</p>')
+                f'color:{c["fg"]};line-height:150%;'
+                f'margin:12px 0 6px 0;">{_inline(m.group(2), c)}</p>')
             i += 1
             continue
 
@@ -250,8 +254,9 @@ def render(md: str, colors: dict = None, codes: list = None,
                 i += 1
             out.append(
                 f'<div style="border-left:3px solid {c["accent"]};'
-                f'background:{c["ghost_bg"]};margin:10px 0;padding:8px 12px;'
-                f'color:{c["ghost_fg"]};font-family:{FONT};font-size:{BODY_PX}px;">'
+                f'background:{c["ghost_bg"]};margin:8px 0;padding:6px 10px;'
+                f'color:{c["ghost_fg"]};font-family:{FONT};font-size:{BODY_PX}px;'
+                f'line-height:160%;">'
                 + _inline(" ".join(quoted), c) + "</div>")
             continue
 
@@ -268,21 +273,25 @@ def render(md: str, colors: dict = None, codes: list = None,
                 items.append(m2.group(2))
                 i += 1
             lis = "".join(
-                f'<li style="margin:4px 0;">{_inline(t, c)}</li>' for t in items)
+                f'<li style="margin:2px 0;">{_inline(t, c)}</li>' for t in items)
             out.append(
-                f'<{tag} style="margin:0 0 10px 24px;font-family:{FONT};'
-                f'font-size:{BODY_PX}px;color:{c["fg"]};">{lis}</{tag}>')
+                f'<{tag} style="margin:0 0 8px 20px;font-family:{FONT};'
+                f'font-size:{BODY_PX}px;color:{c["fg"]};line-height:160%;">{lis}</{tag}>')
             continue
 
         out.append(p(_inline(line, c)))
         i += 1
 
     if hidden:
+        # 折叠线：一条通栏细线 + 居中一句「展开全部」。
+        # 以前只是正文里一行蓝字，看着像段落的一部分——长回答被它截断时，
+        # 人根本没意识到「下面还有」。有线就成了一道「到此为止」的槛。
         out.append(
-            f'<p style="margin:2px 0 10px 0;font-family:{FONT};'
-            f'font-size:{BODY_PX}px;"><a href="expand:1" '
-            f'style="color:{c["accent"]};text-decoration:none;">'
-            f"⋯ 展开全部（还有 {hidden} 行）</a></p>")
+            f'<div style="border-top:1px solid {c["border"]};'
+            f'margin:10px 0 4px 0;padding-top:8px;text-align:center;'
+            f'font-family:{FONT};font-size:12px;">'
+            f'<a href="expand:1" style="color:{c["accent"]};'
+            f'text-decoration:none;">展开全部 · 还有 {hidden} 行</a></div>')
 
     return (f'<div style="font-family:{FONT};font-size:{BODY_PX}px;'
             f'color:{c["fg"]};">' + "".join(out) + "</div>")

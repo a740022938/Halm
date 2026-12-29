@@ -806,18 +806,21 @@ class ArtifactCard(QWidget):
         return w
 
     def _build_plain(self, name: str, size: int) -> None:
+        # S7o-12 收密度：这张卡原来 10+10 的内距、32 的角标，一行文件被撑成
+        # 72px 高的一条，三张并排就把一屏吃光了。现在角标 26、内距 7，
+        # 名字和大小同行，路径退到最后一行——还是那句「一眼知道是哪个文件」。
         row = QHBoxLayout(self)
-        row.setContentsMargins(12, 10, 12, 10)
-        row.setSpacing(10)
+        row.setContentsMargins(10, 7, 10, 7)
+        row.setSpacing(8)
 
         badge = QLabel(_kind_badge(name or self.path), self)
         badge.setObjectName("artifactBadge")
         badge.setAlignment(Qt.AlignCenter)
-        badge.setFixedSize(32, 32)
+        badge.setFixedSize(26, 26)
 
         col = QVBoxLayout()
         col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(3)
+        col.setSpacing(2)
         col.addLayout(self._title_row(name, size))
         col.addWidget(self._where())
         row.addWidget(badge)

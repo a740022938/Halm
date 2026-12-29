@@ -52,7 +52,8 @@ def main() -> int:
     chk("这种情况也不留展开链接", "展开全部" not in h)
 
     h = md.render(long_txt, md.LIGHT, collapsed=True, max_lines=60, head_lines=40)
-    chk("正常折叠仍有展开链接", "展开全部（还有 60 行）" in h, h[-200:])
+    chk("正常折叠仍有展开链接", "展开全部 · 还有 60 行" in h, h[-200:])
+    chk("折叠处有一道通栏细线", "border-top:1px solid" in h[-400:], h[-400:])
 
     print(f"\n折叠阈值：{PASS} 通过 / {FAIL} 失败")
     return 0 if FAIL == 0 else 1

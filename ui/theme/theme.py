@@ -349,8 +349,8 @@ QLabel#attThumb {{ background:transparent; color:{c['ghost_fg']}; font-size:12px
 QWidget#artifactCard {{ background:{c['card_bg']}; border:1px solid {c['card_border']};
                         border-radius:8px; }}
 QWidget#artifactCard:hover {{ border-color:{c['accent']}; }}
-QLabel#artifactBadge {{ background:{c['accent']}; color:{c['on_accent']}; border-radius:6px;
-                        font-size:13px; font-weight:600; }}
+QLabel#artifactBadge {{ background:{c['accent_soft']}; color:{c['accent']}; border-radius:6px;
+                        font-size:12px; font-weight:600; }}
 QLabel#artifactName {{ font-size:13px; font-weight:600; }}
 QLabel#artifactMeta {{ color:{c['muted']}; font-size:11px; }}
 QLabel#artThumb {{ background:transparent; border-radius:6px; }}
