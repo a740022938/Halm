@@ -6,6 +6,7 @@
 from pathlib import Path
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QPalette
 
 from core import palette
 
@@ -52,7 +53,24 @@ def apply(app, pref: str = None) -> str:
         set_pref(pref)
     _scheme = detect(app) if _pref == "auto" else _pref
     app.setStyleSheet(qss())
+    _apply_selection(app)
     return _scheme
+
+
+def _apply_selection(app) -> None:
+    """拖选高亮：交给调色板，而不是听系统那套默认。
+
+    Qt 的选中底色来自 QPalette.Highlight。QSS 的 selection-background-color
+    只认文本类控件，**够不着 QLabel**——而对话里「你说的话」正是 QLabel。
+    本应用又从来没设过调色板，于是深色界面沿用了系统的那份：拖选一段字
+    看不到底、也分不清选了哪几行。两处都设：调色板兜 QLabel 与原生控件，
+    QSS 兜 QTextBrowser/QLineEdit（见 qss() 里那条 selection-*）。
+    """
+    c = colors()
+    pal = app.palette()
+    pal.setColor(QPalette.ColorRole.Highlight, QColor(c["sel_bg"]))
+    pal.setColor(QPalette.ColorRole.HighlightedText, QColor(c["sel_fg"]))
+    app.setPalette(pal)
 
 
 def set_pref(name: str) -> None:
@@ -230,6 +248,10 @@ QCheckBox::indicator:disabled {{ background:{c['ghost_bg']}; border-color:{c['bo
 
 QTextBrowser {{ background:{c['panel']}; color:{c['fg']};
                border:1px solid {c['border']}; border-radius:8px; padding:10px; }}
+/* 拖选高亮：QSS 这条只对文本类控件生效（QLabel 走 QPalette，见 _apply_selection）。
+   以前没这一条，深色下拖选一段字和背景同色——选了哪段全靠感觉。 */
+QTextBrowser, QTextEdit, QPlainTextEdit, QLineEdit
+    {{ selection-background-color:{c['sel_bg']}; selection-color:{c['sel_fg']}; }}
 QScrollArea#chatArea, QWidget#chatHost {{ background:{c['bg']}; border:none; }}
 /* 你说的那句话：整颗气泡，不切边。圆角给到 16——12 那档看着像「标签」，不像「我说的话」 */
 QLabel#userText {{ background:{c['user_bg']}; color:{c['fg']};

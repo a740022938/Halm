@@ -58,6 +58,10 @@ LIGHT = {
     "card_border": "#e8ebf0",
     "dot_idle": "#c2c8d2",
     "args": "#6b7280",
+    # 拖选一段字时的底色/字色。文本控件（QTextBrowser 等）吃 QSS 的
+    # selection-*，但 QLabel 只认 QPalette.Highlight——两处同源同一组值。
+    "sel_bg": "#cfe2ff",
+    "sel_fg": "#1f2329",
     "ok_bg": "#f6f8fb",
     "ok_fg": "#374151",
     "err_bg": "#fff5f5",
@@ -110,6 +114,10 @@ DARK = {
     "card_border": "#2f3237",
     "dot_idle": "#4a4f58",
     "args": "#9aa3b2",
+    # 深色下的拖选底色：accent 压到 ~40% 混进 panel 之后的那个蓝，
+    # 压到刚好能看出「选了哪几行」，又不至于亮成一条荧光带。
+    "sel_bg": "#2c4777",
+    "sel_fg": "#ffffff",
     "ok_bg": "#1e2723",
     "ok_fg": "#cfe6d8",
     "err_bg": "#2c1f1f",
