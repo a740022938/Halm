@@ -2,8 +2,18 @@
   "name": "sd-server",
   "label": "本地出图",
   "kind": "image",
-  "exe": "${ROOT}/engines/sd/sd-server.exe",
+  "exe": "${ROOT}/engines/sd-server/sd-server.exe",
   "binary": "sd-server.exe",
+  "release": {
+    "repo": "leejet/stable-diffusion.cpp",
+    "tag_re": "^master-\\d+-[0-9a-f]{7,9}$",
+    "variant": "cuda12",
+    "assets": [
+      "sd-master-${TAIL}-bin-win-cuda12-x64.zip",
+      "cudart-sd-bin-win-cu12-x64.zip"
+    ],
+    "mirrors": ["https://gh-proxy.com/"]
+  },
   "args": [
     "--listen", "127.0.0.1",
     "--port", "8188",

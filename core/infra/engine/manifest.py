@@ -15,6 +15,8 @@
     args     参数列表（支持同样的占位）
     params   可调参数：一段 [{key,label,type,arg,default,...}]，界面上照它长表单，
              改完的值由 `params.build_args()` 拼到 args 后面（S7m-2c-3）
+    release  发布源：{repo, tag_re, variant, assets[], mirrors[]}，界面据此问「最新
+             是哪版」并一键装（S7m-2c-4a）；不写就只能手工把包放进 engines/
     port     监听端口（健康探测按它拼 url）
     health   健康路径，默认 /health
     cwd      工作目录（可选，支持占位）
@@ -33,6 +35,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from core.infra.engine import params as pm
+from core.infra.engine import release as rl
 
 KINDS = ("llm", "image", "audio", "other")
 STOPS = ("kill", "ctrl_c", "manual")
@@ -58,6 +61,7 @@ class Manifest:
     binary: str = ""
     args: tuple = ()
     params: tuple = ()      # 可调参数（core.infra.engine.params.Param），空＝这台不开放
+    release: object = None  # 发布源（core.infra.engine.release.Release），空＝只能手工放包
     port: int = 0
     health: str = "/health"
     cwd: str = ""
@@ -101,6 +105,10 @@ class Manifest:
             params = pm.parse(raw.get("params"), owner=name)
         except pm.ParamError as e:
             raise ManifestError(str(e)) from None
+        try:
+            rel = rl.parse(raw.get("release"), owner=name)
+        except rl.ReleaseError as e:
+            raise ManifestError(str(e)) from None
         env = raw.get("env") or {}
         if not isinstance(env, dict):
             raise ManifestError(f"{name}：env 必须是对象")
@@ -112,6 +120,7 @@ class Manifest:
             binary=str(raw.get("binary") or "").strip(),
             args=tuple(_expand(str(a), root, models) for a in args),
             params=params,
+            release=rel,
             port=port,
             health=str(raw.get("health") or "/health"),
             cwd=_expand(str(raw.get("cwd") or ""), root, models),
@@ -145,7 +154,8 @@ class Manifest:
                 "port": self.port, "health": self.health, "deps": list(self.deps),
                 "stop": self.stop, "note": self.note, "managed": bool(self.exe),
                 "binary": self.binary,
-                "params": [p.brief() for p in self.params]}
+                "params": [p.brief() for p in self.params],
+                "release": self.release.brief() if self.release else None}
 
 
 def load(path, root=None, models=None) -> Manifest:

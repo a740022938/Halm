@@ -2,8 +2,18 @@
   "name": "llama-server",
   "label": "本地大模型",
   "kind": "llm",
-  "exe": "${ROOT}/engines/llama/llama-server.exe",
+  "exe": "${ROOT}/engines/llama-server/llama-server.exe",
   "binary": "llama-server.exe",
+  "release": {
+    "repo": "ggml-org/llama.cpp",
+    "tag_re": "^b\\d+$",
+    "variant": "cuda-12.4",
+    "assets": [
+      "llama-${TAG}-bin-win-cuda-12.4-x64.zip",
+      "cudart-llama-bin-win-cuda-12.4-x64.zip"
+    ],
+    "mirrors": ["https://gh-proxy.com/"]
+  },
   "args": [
     "--host", "127.0.0.1",
     "--port", "8686",

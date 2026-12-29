@@ -9,6 +9,7 @@
     runtime.py     把 manifest + 激活指针包装成 supervisor 能起停的 Service（S7m-2c-2）
     params.py      可调参数：manifest 的 params 段 + 「值 → 命令行」拼装（S7m-2c-3）
     overview.py    总览：manifest + 指针 + 版本目录拼成界面要的那一行（S7m-2c-3）
+    release.py     发布源：问上游最新是哪版、把那一版下下来装好（S7m-2c-4a）
 
 **边界**：声明 + 读取 + 校验在 manifest/registry；下载在 downloader；版本指针在 manager；
 真正起停进程由 runtime 接进 `core.infra.supervisor`。换引擎＝改一份 json，不动 Python。
@@ -39,10 +40,18 @@ from core.infra.engine.params import (  # noqa: F401
     split_args,
 )
 from core.infra.engine.registry import REGISTRY, Engine, Registry, load  # noqa: F401
+from core.infra.engine.release import (  # noqa: F401
+    Release,
+    ReleaseError,
+    install,
+    latest,
+    newer,
+)
 from core.infra.engine.runtime import EngineProcess, attach, make_service  # noqa: F401
 
 __all__ = ["LOCAL_HOSTS", "external_names", "health", "is_local_url", "managed",
            "Manifest", "ManifestError", "Engine", "Registry", "REGISTRY", "load",
            "EngineManager", "EngineManagerError", "EngineProcess", "make_service", "attach",
            "Param", "ParamError", "build_args", "coerce", "defaults", "split_args",
-           "describe", "describe_all", "dir_size", "fmt_size", "parse_dir", "totals"]
+           "describe", "describe_all", "dir_size", "fmt_size", "parse_dir", "totals",
+           "Release", "ReleaseError", "install", "latest", "newer"]
