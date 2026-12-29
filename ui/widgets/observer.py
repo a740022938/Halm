@@ -537,6 +537,13 @@ class ObserverWindow(QDialog):
         elif t == events.GUARD:
             if self._cur:
                 self._cur.add_note(f"护栏拦截 · {ev.get('note', '')}", ok=False)
+        elif t == events.DENY:
+            # G2：无人可问 → 拒绝。观察窗是这条任务唯一的现场记录，必须留痕。
+            if self._cur:
+                detail = ev.get("detail") or ev.get("what") or ""
+                self._cur.add_note(
+                    f"无人值守拒绝 · {ev.get('name', '')}"
+                    f"{(' · ' + detail) if detail else ''}", ok=False)
         elif t == events.TASK_DONE:
             self._on_done(ev)
 

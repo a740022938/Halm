@@ -50,6 +50,16 @@ class EventsMixin:
             self._ask_grant(ev)
             return
 
+        if t == events.DENY:
+            # 没人可问时规则替人挡了一刀：界面必须留一行字，否则事后没人知道
+            # 「这条任务为什么没干成」——模型只说结果，原因在这条事件里。
+            what = ev.get("detail") or ev.get("what") or ""
+            self.status.setText(f"无人值守 · 已拒绝 {ev.get('name', '')}")
+            self.chat.append_notice(
+                f"无人值守（后台任务）：已拒绝 {ev.get('name', '')}"
+                f"{(' · ' + what) if what else ''}", ok=False)
+            return
+
         if t == events.QUESTION:
             self.status.setText("等你选一个")
             self.chat.append_question(

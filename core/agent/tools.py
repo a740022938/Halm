@@ -182,6 +182,21 @@ class LoopToolsMixin:
             return out, []
 
         if self._need_confirm(name):
+            # 两条路分开写：有人可问就去问；没人可问（后台自治轮）就按 G2 一律拒绝。
+            # 合成一句"用户拒绝了"会骗模型——没人拒绝过它，是规则拦的，它该换个做法
+            # 或者把这件事写进摘要交回人手，而不是以为用户嫌它烦。
+            if self._unattended():
+                self._deny_unattended("危险操作", name, call["id"], name)
+                out = ("这一轮是无人值守在跑（后台自治任务），屏幕前没有人能确认这类"
+                       "需要放行的操作，按规则一律拒绝，命令没有执行。"
+                       "这不是失败、也不要重试同一件事：请改用不需要人工放行的做法，"
+                       "或者把「需要用户手动执行什么」写进最终说明里交回给用户。")
+                self.emit({"type": events.TOOL_RESULT, "name": name,
+                           "call_id": call["id"], "ok": False, "output": out,
+                           "elapsed": 0.0, "args": args, "kind": "permission"})
+                self._ui_tool(name, args, False, 0.0)
+                log(f"无人值守拒绝 {name}：{json.dumps(args, ensure_ascii=False)[:200]}")
+                return out, []
             if not self._ask(name, args, call["id"]):
                 out = ("用户拒绝了这次操作，命令没有执行。"
                        "如果你还有别的办法，可以换个不动用危险权限的做法。")
@@ -200,6 +215,17 @@ class LoopToolsMixin:
             if name == "authorize_path":
                 act = str(args.get("action") or "list").lower()
                 if act in ("grant", "revoke"):
+                    if self._unattended():
+                        self._deny_unattended("授权目录", name, call["id"],
+                                              f"{act} {args.get('path') or ''}")
+                        out = ("这一轮是无人值守在跑（后台自治任务），扩权类操作"
+                               "（加/删目录授权）一律拒绝，名单没有改动。"
+                               "不要重试：把它写进最终说明，交回用户在设置里手动放行。")
+                        self.emit({"type": events.TOOL_RESULT, "name": name,
+                                   "call_id": call["id"], "ok": False, "output": out,
+                                   "elapsed": 0.0, "args": args, "kind": "permission"})
+                        self._ui_tool(name, args, False, 0.0)
+                        return out, []
                     if not self._confirm_grant(act, str(args.get("path") or ""), call["id"]):
                         out = ("用户拒绝了这次目录授权，名单没有改动。"
                                "可以换个不需要该目录的做法，或等用户在设置里手动放行。")

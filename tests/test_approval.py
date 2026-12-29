@@ -127,17 +127,59 @@ def main():
     check("confirm_danger=false 不弹窗", not appr)
     check("不弹窗也照常执行", bool(res) and res[0]["ok"])
 
-    # ③b 无人值守（自治轮）：不弹窗，且**不许靠改 cfg 实现**——跑完 cfg 必须原样。
-    # 老代码是 Runtime 直接写 cfg["confirm_danger"]=False，桌面/手机共用一个 Agent，
-    # 跑过一次自治任务后普通聊天也再不问，还会被下次存盘写进磁盘（P1-3）。
+    # ③b 无人值守（自治轮）：G2 口径 = 「无人可问 → 一律拒绝并记事件」，
+    # **不是**「跳过确认」。也不许靠改 cfg 实现（P1-3：跑完 cfg 必须原样）。
     c_un = make_cfg(confirm=True)
     got = run_round(c_un, True, unattended=True)
     appr = [e for e in got if e["type"] == events.APPROVAL]
     res = [e for e in got if e["type"] == events.TOOL_RESULT]
-    check("无人值守轮不弹窗", not appr, [e["type"] for e in got])
-    check("无人值守轮照常执行", bool(res) and res[0]["ok"])
+    deny = [e for e in got if e["type"] == events.DENY]
+    check("无人值守轮不弹窗（问了也没人点）", not appr, [e["type"] for e in got])
+    check("无人值守轮一律拒绝", bool(res) and not res[0]["ok"] and "无人值守" in res[0]["output"],
+          res[0]["output"][:80] if res else "无结果")
+    check("拒绝留了事件（可事后查）",
+          len(deny) == 1 and deny[0].get("name") == "run_shell"
+          and deny[0].get("why") == "unattended", deny[0] if deny else "无事件")
+    check("拒绝算 permission 类，不是 runtime 炸了",
+          bool(res) and res[0].get("kind") == "permission",
+          res[0].get("kind") if res else "")
     check("无人值守轮跑完 cfg.confirm_danger 没被改", c_un.get("confirm_danger") is True,
           c_un.get("confirm_danger"))
+
+    # ③c 既定权限就不问的那档，无人值守照常执行——「不问」和「没人问」是两件事
+    c_un2 = make_cfg(confirm=False)
+    got = run_round(c_un2, True, unattended=True)
+    res = [e for e in got if e["type"] == events.TOOL_RESULT]
+    deny = [e for e in got if e["type"] == events.DENY]
+    check("关掉确认开关时无人值守照常执行", bool(res) and res[0]["ok"],
+          res[0]["output"][:60] if res else "无结果")
+    check("照常执行时不乱记拒绝事件", not deny)
+
+    # ③d 扩权（加目录）绝不能在没人点头时发生：不挂起，直接拒
+    q3 = queue.Queue()
+    ag = Agent(make_cfg(confirm=True), q3.put, session=Session())
+    ag.unattended = True
+    ok_grant = ag._confirm_grant("grant", r"D:\temp\x", "grant_unattended")
+    evs = []
+    while not q3.empty():
+        evs.append(q3.get())
+    appr3 = [e for e in evs if e["type"] == events.GRANT]
+    deny3 = [e for e in evs if e["type"] == events.DENY]
+    check("无人值守不弹目录授权框", not appr3, [e["type"] for e in evs])
+    check("无人值守拒绝扩权", ok_grant is False)
+    check("扩权拒绝也留事件", len(deny3) == 1 and deny3[0].get("what") == "授权目录",
+          deny3[0] if deny3 else "无事件")
+    # 同一份代码，有人可问时还是要问的（别把闸门焊死）
+    ag.unattended = False
+    ag.approval_timeout = 0.2
+    ok_grant2 = ag._confirm_grant("grant", r"D:\temp\x", "grant_attended")
+    appr4 = []
+    while not q3.empty():
+        ev4 = q3.get()
+        if ev4["type"] == events.GRANT:
+            appr4.append(ev4)
+    check("有人可问时照样弹授权框（超时按拒绝）", len(appr4) == 1 and ok_grant2 is False,
+          f"弹框 {len(appr4)} 次 / 结果 {ok_grant2}")
 
     # ④ 没人理 → 超时按拒绝
     got = run_round(make_cfg(confirm=True), None, approval_timeout=0.3)

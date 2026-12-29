@@ -1339,6 +1339,12 @@ function handle(ev) {
     case "question": renderQuestion(ev); break;
     case "approval": renderApproval(ev); break;
     case "grant": renderGrant(ev); break;
+    case "deny": {
+      // 无人可问时规则替人挡了一刀（后台自治轮）。手机端也要看见这条因果。
+      const what = ev.detail || ev.what || "";
+      addDiv("note", esc("无人值守拒绝 · " + (ev.name || "") + (what ? " · " + what : "")));
+      break;
+    }
     case "artifact": renderArtifact(ev); break;
     case "image": renderImages(ev.images); break;
     case "note": addDiv("note", esc(ev.text || "")); break;

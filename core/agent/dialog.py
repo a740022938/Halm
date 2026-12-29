@@ -88,15 +88,31 @@ class DialogsMixin:
             self._answer = {"call_id": call_id, "picks": list(picks or [])}
             self._answer_event.set()
 
-    def _need_confirm(self, name: str) -> bool:
-        """exec 类工具在标准档下逐次问；完全档 / 无人值守轮直接放行。
+    def _unattended(self) -> bool:
+        """这一轮有没有人可问。只在 Runtime 跑轮期间为真，不写 cfg。"""
+        return bool(getattr(self, "unattended", False))
 
-        无人值守（自治任务的每一轮）：屏幕前没人能点那个确认框，问就是白挂到超时，
-        所以按放行处理。这个标记只活在 ``Agent.unattended`` 这个实例字段上、且只在
-        Runtime 跑轮期间为真——绝不写进 cfg，免得跑过一次自治任务后普通聊天也再不问。
+    def _deny_unattended(self, what: str, name: str, call_id: str,
+                         detail: str = "") -> None:
+        """无人可问 → 拒绝，并把事件留痕（不是静默跳过确认）。
+
+        G2 的口径：无人值守**不是**「免确认」，是「没人能点那个框，所以不放行」。
+        两者只差一个字，安全性差一整档：前者等于把危险权限默认打开，后者只是
+        让后台任务别停在一个永远不会有人回答的框上。留痕是为了事后能查——
+        谁的机器、哪条任务、想动什么，被规则挡了。
         """
-        if getattr(self, "unattended", False):
-            return False
+        log(f"[SEC] 无人值守拒绝 {name}"
+            + (f"（{what}:{detail}）" if detail else ""))
+        self.emit({"type": events.DENY, "name": name, "call_id": call_id,
+                   "what": what, "why": "unattended", "detail": detail})
+
+    def _need_confirm(self, name: str) -> bool:
+        """这一刀按当前权限档，本来要不要问人。
+
+        只答「要不要问」，**不答「没人问怎么办」**：那是调用方的事。完全档 / 关掉
+        confirm_danger 时本来就不问，无人值守也照常执行（那是既定权限，不是跳过确认）；
+        需要问而没人可问时，调用方必须拒绝而不是默认放行（G2）。
+        """
         if not self.cfg.get("confirm_danger", True):
             return False
         if treg.ACCESS == "full":
@@ -105,8 +121,15 @@ class DialogsMixin:
         return bool(t and t.mode == "exec")
 
     def _confirm_grant(self, action: str, path: str, call_id: str) -> bool:
-        """目录授权挂起等用户确认；超时 / 中断 / 拒绝都视为不放行。"""
+        """目录授权挂起等用户确认；超时 / 中断 / 拒绝都视为不放行。
+
+        无人值守轮直接拒绝：加目录是「扩权」，扩权绝不能在没人点头的时候发生。
+        """
         if not str(path).strip():
+            return False
+        if self._unattended():
+            self._deny_unattended("授权目录", "authorize_path", call_id,
+                                  f"{action} {path}")
             return False
         self._grant = None
         self._grant_event.clear()

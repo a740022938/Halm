@@ -26,6 +26,7 @@ IMAGE = "image"              # 工具回传的附件图（出图/截图/抽帧�
 STEP = "step"                # 第几轮：{"index": int, "of": int}
 APPROVAL = "approval"        # 需要用户确认：{"call_id", "name", "args"}
 GRANT = "grant"               # 目录授权待确认：{"call_id", "path", "action"}
+DENY = "deny"                 # 无人值守自动拒绝（没人能点确认，按一律拒绝）：{"name", "call_id", "what", "why"}
 
 # ── 自治长程任务（Autonomous Long-horizon）──
 TASK_PHASE = "task_phase"    # 状态流转：{"tid", "state", "round", "rework", "note"}
