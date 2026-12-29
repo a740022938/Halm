@@ -162,6 +162,14 @@ def main() -> int:
         print("— 老名字读得到（9 处 WORK_DIR 调用点不改也能跑） —")
         chk("registry.WORK_DIR 读得到", registry.WORK_DIR == registry.perm().work_dir)
         chk("registry.EXTRA_ROOTS 读得到", isinstance(registry.EXTRA_ROOTS, tuple))
+
+        print("— inside() 收 str 也不炸（S6-1 真机逮到） —")
+        p2 = Perm(access="full", work_dir=work, extra_roots=(extra,))
+        chk("inside(str) 在根内返回 True", p2.inside(str(work / "a.txt")) is True)
+        chk("inside(str) 越界返回 False，不是 AttributeError",
+            p2.inside(str(base / "outside.txt")) is False)
+        chk("inside(Path) 照旧", p2.inside(work / "b.txt") is True)
+        chk("inside 支持 %ENV% 形式", p2.inside("%TEMP%\\x.txt") in (True, False))
     finally:
         registry.set_perm(old_perm)
         registry.REGISTRY.pop("perm_probe", None)

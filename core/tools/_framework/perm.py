@@ -90,9 +90,17 @@ class Perm:
         """放行目录根：工作目录 + 长期例外 + 会话临时放行，保序。"""
         return (self.work_dir,) + tuple(self.extra_roots) + tuple(self.session_roots)
 
-    def inside(self, p: Path) -> bool:
+    def inside(self, p) -> bool:
+        """这个路径落在某个放行根里吗。接受 str 也接受 Path。
+
+        只标 Path 不转换是 S7b-5 留下的坑：闸门自己内部都先 resolve 再传，所以
+        回归里一路绿；但任何一处调用方顺手丢了个 str 进来，就是
+        `AttributeError: 'str' object has no attribute 'parents'`——不是 PermissionError，
+        会穿透工具那层的「越界就拒」被当成工具异常。
+        """
+        q = p if isinstance(p, Path) else Path(os.path.expandvars(str(p))).expanduser()
         for r in self.roots():
-            if p == r or r in p.parents:
+            if q == r or r in q.parents:
                 return True
         return False
 
