@@ -118,7 +118,8 @@ class _Install(QThread):
 class EngineCenter(QDialog):
     """引擎中心。`cfg` 是设置里那份（读 models_dir / launchers）。"""
 
-    def __init__(self, cfg: dict = None, parent=None, on_switch=None, manager=None):
+    def __init__(self, cfg: dict = None, parent=None, on_switch=None,
+                 manager=None, host=None):
         super().__init__(parent)
         self.setWindowTitle("引擎中心")
         self.setMinimumSize(820, 560)
@@ -128,10 +129,18 @@ class EngineCenter(QDialog):
         self.on_switch = on_switch
         self.mgr = manager or engine.EngineManager()
         models = self.cfg.get("models_dir") or config.DEFAULTS["models_dir"]
-        self.reg = engine.load(models=models)
-        self._procs: dict = {}          # name -> EngineProcess（自己起的那几台）
+        # 句柄不在这页里：页只是窗口，关它不该把模型带下去（2c-5）。
+        # 测试/临时 manager 的场景自建一台 host，别把全局单例搅了。
+        if host is None:
+            if manager is not None:
+                from core.infra.engine.host import EngineHost
+                host = EngineHost(manager=self.mgr, registry=engine.load(models=models))
+            else:
+                from core.infra.engine.host import host as engine_host
+                host = engine_host()
+        self.host = host
+        self.reg = host.reg if host.reg is not None else engine.load(models=models)
         self._states: dict = {}         # name -> (state, detail)
-        self._started: dict = {}        # name -> monotonic 起跑时刻
         self.cards: dict = {}
         self._items: list = []          # 上次重建的总览：探活与指标都读它，别每 2s 重扫磁盘
         self._urls: dict = {}           # name -> 探活地址（只收装上版本的那几台）
@@ -311,10 +320,8 @@ class EngineCenter(QDialog):
         self.stat_cards[3].set_value(str(len(launchers.entries(self.cfg))))
 
     def _uptime(self, name: str) -> str:
-        t0 = self._started.get(name)
-        if not t0:
-            return ""
-        return hms(time.monotonic() - t0)
+        s = self.host.uptime(name)
+        return hms(s) if s else ""
 
     def _paint_uptime(self) -> None:
         """每秒只动那一行字：卡片别整张重建（重建会把鼠标悬停和滚动位置打断）。"""
@@ -352,58 +359,49 @@ class EngineCenter(QDialog):
 
     # ---------- 动 ----------
 
-    def _proc(self, name: str):
+    def _start(self, name: str) -> None:
         e = self.reg.get(name)
         if e is None:
-            return None
-        p = self._procs.get(name)
-        if p is None:
-            p = engine.EngineProcess(e, manager=self.mgr)
-            self._procs[name] = p
-        return p
-
-    def _start(self, name: str) -> None:
-        p = self._proc(name)
-        if p is None:
             self._say(f"没有名叫 {name} 的引擎")
             return
-        cmd = p.command()
+        if not self.host.has(name):
+            self._say(f"「{name}」的清单没挂进宿主——重启 Halm 再试")
+            return
+        proc = self.host.process(name)
+        cmd = proc.command() if proc is not None else None
         if not cmd:
             self._say(f"「{name}」起不来：这一版没装（或 exe 不在）——"
                       f"先把引擎包放进 {self.mgr.engine_dir(name)}/<tag>-<variant>/")
             return
-        try:
-            p.start()
-        except (OSError, RuntimeError) as e:
-            self._say(f"「{name}」起不来：{e}")
+        r = self.host.start(name)
+        if not r.ok:
+            self._say(f"「{name}」起不来：{r.error or '未知原因'}")
             return
-        self._started[name] = time.monotonic()
         self._states[name] = ("loading", "正在起")
         card = self.cards.get(name)
         if card is not None:
             card.set_state("loading", "正在起")
         self._say(f"「{name}」已交给它自己起（{os.path.basename(str(cmd[0]))}），"
-                  f"正等 {self.reg.get(name).manifest.url() or '端口'} 应答…")
+                  f"正等 {e.manifest.url() or '端口'} 应答…")
         self._probe_now()
 
     def _stop(self, name: str) -> None:
-        p = self._procs.get(name)
-        if p is None or not p.alive():
-            self._say(f"「{name}」不是这一页起的，这儿没有它的句柄——"
-                      f"去它的进程里关，或用外部启动器那条的「停止」")
+        if not self.host.has(name):
+            self._say(f"「{name}」不是自管引擎：去它自己的进程里关")
+            return
+        if not self.host.alive(name):
+            # 句柄死了但端口可能还挂着（上一次异常退出）——让 host 走一遍 stop 先把账平了
+            self.host.stop(name)
             self._states[name] = ("down", "")
             card = self.cards.get(name)
             if card is not None:
                 card.set_state("down", "")
+            self._say(f"「{name}」没有活着的句柄：端口若还占着，去任务管理器收一下。")
+            self._probe_now()
             return
-        try:
-            p.stop()
-        except (OSError, RuntimeError) as e:
-            self._say(f"「{name}」没停掉：{e}")
-            return
+        self.host.stop(name)
         mf = self.reg.get(name).manifest
         self._states[name] = ("down", "")
-        self._started.pop(name, None)
         card = self.cards.get(name)
         if card is not None:
             card.set_state("down", "")
@@ -616,11 +614,8 @@ class EngineCenter(QDialog):
                 t.wait(ms)
         if getattr(self, "bar", None) is not None:
             self.bar.shutdown()
-        for proc in list(self._procs.values()):
-            try:
-                proc.stop()
-            except (OSError, RuntimeError):     # silent-ok: 关页时收不掉也不该挡住退出
-                pass
+        # 引擎不在这里关：句柄在 EngineHost（进程级），关页只关自己的线程。
+        # 壳真退出时才由 MainWindow.closeEvent 调 host.shutdown()。
 
     def closeEvent(self, e) -> None:            # noqa: N802
         self.shutdown()

@@ -727,6 +727,13 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
                 self.worker.wait(3000)
             if self.auto_worker:
                 self.auto_worker.wait(3000)
+        # 引擎先关，再关 MCP：引擎占着端口，工具晚一步走才不会撞上「端口还被占着」。
+        # 句柄在 EngineHost（进程级单例），这里不收就成孤儿进程占着显存不放。
+        try:
+            from core.infra.engine.host import EngineHost
+            EngineHost.shutdown_if_any()
+        except Exception:                 # silent-ok: 退出链路不许被一台引擎拖住
+            pass
         if getattr(self, "mcp", None):
             try:
                 self.mcp.close()
