@@ -21,5 +21,13 @@ COMMANDS = Commands()
 from core.runtime.broker import BROKER, Busy, TurnBroker  # noqa: E402
 from core.runtime.context import TurnContext, new_turn_id  # noqa: E402
 
+# 默认命令（S7l）：只读查问 + 叫停，装在生产那根命令口上。
+# 放在最后 import：它要取 BROKER / OBSERVE，先造好再装。装不上不挡 import。
+try:
+    from core.runtime import commands as _commands  # noqa: E402
+    _commands.install()
+except Exception as _e:      # noqa: BLE001  silent-ok: 命令口少几条默认命令不妨碍内核跑，真出错时 import 报错会盖住真正的坏点
+    print(f"[warn] 默认命令没装上：{type(_e).__name__}: {_e}")
+
 __all__ = ["BROKER", "Busy", "TurnBroker", "TurnContext", "new_turn_id",
            "BUS", "COMMANDS", "Bus", "Commands"]

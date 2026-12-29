@@ -6,7 +6,7 @@
 钉住六件事：
 
 1. `ui/` 根下只剩 `__init__.py`（不许再有散的模块）；
-2. 五个包都在，各有 `__init__.py`，模块数对得上（shell 22 / views 6 / widgets 12 / dialogs 5 / theme 1）；
+2. 五个包都在，各有 `__init__.py`，模块数对得上（shell 24 / views 6 / widgets 13 / dialogs 5 / theme 1）；
 3. 关键成员在位（主窗口、16 个窗口簇、6 个视图页、主题）；
 4. `theme` 是叶子层：不 import 任何其它 ui 子包；
 5. 页面与控件不反向 import 外壳主窗口（避免绕回成环）；
@@ -30,7 +30,10 @@ def ok(cond, msg):
 
 
 UI = ROOT / "ui"
-PKGS = {"shell": 22, "views": 6, "widgets": 12, "dialogs": 5, "theme": 1}
+PKGS = {"shell": 24, "views": 6, "widgets": 13, "dialogs": 5, "theme": 1}
+# S7l-1：shell +2（adapter 门面、panels 注册表）、widgets +1（placeholder 占位卡）。
+# 数字只许「因为明确加了一页/一层」才动，并在提交说明里写清加了哪一个——
+# 它挡的是「模块凭空消失」，不是挡新增。
 
 print("ui/ 根下只剩 __init__.py")
 loose = sorted(p.name for p in UI.iterdir()

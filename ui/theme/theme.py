@@ -142,6 +142,13 @@ QLabel#sideTitle {{ color:{c['muted']}; font-size:12px; font-weight:600;
 QLabel#panelArrow {{ color:{c['muted']}; font-size:11px; }}
 QLabel#panelBadge {{ color:{c['muted']}; font-size:11px; }}
 QLabel#muted {{ color:{c['muted']}; font-size:12px; }}
+/* 规划中占位卡（S7l）：虚线框 + 淡色，一眼看得出「这不是能点进去的东西」 */
+QFrame#placeholderCard {{ background:transparent; border:1px dashed {c['border']};
+    border-radius:8px; }}
+QLabel#placeholderTitle {{ font-size:13px; font-weight:600; color:{c['fg']}; }}
+QLabel#plannedChip {{ color:{c['muted']}; background:{c['ghost_bg']};
+    border-radius:8px; padding:1px 8px; font-size:11px; }}
+QLabel#placeholderNote {{ color:{c['muted']}; font-size:12px; }}
 /* 插头页那盏灯：背后那个服务在不在（只对配了 health 的插头出现） */
 QLabel#healthOn {{ color:{c['ok']}; font-size:12px; }}
 QLabel#healthOff {{ color:{c['muted']}; font-size:12px; }}

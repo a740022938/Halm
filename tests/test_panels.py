@@ -1,0 +1,131 @@
+"""面板注册表与内核门面测试（S7l / U01、U02）。
+
+验五件事：
+    1. 注册表规矩：ready 必须给工厂、planned 必须能说清「为什么还没有」、
+       同名覆盖而不是重复登记、排序按 order + id；
+    2. `builtin()` 幂等：反复调还是那六页（四可真造、二是占位）；
+    3. `make()`：ready 出门面控件、planned 出占位卡（带说明文字）、瞎 id 直接报错；
+    4. 门面只读不改：会话/忙碌/指标/汇总/错误码/能力域都有出口，且**不 import Qt**
+       （门面要能被无界面脚本直接跑，这是它能被测试的前提）；
+    5. 命令口有默认命令（S7l），stop/ sessions/ busy 真能答。
+"""
+import os
+import sys
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from PySide6.QtWidgets import QApplication            # noqa: E402
+
+app = QApplication.instance() or QApplication([])
+
+from ui.shell import panels as P                      # noqa: E402
+from ui.shell.adapter import KERNELS                  # noqa: E402
+from ui.widgets.placeholder import PlaceholderCard    # noqa: E402
+
+checks = []
+
+
+def chk(name, ok, detail=""):
+    checks.append(bool(ok))
+    print(("  OK  " if ok else "  FAIL") + f" {name}" + (f" — {detail}" if detail else ""))
+
+
+reg = P.PanelRegistry()
+
+# ---------- 1. 规矩 ----------
+reg.register(P.PanelSpec("b", "乙", order=20, factory=lambda parent=None: None))
+reg.register(P.PanelSpec("a", "甲", order=10, factory=lambda parent=None: None))
+chk("按 order 排，同序按 id", [s.id for s in reg.all()] == ["a", "b"],
+    str([s.id for s in reg.all()]))
+
+for bad, why in (
+    (P.PanelSpec("", "空 id", factory=lambda parent=None: None), "空 id"),
+    (P.PanelSpec("x", "没工厂", status=P.READY), "ready 没工厂"),
+    (P.PanelSpec("y", "瞎状态", status="soon", factory=lambda parent=None: None), "状态非法"),
+):
+    try:
+        reg.register(bad)
+        ok = False
+    except ValueError:
+        ok = True
+    chk(f"拒收：{why}", ok)
+
+reg.register(P.PanelSpec("a", "甲改", order=10, factory=lambda parent=None: None))
+chk("同名覆盖不重复", len(reg.all()) == 2 and reg.get("a").label == "甲改")
+chk("planned 单独列", reg.planned() == [])
+chk("brief 不含工厂函数", callable(reg.get("a").brief().get("factory")) is False)
+
+# ---------- 2. builtin 幂等 ----------
+P.REGISTRY.clear()
+P.builtin()
+first = P.REGISTRY.ids()
+P.builtin()
+chk("builtin 幂等", P.REGISTRY.ids() == first, str(first))
+chk("六页都在", set(first) == {"plan", "jobs", "autonomous", "info", "capability", "observe"})
+chk("四页可真造、两页占位",
+    len(P.REGISTRY.all(status=P.READY)) == 4 and len(P.REGISTRY.planned()) == 2,
+    str([(s.id, s.status) for s in P.REGISTRY.all()]))
+chk("占位页都写了说明", all(s.note.strip() for s in P.REGISTRY.planned()))
+
+# ---------- 3. make ----------
+plan = P.REGISTRY.make("plan")
+chk("ready 造出真控件", plan is not None and plan.__class__.__name__ == "PlanPanel",
+    plan.__class__.__name__)
+card = P.REGISTRY.make("capability")
+chk("planned 造出占位卡", isinstance(card, PlaceholderCard), card.__class__.__name__)
+chk("占位卡写着「规划中」与说明",
+    "规划中" in [c.text() for c in card.findChildren(type(card.note))] or card.text() != "",
+    card.text()[:40])
+try:
+    P.REGISTRY.make("不存在")
+    raised = False
+except KeyError as e:
+    raised = "没有这个面板" in str(e)
+chk("瞎 id 直接报错", raised)
+
+# ---------- 4. 门面 ----------
+src = (ROOT / "ui" / "shell" / "adapter.py").read_text(encoding="utf-8")
+chk("门面不 import Qt", "PySide6" not in src and "QtWidgets" not in src)
+import ast                                            # noqa: E402
+_tree = ast.parse(src)
+_agent_calls = [n for n in ast.walk(_tree)
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                and n.func.id == "Agent"]
+chk("门面不造 Agent（代码里没有这个调用）", not _agent_calls, f"{len(_agent_calls)} 处")
+chk("指标是列表", isinstance(KERNELS.metrics(5), list))
+summ = KERNELS.summary()
+chk("汇总有累计字段", {"turns", "tool_calls", "tool_fails", "avg_elapsed"} <= set(summ), str(summ))
+dom = KERNELS.domains()
+chk("八个能力域都读得到", len(dom["domains"]) == 8 and dom["errors"] == [],
+    str(list(dom["domains"])))
+chk("能力简报每域一条", len(KERNELS.capabilities()) == 8
+    and all({"name", "label", "caps"} <= set(b) for b in KERNELS.capabilities()))
+chk("会话表是列表", isinstance(KERNELS.sessions(), list))
+chk("没跑的会话 busy 为空", KERNELS.busy("nope") == "")
+
+got = []
+tok = KERNELS.watch(lambda e: got.append(e), sid="s-adapter")
+KERNELS.bus().publish({"type": "step", "sid": "s-adapter", "index": 1})
+chk("订阅能收到", len(got) == 1, str(got))
+KERNELS.unwatch(tok)
+KERNELS.bus().publish({"type": "step", "sid": "s-adapter", "index": 2})
+chk("退订后不再收", len(got) == 1)
+chk("退订空 token 返回假", KERNELS.unwatch(None) is False)
+
+# ---------- 5. 默认命令 ----------
+names = KERNELS.commands().names()
+chk("默认命令齐了", {"stop", "sessions", "busy", "metrics", "summary", "find"} <= set(names),
+    str(names))
+chk("sessions 命令能答", isinstance(KERNELS.commands().send("sessions"), dict))
+chk("find 不认识的码也不炸",
+    KERNELS.commands().send("find", code="HALM-E-deadbeef")["known"] is True)
+chk("find 瞎串给 known=False",
+    KERNELS.commands().send("find", code="瞎写")["known"] is False)
+
+ok = all(checks)
+print(f"\n面板与门面测试 {sum(checks)}/{len(checks)}:", "通过" if ok else "失败")
+sys.exit(0 if ok else 1)

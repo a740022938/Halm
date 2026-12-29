@@ -1,0 +1,109 @@
+"""视图 ⇄ 内核的唯一一道门（S7l / U01，方案 §5）。
+
+**为什么要有这一层**：视图（窗口、面板、对话框）现在到处 `from core import ...`、
+到处自己 `Agent(...)`、自己接 `emit` 回调。后果是「换个入口就得改一遍驱动」、
+「面板想看一眼指标得认识 Tracer」。这层把视图会用到的东西收成一组**只读端口**：
+
+    kernels.bus()          事件流（订阅/退订，S7i）
+    kernels.commands()     命令口（S7l 起有默认命令）
+    kernels.sessions()     注册表里现在有哪些会话
+    kernels.busy(sid)      这条会话在跑哪一轮
+    kernels.stop(sid)      叫停
+    kernels.metrics()      最近几轮指标（S7j）
+    kernels.summary()      累计读数
+    kernels.find(code)     按错误码翻全链路
+    kernels.domains()      8 个能力域的声明（S7g）
+    kernels.capabilities() 85 个工具的能力简报
+
+**这一层不许做的事**（写下来是为了以后别顺手加）：
+* 不造 Agent、不跑一轮——那是 `Runner` 与 `TurnBroker` 的职责，门面一旦能跑
+  就变成第二套入口（S7c 的「唯一入口」立刻作废）；
+* 不改配置、不写会话——只读与叫停；
+* 不 import PySide——这样它可以被无界面测试直接跑，视图层才需要 Qt。
+
+**边界**：S7l 先把门建好并让新代码只走门；老视图逐个搬走是 S7n 的事（绞杀者），
+搬一个改一处调用，不搞「一次全换」。
+"""
+
+
+class Kernels:
+    """内核端口的集合。所有方法都是「去问内核」，自己不留状态。"""
+
+    # ---------- 事件 ----------
+
+    def bus(self):
+        from core.runtime import BUS
+        return BUS
+
+    def commands(self):
+        from core.runtime import COMMANDS
+        return COMMANDS
+
+    def observe(self):
+        from core.runtime.observe import OBSERVE
+        return OBSERVE
+
+    def watch(self, fn, sid: str = "") -> int:
+        """订阅事件，返回 token（退订时还给 `unwatch`）。"""
+        return self.bus().subscribe(fn, sid=sid or None)
+
+    def unwatch(self, token) -> bool:
+        if token is None:
+            return False
+        return self.bus().unsubscribe(token)
+
+    # ---------- 会话与轮次 ----------
+
+    def sessions(self) -> list:
+        from core.runtime import BROKER
+        return BROKER.sessions()
+
+    def busy(self, sid: str) -> str:
+        from core.runtime import BROKER
+        return BROKER.busy(sid)
+
+    def live(self) -> dict:
+        from core.runtime import BROKER
+        return BROKER.live()
+
+    def stop(self, sid: str = "") -> dict:
+        """叫停。不给 sid 就全停（退出那条路）。返回叫停了几条。"""
+        return self.commands().send("stop", sid=sid)
+
+    def cancel_all(self) -> int:
+        from core.runtime import BROKER
+        return BROKER.cancel_all()
+
+    # ---------- 读数 ----------
+
+    def metrics(self, limit: int = 20) -> list:
+        return self.observe().metrics(int(limit))
+
+    def summary(self) -> dict:
+        return self.observe().summary()
+
+    def errors(self, limit: int = 20) -> list:
+        return self.observe().errors(int(limit))
+
+    def find(self, code: str, limit: int = 20) -> dict:
+        return self.observe().find(code, int(limit))
+
+    def trace_path(self, sid: str):
+        return self.observe().trace_path(sid)
+
+    # ---------- 能力 ----------
+
+    def domains(self) -> dict:
+        """能力域声明（名字 → brief）。读的是 AST 声明，不 import 域包。"""
+        from core.tools._framework import domains
+        table, errors = domains.load()
+        out = {name: d.brief() for name, d in table.items()}
+        return {"domains": out, "errors": errors}
+
+    def capabilities(self) -> list:
+        """能力域简报（每域一条：name/label/caps/desc），给「能力页」直接铺卡片。"""
+        from core import tools
+        return tools.capability_brief()
+
+
+KERNELS = Kernels()
