@@ -248,9 +248,31 @@ QLabel#planStateText[state="skip"] {{ color:{c['muted']}; }}
 QLabel#observerTaskTitle {{ color:{c['fg']}; font-size:13px; font-weight:600; padding:0 10px; }}
 
 QWidget#sidebar {{ background:{c['panel']}; border-right:1px solid {c['border']}; }}
+/* 字标：这一栏的身份。字距拉开一点，看着像个字标不像个标题 */
+QLabel#brandWord {{ color:{c['fg']}; font-size:15px; font-weight:600;
+                    letter-spacing:3px; padding:2px 2px 8px 2px; }}
+/* 条数/连接态那种小徽标：11px 灰字，不抢句子 */
+QLabel#sideBadge {{ color:{c['muted']}; font-size:11px; padding:2px 2px 8px 2px; }}
+QLabel#sideEmptyText {{ color:{c['muted']}; font-size:12px; }}
+QWidget#sideEmpty {{ background:transparent; }}
+/* 新会话：这一栏唯一一个「往外走」的动作，用强调色描边标出来，
+   但不填实色——一屏唯一的主按钮还是对话区那颗发送 */
+QPushButton#sideNew {{ background:transparent; border:1px solid {c['accent']};
+                       border-radius:6px; color:{c['accent']}; font-weight:600; }}
+QPushButton#sideNew:hover {{ background:{c['accent_soft']}; }}
 QListWidget#sessionList {{ background:transparent; border:none; outline:none; }}
-QListWidget#sessionList::item {{ padding:7px 8px; border-radius:6px; color:{c['fg']}; }}
-QListWidget#sessionList::item:selected {{ background:{c['ghost_hover']}; color:{c['accent']}; }}
+/* 条目是自绘 widget，这里只留底色与圆角（内距交给 SessionRow 自己排） */
+QListWidget#sessionList::item {{ padding:0; border-radius:8px; color:transparent;
+                                 border-left:3px solid transparent; }}
+QListWidget#sessionList::item:hover {{ background:{c['ghost_bg']}; }}
+/* 选中：淡蓝底 + 左侧 3px 强调条（条目是方内圆，竖条落在内距里不会鼓包）+
+   标题换强调色并加粗。加粗比加条更安静也更清楚 */
+QListWidget#sessionList::item:selected {{ background:{c['accent_soft']};
+                                          border-left:3px solid {c['accent']}; }}
+QWidget#sessionRow {{ background:transparent; }}
+QLabel#sessTitle {{ color:{c['ghost_fg']}; font-size:13px; }}
+QLabel#sessTitle[sel="on"] {{ color:{c['accent']}; font-weight:600; }}
+QLabel#sessSub {{ color:{c['muted']}; font-size:11px; }}
 
 QListWidget#mcpList {{ background:{c['card_bg']}; border:1px solid {c['card_border']};
                      border-radius:12px; padding:6px; outline:none; }}

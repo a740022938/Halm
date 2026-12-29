@@ -109,15 +109,26 @@ def main():
           [w.sidebar.list.item(i).text() for i in range(w.sidebar.list.count())])
     check("悬停能看见命中的原话", "乙的回答" in w.sidebar.list.item(0).toolTip(),
           w.sidebar.list.item(0).toolTip()[:60])
+    row0 = w.sidebar.list.itemWidget(w.sidebar.list.item(0))
+    check("条目是两行：第二行写着时间 · 条数",
+          row0 is not None and "条" in row0.sub.text(), row0.sub.text() if row0 else None)
     w.sidebar.search.setText("海底捞")
     QTest.qWait(320)
     check("搜不到就说搜不到",
           w.sidebar.list.count() == 0 and "没找到" in w.sidebar.hint.text(),
           w.sidebar.hint.text())
+    check("没结果时列表收起来，只留居中的一句说明",
+          w.sidebar.list.isHidden() and not w.sidebar.empty.isHidden(),
+          f"list={w.sidebar.list.isHidden()} empty={w.sidebar.empty.isHidden()}")
     w.sidebar.search.clear()
     QTest.qWait(320)
     check("清空即还原全量", w.sidebar.list.count() == 2,
           [w.sidebar.list.item(i).text() for i in range(w.sidebar.list.count())])
+    on = [i for i in range(w.sidebar.list.count())
+          if w.sidebar.list.itemWidget(w.sidebar.list.item(i)).title.property("sel") == "on"]
+    check("全量列表里恰好一场画成选中态", len(on) == 1 and
+          w.sidebar.list.itemWidget(w.sidebar.list.item(on[0])).title.property("sel") == "on",
+          on)
 
     w.sidebar.search.setText("甲的回答")
     QTest.qWait(320)

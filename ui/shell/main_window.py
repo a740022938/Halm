@@ -275,7 +275,7 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
             rw = max(0, min(MAX_W, int(rw)))
         except (TypeError, ValueError):
             rw = RIGHT_INIT
-        split.setSizes([190, 700, rw])
+        split.setSizes([220, 700, rw])
         split.setStretchFactor(0, 0)
         split.setStretchFactor(1, 1)
         split.setStretchFactor(2, 0)
