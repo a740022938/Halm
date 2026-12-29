@@ -10,6 +10,7 @@ import copy
 import json
 import os
 import re
+import threading
 from pathlib import Path
 
 from core.infra import dpapi
@@ -290,7 +291,7 @@ def load() -> dict:
         if s not in extra:
             extra.append(s)
     cfg["extra_roots"] = extra
-    return _decrypt_keys(_migrate(cfg))
+    return _decrypt_keys(_migrate(sanitize(cfg)))
 
 
 # 落盘加密的记账：解不开的 key 不许静悄悄变成空串（那会让人以为"没配"，
@@ -351,10 +352,28 @@ def _builtin_local_roots() -> list:
     return roots
 
 
-# 写盘前留档的份数。密钥被写成占位、某个开关被谁关掉，这类事从界面上看不出来，
-# 只能靠「上一次是什么样」回去找；同样的内容不重复存档——记账式的写盘很频繁
-# （每次起停启动器都写一遍），不去重的话几秒钟就堆一堆一样的文件。
-AUTO_KEEP = 5
+# 写盘前留档的份数（S7d 按方案 §4.6「备份只留最近 3 份」收窄，原来 5）。
+# 密钥被写成占位、某个开关被谁关掉，这类事从界面上看不出来，只能靠「上一次是
+# 什么样」回去找；同样的内容不重复存档——记账式的写盘很频繁（每次起停启动器都
+# 写一遍），不去重的话几秒钟就堆一堆一样的文件。
+AUTO_KEEP = 3
+
+# 落盘/自检的账：结构不对的键、写盘失败都攒在这里，给界面与日志一次看完。
+# 为什么不抛异常：配置坏一点就把壳带塌，等于让人连"去设置里改回来"的机会都没有。
+CONFIG_WARNINGS: list = []
+_WRITE_LOCK = threading.Lock()
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    """先写同目录临时文件再 os.replace 换过去（S7d，体检 P2-4）。
+
+    直接 `write_text` 写到一半被打断（断电、杀进程、盘满），留下的是**半个 JSON**：
+    下次启动整份配置退回默认，providers 与 key 全没了。os.replace 在同一个卷上是
+    原子的，要么旧版、要么新版，不会有中间态。
+    """
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def _autobak(i: int) -> Path:
@@ -408,12 +427,145 @@ def _disk_matches(cfg: dict) -> bool:
 
 
 def save(cfg: dict) -> None:
+    """写盘：结构自检 → 去重比较 → 留档 → 原子替换。
+
+    S7d 之前这里是「write_text 一次写完」：既没有自检（写进去什么就是什么），
+    也没有原子性（写一半就留下半个 JSON）。现在两件事都补上，顺序是**先自检、
+    再比是否需要写、最后才动盘**——自检发现的问题记进 CONFIG_WARNINGS 照写，
+    不拦人，但界面上能看见。
+    """
+    cfg = sanitize(cfg)
+    for msg in selfcheck(cfg):
+        if msg not in CONFIG_WARNINGS:
+            CONFIG_WARNINGS.append(msg)
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     text = json.dumps(_encrypt_keys(cfg), ensure_ascii=False, indent=2)
-    if CONFIG_FILE.is_file() and _disk_matches(cfg):
-        return                       # 一个字都没变：不写盘，也不留档
-    _keep_backup()
-    CONFIG_FILE.write_text(text, encoding="utf-8")
+    with _WRITE_LOCK:
+        if CONFIG_FILE.is_file() and _disk_matches(cfg):
+            return                       # 一个字都没变：不写盘，也不留档
+        _keep_backup()
+        _atomic_write(CONFIG_FILE, text)
+
+
+# ── 结构自检（S7d，对应方案 §4.6 / §7.5） ────────────────────────────────
+# 不做重型 JSON Schema：配置基本由界面写入，Schema 拦不住「App 自己造出来的错」
+# （幽灵模型就是这么来的）。这里只查三件够用的事：键类型、枚举取值、必填项，
+# 出口一律「记一条 + 出口夹紧」，绝不抛异常。
+_SELFCHECK_ENUMS = {
+    ("access",): ("read", "standard", "full"),
+    ("memory", "inject"): ("full", "facts", "off"),
+}
+_SELFCHECK_INT = ("max_steps", "ask_timeout")
+
+
+def selfcheck(cfg: dict) -> list:
+    """配置长得对不对。返回人话清单（空 = 没问题），不改传进来的那份。"""
+    out = []
+    if not isinstance(cfg, dict):
+        return ["配置根不是对象，整份配置无效"]
+    provs = cfg.get("providers")
+    if not isinstance(provs, dict) or not provs:
+        out.append("providers 不是对象或为空，模型连不上")
+        provs = {}
+    cur = cfg.get("provider")
+    if cur and cur not in provs:
+        out.append(f"provider={cur} 不在 providers 里（可选项：{', '.join(provs) or '无'}）")
+    for name, p in provs.items():
+        if not isinstance(p, dict):
+            out.append(f"providers.{name} 不是对象")
+            continue
+        if not str(p.get("base_url") or "").strip():
+            out.append(f"providers.{name}.base_url 为空")
+        if not str(p.get("model") or "").strip():
+            out.append(f"providers.{name}.model 为空")
+        ms = p.get("models")
+        if ms is not None and not isinstance(ms, list):
+            out.append(f"providers.{name}.models 不是列表")
+        for k in ("model_ctx", "model_caps", "model_steps"):
+            if p.get(k) is not None and not isinstance(p.get(k), dict):
+                out.append(f"providers.{name}.{k} 不是对象")
+    for path, allowed in _SELFCHECK_ENUMS.items():
+        val = cfg.get(path[0])
+        for k in path[1:]:
+            val = (val or {}).get(k) if isinstance(val, dict) else None
+        if val is not None and val not in allowed:
+            out.append(f"{'.'.join(path)}={val!r} 不在可选值里（{', '.join(allowed)}）")
+    for key in _SELFCHECK_INT:
+        v = cfg.get(key)
+        if v is not None:
+            try:
+                int(v)
+            except (TypeError, ValueError):
+                out.append(f"{key} 不是整数：{v!r}")
+    for key in ("context", "tools", "ui", "phone", "web", "mcp", "notify",
+                "autonomous"):
+        if cfg.get(key) is not None and not isinstance(cfg.get(key), dict):
+            out.append(f"{key} 不是对象")
+    return out
+
+
+def sanitize(cfg: dict) -> dict:
+    """出口夹紧：把自检能修的直接修好，剩下的留给 selfcheck 记账。
+
+    - `models` 清空串与重复、把当前 model 补进清单（幽灵模型的第一层清道）；
+    - `max_steps` 夹到 1..64；`context.max_tokens` 不小于 4000。
+    """
+    if not isinstance(cfg, dict):
+        return cfg
+    provs = cfg.get("providers")
+    if isinstance(provs, dict):
+        for p in provs.values():
+            if not isinstance(p, dict):
+                continue
+            _clean_models(p)
+            for k in ("model_ctx", "model_caps", "model_steps"):
+                d = p.get(k)
+                if isinstance(d, dict):
+                    for bad in [x for x in d if not str(x or "").strip()]:
+                        d.pop(bad, None)
+    try:
+        cfg["max_steps"] = max(1, min(64, int(cfg.get("max_steps") or 8)))
+    except (TypeError, ValueError):
+        cfg["max_steps"] = 8
+    ctx = cfg.get("context")
+    if isinstance(ctx, dict):
+        try:
+            ctx["max_tokens"] = max(4000, int(ctx.get("max_tokens") or 0))
+        except (TypeError, ValueError):
+            ctx["max_tokens"] = 60000
+    return cfg
+
+
+def _clean_models(p: dict) -> None:
+    """服务商那份模型清单去空去重，并把当前 model 放进去。
+
+    另外清掉「敲字打出来的半截名字」（体检 P2-2 幽灵键）：界面上模型名是逐字符
+    写进 cfg 的，敲 `qwen4` 会留下 `q`、`qw`、`qwe` 三个假模型名。判据很保守——
+    **不在清单里、又是清单里某个名字的严格前缀**，才算幽灵；`gpt-4o` 这种真模型
+    因为在清单里，不会被误删。
+    """
+    ms = p.get("models")
+    if not isinstance(ms, list):
+        ms = []
+    keep, seen = [], set()
+    for m in ms:
+        s = str(m or "").strip()
+        if s and s not in seen:
+            keep.append(s)
+            seen.add(s)
+    model = str(p.get("model") or "").strip()
+    if model and model not in seen:
+        keep.insert(0, model)
+        seen.add(model)
+    for k in ("model_ctx", "model_caps", "model_steps"):
+        d = p.get(k)
+        if not isinstance(d, dict):
+            continue
+        ghosts = [x for x in d
+                  if x not in seen and any(m.startswith(x) for m in seen)]
+        for g in ghosts:
+            d.pop(g, None)
+    p["models"] = keep
 
 
 def active(cfg: dict) -> dict:
@@ -603,8 +755,8 @@ def remember_caps(name: str, model: str, caps: dict) -> bool:
             cur[k] = bool(caps[k])
     try:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        CONFIG_FILE.write_text(
-            json.dumps(disk, ensure_ascii=False, indent=2), encoding="utf-8")
+        _atomic_write(CONFIG_FILE,
+                      json.dumps(disk, ensure_ascii=False, indent=2))
         return True
     except Exception:                                  # noqa: BLE001
         return False

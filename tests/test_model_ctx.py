@@ -198,6 +198,19 @@ finally:
     config.DATA_DIR = real_dir
 
 print()
+print("— 敲字不留幽灵键（P2-2） —")
+# 模型名输入框是逐字符写进 cfg 的：敲 `qwen9` 不能在 model_ctx 里留下
+# `q` / `qw` / `qwe` 三个假名字（半截名字不落账）。
+dlg3 = S.SettingsDialog(copy.deepcopy(config.DEFAULTS))
+dlg3.combo.setCurrentIndex(dlg3.combo.findData("deepseek"))
+for frag in ("q", "qw", "qwe", "qwen9"):
+    dlg3.model.setEditText(frag)
+mc3 = dlg3.cfg["providers"]["deepseek"].get("model_ctx") or {}
+ghosts = [k for k in ("q", "qw", "qwe") if k in mc3]
+chk("敲到底没有半截名字落账", not ghosts, ghosts)
+chk("真敲的名字本身还是当前值", dlg3._model_value() == "qwen9", dlg3._model_value())
+
+print()
 print(f"{ok} 通过 / {len(bad)} 失败")
 if bad:
     for b in bad:

@@ -139,6 +139,13 @@ class SettingsDialog(QDialog):
         self.model.setInsertPolicy(QComboBox.NoInsert)
         self.model.setToolTip("这家下面常用的模型。可以直接输入新的模型名，保存后进候选列表")
         self.model.currentTextChanged.connect(self._on_model_text)
+        # 幽灵键（体检 P2-2）：逐字符写 cfg 会留下 q / qw / qwe 三个假模型名。
+        # 所以「落账」改挂在这两个信号上——编辑框敲完（失焦/回车）或真选了一项，
+        # 才算换过模型；敲字过程只做预览填充，一个字都不写。
+        le = self.model.lineEdit()
+        if le is not None:
+            le.editingFinished.connect(self._commit_model_edits)
+        self.model.activated.connect(lambda _i: self._commit_model_edits())
         self.key = QLineEdit()
         self.key.setEchoMode(QLineEdit.Password)
         self.key.setPlaceholderText("留空 = 沿用已存的 Key，或读环境变量")
@@ -592,25 +599,51 @@ class SettingsDialog(QDialog):
                                     "改动会记到它名下")
 
     def _on_model_text(self, text: str) -> None:
-        """在设置里换了模型名：先把刚改的窗口/能力记到上一个模型名下，再换成新那一档。"""
+        """模型名在变：先把「上一个模型的改动」记下来，再换成新那一档预览。
+
+        幽灵键（体检 P2-2）的判据在这儿：如果新名字只是旧名字往后多敲了几个字符
+        （`qwen` → `qwen4`），那旧名字是个**半截**，不落账——否则一敲到底会在
+        cfg 里留下 `q`、`qw`、`qwe` 三个假模型名。剩下两种（下拉换项、整体换成
+        另一个名字）照旧落账，切走前改的窗口不会丢。
+        """
         if self._loading:
             return
         new = self._model_value()
         prev = getattr(self, "_ctx_model", "")
-        if prev and prev != new:
-            config.set_model_ctx(self.cfg, self.combo.currentData(), prev,
-                                 self.ctx_max.value() * 1000,
-                                 self.ctx_reserve.value() * 1000)
-            config.set_model_caps(self.cfg, self.combo.currentData(), prev, {
-                "tools": self.cap_tools.isChecked(),
-                "json": self.cap_json.isChecked(),
-                "vision": self.cap_vision.isChecked(),
-            })
-            config.set_model_steps(self.cfg, self.combo.currentData(), prev,
-                                   self.max_steps.value())
+        if prev and prev != new and not new.startswith(prev):
+            self._commit_model(prev)
+        self._ctx_model = new
         self._fill_ctx(self.combo.currentData(), new)
         self._fill_caps(self.combo.currentData(), new)
         self._fill_steps(self.combo.currentData(), new)
+
+    def _commit_model(self, prev: str) -> None:
+        """把界面上现在的窗口/能力/步数记到 `prev` 这个模型名下。"""
+        if not prev:
+            return
+        name = self.combo.currentData()
+        config.set_model_ctx(self.cfg, name, prev,
+                             self.ctx_max.value() * 1000,
+                             self.ctx_reserve.value() * 1000)
+        config.set_model_caps(self.cfg, name, prev, {
+            "tools": self.cap_tools.isChecked(),
+            "json": self.cap_json.isChecked(),
+            "vision": self.cap_vision.isChecked(),
+        })
+        config.set_model_steps(self.cfg, name, prev, self.max_steps.value())
+
+    def _commit_model_edits(self) -> None:
+        """模型名敲定（失焦/回车）或从下拉里选了一项：这时把上一个模型名下
+        刚改的窗口/能力/步数记进 cfg。敲字过程中的半截名字一个字都不写。
+        """
+        if self._loading:
+            return
+        new = self._model_value()
+        prev = getattr(self, "_ctx_model", "")
+        if prev and prev != new and not new.startswith(prev):
+            self._commit_model(prev)
+        self._ctx_model = new
+        self._on_model_text(new)
 
     def _store_provider(self, name=None) -> None:
         """把界面上的字段写回 cfg。切服务商前后、保存前、测试前都走这一处。"""
