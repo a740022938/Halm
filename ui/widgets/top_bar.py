@@ -10,11 +10,81 @@
 
 灯不撒谎：本地是隔几秒探一次真端口；云端探活要钱、而且没有「启动中」这个过程，
 所以只报**上一次调用**的结果，tooltip 里写明是上次的，不装作实时。
+
+S7o-10 换皮：从「页顶一行注脚」改成**状态带**——铺一层面板色、底下一道 1px 分界线，
+把它和下面的正文隔开（大厂客户端的标题带都是这么收的）。灯从 12px 的「●」字改成
+8px 自绘圆点：能干活时带一圈很淡的光晕、在准备时是空心环（一眼区分「稳」和「等」），
+颜色仍只从 tokens 取，换主题跟着变。模型名做成胶囊，右边跟一颗小小的 ▾ 说「能点」。
 """
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
+from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton,
+                               QWidget)
+
+from ui.theme import theme
 
 _STATES = ("ok", "loading", "error", "down")
+
+
+class _Lamp(QWidget):
+    """8px 的小圆点。状态还是走 property("state")，颜色现取 tokens。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("lamp")
+        self.setProperty("state", "down")
+        self.setFixedSize(8, 8)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+
+    def paintEvent(self, _e) -> None:
+        state = self.property("state")
+        c = theme.colors()
+        col = {"ok": c.get("ok"), "loading": c.get("warn"),
+               "error": c.get("err")}.get(state) or c.get("dot_idle")
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        if state == "loading":
+            # 空心环＝「在等」，不是「坏了」也不是「稳了」
+            pen = QPen(QColor(col))
+            pen.setWidthF(1.4)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(QRectF(1.2, 1.2, 5.6, 5.6))
+        else:
+            p.setPen(Qt.NoPen)
+            if state == "ok":
+                # 一圈很淡的光晕，让「能干活」在深色底上也能一眼找到
+                halo = QColor(col)
+                halo.setAlpha(48)
+                p.setBrush(halo)
+                p.drawEllipse(QRectF(0, 0, 8, 8))
+            p.setBrush(QColor(col))
+            p.drawEllipse(QRectF(1.2, 1.2, 5.6, 5.6))
+
+
+class _Caret(QLabel):
+    """模型名右边那颗 ▾：自己也能点，点了跟点模型名一样弹菜单。"""
+
+    clicked = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__("▾", parent)
+        self.setObjectName("topCaret")
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, False)
+
+    def mousePressEvent(self, _e) -> None:
+        self.clicked.emit()
+
+
+class _Sep(QFrame):
+    """性能左边那道竖线：把「看资源」和「停」分成两组。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("topSep")
+        self.setFixedSize(1, 14)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
 
 
 class TopBar(QWidget):
@@ -27,18 +97,16 @@ class TopBar(QWidget):
         self.setObjectName("topBar")
         # 自定义 QWidget 不吃 QSS 背景，必须显式开
         self.setAttribute(Qt.WA_StyledBackground, True)
-        # 38 → 30：这一条只是"谁在跑、跑到哪"，不该占着一条标题栏的高度。
-        # 不加边框、不铺底（见 theme 的 #topBar），读起来是页顶一行注脚。
-        self.setFixedHeight(30)
+        # S7o-10：30 → 34。30px 时分界线贴着上一行字，读起来像"挤出来的"；
+        # 34px 才容得下 8px 灯 + 胶囊内距，仍是细带，不是第二个标题栏。
+        self.setFixedHeight(34)
 
         h = QHBoxLayout(self)
-        h.setContentsMargins(10, 0, 8, 0)
-        h.setSpacing(5)
+        h.setContentsMargins(12, 0, 10, 0)
+        h.setSpacing(4)
 
-        self.lamp = QLabel("●")
-        self.lamp.setObjectName("lamp")
-        self.lamp.setProperty("state", "down")
-        h.addWidget(self.lamp)
+        self.lamp = _Lamp()
+        h.addWidget(self.lamp, 0, Qt.AlignVCenter)
 
         # 模型名就是换模型的入口。放顶上是因为它是「现在谁在干活」这个定语的一部分，
         # 和灯挨着才读得通；摆在输入框旁边时，它看着像输入框的一个附件。
@@ -49,6 +117,11 @@ class TopBar(QWidget):
         self.model.clicked.connect(self.picked)
         h.addWidget(self.model)
 
+        self.caret = _Caret()
+        self.caret.clicked.connect(self.picked)
+        h.addWidget(self.caret, 0, Qt.AlignVCenter)
+
+        h.addSpacing(4)
         h.addStretch(1)
 
         self.step = QLabel("")
@@ -64,13 +137,17 @@ class TopBar(QWidget):
         self.perf.setCursor(Qt.PointingHandCursor)
         self.perf.setToolTip("本机负载：CPU / 内存 / 显卡（显存、占用、功耗），1.5 秒一采")
         self.perf.clicked.connect(self.perf_clicked)
-        h.addWidget(self.perf)
 
+        self.sep = _Sep()
+        self.sep.hide()             # 跟「停止」同生同死：闲着时不悬一根孤线
         self.stop = QPushButton("停止")
         self.stop.setObjectName("topStop")
         self.stop.setCursor(Qt.PointingHandCursor)
         self.stop.clicked.connect(self.stopped)
         self.stop.hide()
+
+        h.addWidget(self.perf)
+        h.addWidget(self.sep)
         h.addWidget(self.stop)
 
     # ---------- 写入 ----------
@@ -78,23 +155,27 @@ class TopBar(QWidget):
     def set_model(self, text: str, tip: str = "") -> None:
         self.model.setText(text)
         self.model.setToolTip(tip or text)
+        self.caret.setToolTip(tip or text)
 
     def set_lamp(self, state: str, tip: str = "") -> None:
-        """state: ok / loading / error / down。颜色全走 QSS，这里只报状态。"""
+        """state: ok / loading / error / down。颜色全走 tokens，这里只报状态。"""
         state = state if state in _STATES else "down"
         if self.lamp.property("state") != state:
             self.lamp.setProperty("state", state)
-            self.lamp.style().unpolish(self.lamp)
-            self.lamp.style().polish(self.lamp)
+            self.lamp.update()
         self.lamp.setToolTip(tip or "")
 
     def set_step(self, text: str) -> None:
         self.step.setText(text)
 
     def set_busy(self, on: bool) -> None:
+        # 那道竖线是「停止」这组的边：停止收起来时它也得跟着收，
+        # 不然右边悬着一根孤零零的线，像没画完。
         self.stop.setVisible(bool(on))
+        self.sep.setVisible(bool(on))
 
     def restyle(self) -> None:
-        for w in (self.lamp, self.model, self.step):
+        for w in (self.model, self.step, self.caret, self.perf, self.sep, self.stop):
             w.style().unpolish(w)
             w.style().polish(w)
+        self.lamp.update()          # 自绘的灯不重刷 QSS，直接重画

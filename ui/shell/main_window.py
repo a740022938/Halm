@@ -243,7 +243,9 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         central = QWidget()
         self.setCentralWidget(central)
         outer = QVBoxLayout(central)
-        outer.setContentsMargins(12, 10, 12, 12)
+        # 左右不留边：顶栏要一路铺到窗口两头（像大厂客户端那道工具栏），
+        # 边距交给正文那一层自己留（见下面的 body / status_row）。
+        outer.setContentsMargins(0, 0, 0, 12)
         outer.setSpacing(8)
 
         # 顶上那一条：灯答「能不能干活」，中间那行答「在干什么」。
@@ -259,7 +261,14 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         # 右栏能一路拖到 0：它是「制品区」，平时可以完全让出屏幕，
         # 将来代码/图片/视频要预览了再拖出来，不画"待放内容"的空框。
         split.setChildrenCollapsible(True)
-        outer.addWidget(split, 1)
+        # 三栏外面这层壳负责 12px 边距：顶栏已经贴到窗口两头，正文仍要缩进来。
+        body = QWidget()
+        body.setObjectName("bodyWrap")
+        bl = QHBoxLayout(body)
+        bl.setContentsMargins(12, 0, 12, 0)
+        bl.setSpacing(0)
+        bl.addWidget(split)
+        outer.addWidget(body, 1)
         self.split = split
 
         split.addWidget(self._build_sidebar())
@@ -298,7 +307,7 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         # 起笔，和上面的三栏错开一截，看着像忘了对齐。挪进同一个布局就齐了。
         status_row = QWidget()
         sl = QHBoxLayout(status_row)
-        sl.setContentsMargins(0, 0, 0, 0)
+        sl.setContentsMargins(12, 0, 12, 0)   # 跟正文的 12px 边距对齐
         sl.setSpacing(8)
         self.status = QLabel("")
         self.status.setObjectName("statusText")

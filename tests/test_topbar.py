@@ -53,20 +53,33 @@ def main() -> int:
     ok(bar.lamp.property("state") == "loading", "加载中是黄灯，不是红灯")
     bar.set_lamp("都没这个状态")
     ok(bar.lamp.property("state") == "down", "不认识的状态一律当灰：宁可不说，不可乱说")
+    ok(bar.lamp.width() == 8 and bar.lamp.height() == 8,
+       f"灯是自绘的 8px 圆点（原来是 12px 的字）：{bar.lamp.size()}")
+    ok(not hasattr(bar.lamp, "text"), "灯不再是 QLabel——字撑不出光晕和空心环")
+    ok(bar.caret.text() == "▾", "模型名右边一颗 ▾，说「这儿能点」")
+    hit = []
+    bar.picked.connect(lambda: hit.append(1))
+    bar.caret.clicked.emit()
+    ok(hit == [1], "点 ▾ 跟点模型名一样弹菜单")
+    ok(bar.model.text() == "", "▾ 没并进 model 的文本里（老断言还看得懂）")
     bar.set_busy(True)
     ok(not bar.stop.isHidden(), "跑起来才给停止按钮")
+    ok(not bar.sep.isHidden(), "分组那道竖线跟着停止一起露")
     bar.set_busy(False)
     ok(bar.stop.isHidden(), "闲着的时候收起来，别摆个按了没用的")
+    ok(bar.sep.isHidden(), "竖线也一起收——不然右边悬一根没画完的线")
     bar.set_step("第 3 步 / 共 12 步 · 正在读网页")
     ok("第 3 步" in bar.step.text(), "中间那行只管这一轮的进度")
 
-    # 收薄（3.6）：原来是 38px 一块带框面板，横在窗顶像第二个标题栏。
-    # 这两条只断言"细带"这件事本身：高度压住、底和框都撤掉，颜色交给主题去变。
-    ok(bar.maximumHeight() == 30, f"顶栏是一条 30px 的细带，原来 38：{bar.maximumHeight()}")
+    # S7o-10：细带仍是细带（34px），但改成「状态带」——铺面板色 + 底下一道
+    # 1px 分界线，一路顶到窗口两头。以前是透明浮字，看着像忘了对齐。
+    ok(bar.maximumHeight() == 34, f"顶栏是一条 34px 的状态带：{bar.maximumHeight()}")
     from ui.theme import theme
     sheet = theme.qss()
-    ok("QWidget#topBar { background:transparent; border:none; }" in sheet,
-       "顶栏不铺底、不描边（不然还是块面板）")
+    ok("QWidget#topBar { background:" in sheet and "border-bottom:1px solid" in sheet,
+       "状态带铺底 + 底下一道分界线（把它和正文切开）")
+    ok("QLabel#topCaret" in sheet, "模型名后面那颗 ▾ 有自己的灰，不跟名字抢眼")
+    ok("QFrame#topSep" in sheet, "性能与停止之间有一道细竖线，分组看得见")
     ok("QPushButton#topModel { font-size:12px" in sheet, "模型名跟着小一号（13→12）")
     ok("QLabel#topStep { color:" in sheet and "font-size:11px" in sheet,
        "本轮那句退成 11px 脚注")
