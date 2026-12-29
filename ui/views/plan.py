@@ -7,8 +7,11 @@
 对一遍；现在直接说「第 2 步 / 共 3 步 · 打包成 归档.zip」。符号也配了图例行，
 ○◐● 这排东西没人天生认得。
 """
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+
+from ui.theme import theme
+from ui.widgets import kit
 
 MARK = {"todo": "○", "doing": "◐", "done": "●", "skip": "–"}
 
@@ -23,17 +26,24 @@ class PlanPanel(QWidget):
         self._v.setContentsMargins(2, 2, 2, 2)
         self._v.setSpacing(4)
 
-        # 空状态只说一句：窄栏里五行废话会把真正要看的任务列表挤下去
-        self._empty = QLabel("三步以上的任务，步骤会列在这儿。")
-        self._empty.setObjectName("muted")
-        self._empty.setWordWrap(True)
-        self._v.addWidget(self._empty)
+        # 空状态只说一句：窄栏里五行废话会把真正要看的任务列表挤下去。
+        # 也刻意不做成虚线卡——第七十六刀定过：空计划只占一行，绝不压一屏空白。
+        self._empty_box = QLabel("▤  三步以上的任务，步骤会列在这儿。")
+        self._empty_box.setObjectName("planEmpty")
+        self._empty_box.setWordWrap(True)
+        self._empty = self._empty_box      # 老名字留着：外面有地方读它
+        self._v.addWidget(self._empty_box)
 
         self._head = QLabel("")
         self._head.setObjectName("planHead")
         self._head.setWordWrap(True)
         self._head.hide()
         self._v.addWidget(self._head)
+
+        # 细进度条：数字由上面那行话说，条子只管「还剩多少」的一眼感。
+        self.bar = kit.Progress(0.0)
+        self.bar.hide()
+        self._v.addWidget(self.bar)
 
         # 图例：○◐● 这排符号本身没人看得懂，摆一行小字说明白。
         # 只在真有步骤时出现——空的时候多一行解释等于多一行噪音。
@@ -48,6 +58,16 @@ class PlanPanel(QWidget):
         self._rows = []          # 步骤与说明的标签，清空时一起删
         self._progress = ""      # 给面板徽标用的 "1/3"
         self._steps = []         # 最近一次 set_steps 收到的原始步骤
+        self._p_raw = ""         # 上面那行的原文（切主题要按它重画）
+        self._note = ""
+
+    def restyle(self) -> None:
+        """主题一换，状态点的颜色得按新配色重画一遍。
+
+        行里的色是写死在富文本 HTML 里的（QSS 够不着），不重画就会留着旧主题的
+        浅色点——浅底上几颗白点，等于看不见。
+        """
+        self.set_steps(self._steps, self._p_raw, self._note)
 
     def has_steps(self) -> bool:
         """现在有没有步骤。
@@ -61,23 +81,28 @@ class PlanPanel(QWidget):
         """steps: [{"text": str, "state": "todo"|"doing"|"done"|"skip"}]"""
         steps = steps or []
         self._steps = steps
+        self._p_raw = progress
+        self._note = note
         for lb in self._rows:
             lb.setParent(None)
             lb.deleteLater()
         self._rows = []
 
-        self._empty.setVisible(not steps)
+        self._empty_box.setVisible(not steps)
         self._head.setVisible(bool(steps))
         self._legend.setVisible(bool(steps))
+        self.bar.setVisible(bool(steps))
 
         if not steps:
             self._progress = ""
+            self.bar.set_value(0.0)
             self.changed.emit()
             return
 
         total = len(steps)
         done = sum(1 for s in steps if s.get("state") in ("done", "skip"))
         doing = next((s for s in steps if s.get("state") == "doing"), None)
+        self.bar.set_value(done / total)
 
         self._progress = (progress or f"{done}/{total}").split(" ")[0]
         # 「1/3 完成 · 正在做：xxx」是账本写法，读的人得先把两个数对一遍。
@@ -92,10 +117,15 @@ class PlanPanel(QWidget):
         self._head.setText(line)
 
         # 步骤插在图例**之前**：图例是这摞行的小尾巴，跑到最后一行下面才对
+        c = theme.colors()
+        dot = {"done": c.get("ok"), "skip": c.get("muted"),
+               "doing": c.get("accent"), "todo": c.get("dot_idle")}
         for st in steps:
             state = st.get("state", "todo")
             mark = MARK.get(state, "○")
-            lb = QLabel(f"{mark} {st.get('text', '')}")
+            lb = QLabel(f'<span style="color:{dot.get(state, c.get("muted"))}">{mark}</span>'
+                        f'&nbsp;&nbsp;{st.get("text", "")}')
+            lb.setTextFormat(Qt.RichText)
             lb.setWordWrap(True)
             lb.setObjectName({
                 "done": "planDone",

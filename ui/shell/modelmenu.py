@@ -34,6 +34,10 @@ class ModelMenuMixin:
         theme.apply(app)
         theme.dark_titlebar(self, theme.scheme() == "dark")
         self.chat.restyle()
+        # 右栏的计划步骤把状态点颜色写进了富文本，QSS 换不到它，得按新配色重画
+        plan = getattr(self, "plan", None)
+        if plan is not None and hasattr(plan, "restyle"):
+            plan.restyle()
         tb = getattr(self, "topbar", None)
         if tb is not None and hasattr(tb, "restyle"):
             tb.restyle()

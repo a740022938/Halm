@@ -143,6 +143,17 @@ def test_panel() -> list:
     checks.append(("完成那行是灰的", any(
         lb.objectName() == "planDone" for lb in p._rows)))
 
+    # S7o-9：进度条 + 状态点上色（颜色写进富文本，QSS 够不着）
+    checks.append(("细进度条按步数走", abs(p.bar.value() - 1 / 3) < 1e-6
+                   and p.bar.isVisibleTo(p)))
+    c = theme.colors()
+    doing_row = next((lb for lb in p._rows if lb.objectName() == "planDoing"), None)
+    checks.append(("进行中那行的点用强调色",
+                   doing_row is not None and c["accent"] in doing_row.text()))
+    done_row = next((lb for lb in p._rows if lb.objectName() == "planDone"), None)
+    checks.append(("完成那行的点用成功色",
+                   done_row is not None and c["ok"] in done_row.text()))
+
     p.set_steps([{"text": "一步", "state": "done"}], "1/1")
     checks.append(("全做完就说全做完", p._head.text() == "1 步全做完了"))
 
@@ -150,6 +161,17 @@ def test_panel() -> list:
     checks.append(("清空后没行", p._rows == []))
     checks.append(("清空后进度空", p.progress_text() == ""))
     checks.append(("清空后图例也收", not p._legend.isVisibleTo(p)))
+    checks.append(("清空后条子也收", not p.bar.isVisibleTo(p)))
+
+    # 切主题：行里的颜色是富文本写死的，restyle 得按新配色重画一遍
+    p.set_steps([{"text": "一步", "state": "doing"}], "0/1")
+    old = p._rows[0].text()
+    theme.apply(app, "light")
+    p.restyle()
+    checks.append(("换浅色后状态点跟着重画", p._rows[0].text() != old
+                   and theme.colors()["accent"] in p._rows[0].text()))
+    checks.append(("重画不丢步数", len(p._rows) == 1 and p._head.text().startswith("第 1 步")))
+    theme.apply(app, "dark")
     return checks
 
 

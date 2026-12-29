@@ -240,7 +240,14 @@ class StatusMixin:
         except Exception:                          # noqa: BLE001
             items = []
         on = len([j for j in items if j.get("enabled")])
-        self.progress_panel.set_badge(f"{on} 开" if items else "")
+        # 角标只放一件「一眼就知道走到哪」的事：有计划就看第几步（2/4），
+        # 没计划才退回任务数。两样都放会跟下面任务面板那句「2 个任务开着」重复。
+        prog = ""
+        try:
+            prog = self.plan.progress_text()
+        except Exception:                          # noqa: BLE001  面板还没搭好
+            prog = ""
+        self.progress_panel.set_badge(prog or (f"{on} 个开着" if items else ""))
 
     def _ctx_text(self) -> str:
         """上次请求实际带了多大的上下文，以及裁了几条。"""

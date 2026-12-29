@@ -33,7 +33,7 @@ STEPS = [{"do": "note", "text": "面板测试用"}]
 
 
 def run() -> int:
-    from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QPushButton
+    from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QPushButton, QWidget
 
     from ui.views.jobs import JobsPanel
     from ui.dialogs.job_log import JobLogDialog
@@ -110,6 +110,8 @@ def run() -> int:
         ok("1 个任务开着" in panel.summary.text(), f"摘要说清了：{panel.summary.text()}")
         ok("下次" in texts(panel) and "09:00" in texts(panel),
            "行里写清了下次几点（下次 09:00）")
+        ok(panel._dot.isVisibleTo(panel), "总账前面有颗灯（一眼看出这一栏的气色）")
+        ok(panel._dot.property("tone") == "muted", "没事的时候灯是灰的")
 
         # ③ 取消勾选 = 停用
         cbs[0].setChecked(False)
@@ -127,6 +129,9 @@ def run() -> int:
                    started=time.time() - 2, ended=time.time() - 1)
         panel.reload()
         ok("败 " in texts(panel), f"失败的行说「败 时:分」，不是「已停」：{texts(panel)[:120]}")
+        ok(any(w.objectName() == "jobRow" for w in panel.findChildren(QWidget)),
+           "任务行成组（jobRow），悬停才有一整条的高亮")
+        ok(panel._dot.property("tone") == "warn", "有任务挂了，灯变琥珀")
         jobs.patch(jr["id"], state="done", code=0, seconds=1.0)
         panel.reload()
         ok("成 " in texts(panel), "跑成的行说「成 时:分」")

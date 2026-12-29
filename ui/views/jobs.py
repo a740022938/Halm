@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from core import flows, jobs
+from ui.widgets import kit
 
 
 class JobsPanel(QWidget):
@@ -34,14 +35,24 @@ class JobsPanel(QWidget):
         self._flow_rows: list = []
         v = QVBoxLayout(self)
         v.setContentsMargins(2, 2, 2, 2)
-        v.setSpacing(5)
+        v.setSpacing(8)
 
+        # 总账一句话：前面一颗灯，颜色就说清了这栏现在什么气氛
+        # （灰=没事、蓝=在跑、琥珀=有任务败了），后面的字念结论。
+        head = QHBoxLayout()
+        head.setContentsMargins(0, 0, 0, 0)
+        head.setSpacing(6)
+        self._dot = QLabel("●")
+        self._dot.setObjectName("jobDot")
+        self._dot.hide()
+        head.addWidget(self._dot)
         self.summary = QLabel("")
-        self.summary.setObjectName("toolsSummary")
-        v.addWidget(self.summary)
+        self.summary.setObjectName("jobsSummary")
+        head.addWidget(self.summary, 1)
+        v.addLayout(head)
 
         self._box = QVBoxLayout()
-        self._box.setSpacing(3)
+        self._box.setSpacing(2)
         v.addLayout(self._box)
         v.addStretch(1)
 
@@ -70,6 +81,7 @@ class JobsPanel(QWidget):
             items, flows_ = [], []
         self.summary.setText(self._summary_text(items))
         self.summary.setVisible(bool(items))   # 空着就别留一条 17px 的空行
+        self._sync_dot(items)
 
         self._title("定时任务")
         if not items:
@@ -83,6 +95,7 @@ class JobsPanel(QWidget):
 
         # 流程整节折成一行总账。名字 + 「11 步」摊在明面上，用户看不懂、
         # 也用不上（他从没点过「跑一次」）；要跑直接说话，模型自己去挑。
+        self._box.addWidget(kit.Divider())
         if not flows_:
             self._title("流程")
             self._hint("还没有流程。干完一遍说「存成流程」就有一条。")
@@ -96,6 +109,19 @@ class JobsPanel(QWidget):
             self._flow_head = head
             for f in flows_:
                 self._flow_rows.append(self._flow_row(f))
+
+    def _sync_dot(self, items) -> None:
+        """灯的颜色：在跑=蓝、有事=琥珀、只是开着=灰。跟全篇「灰/蓝/琥珀/红」一个口径。"""
+        items = items or []
+        running = any(j.get("kind") == "run" and j.get("state") == "running"
+                      for j in items)
+        # 出过事的三种：后台命令跑挂了、定时任务上趟没成、以及停用也算「不做声」之外的情形
+        bad = any(self._is_bad(j) for j in items)
+        tone = "read" if running else ("warn" if bad else "muted")
+        self._dot.setProperty("tone", tone)
+        self._dot.style().unpolish(self._dot)
+        self._dot.style().polish(self._dot)
+        self._dot.setVisible(bool(items))
 
     @staticmethod
     def _summary_text(items) -> str:
@@ -142,7 +168,7 @@ class JobsPanel(QWidget):
     def _tiny(self, text: str, tip: str = "", act: str = "",
               row_id: str = "") -> QPushButton:
         b = QPushButton(text)
-        b.setObjectName("tiny")
+        b.setObjectName("jobAct")
         b.setCursor(Qt.PointingHandCursor)
         b.setFixedHeight(22)
         if tip:
@@ -155,13 +181,20 @@ class JobsPanel(QWidget):
             b.setProperty("row_id", str(row_id))
         return b
 
+    @staticmethod
+    def _repolish(w) -> None:
+        w.style().unpolish(w)
+        w.style().polish(w)
+
     def _job_row(self, j: dict) -> None:
         row = QWidget()
+        row.setObjectName("jobRow")
         h = QHBoxLayout(row)
-        h.setContentsMargins(0, 0, 0, 0)
+        h.setContentsMargins(6, 3, 4, 3)
         h.setSpacing(6)
 
         cb = QCheckBox(j.get("title") or jobs.describe(j))
+        cb.setObjectName("jobBox")
         cb.setToolTip(jobs.describe(j))
         cb.setChecked(bool(j.get("enabled")))
         cb.toggled.connect(lambda on, jid=j.get("id"): self._toggle(jid, on))
@@ -173,7 +206,7 @@ class JobsPanel(QWidget):
         h.addWidget(cb, 1)
 
         when = QLabel(self._when_text(j))
-        when.setObjectName("muted")
+        when.setObjectName("jobWhenBad" if self._is_bad(j) else "jobWhen")
         when.setToolTip(self._last_text(j))
         # 让路的是标题，不是状态字：「成 / 败 / 12-19」这一小截才是扫一眼要看的，
         # 给它 Ignored 会被压成 0 宽、整行看不出成败。
@@ -203,11 +236,13 @@ class JobsPanel(QWidget):
         def click() -> None:
             if btn.property("armed"):
                 btn.setProperty("armed", False)
+                self._repolish(btn)
                 run()
                 return
             btn.setProperty("armed", True)
             btn.setText("确定删?")
             btn.setToolTip("再点一下就真删了；三秒不管自己复原")
+            self._repolish(btn)
 
             def back() -> None:
                 try:
@@ -215,6 +250,7 @@ class JobsPanel(QWidget):
                         btn.setProperty("armed", False)
                         btn.setText(btn.property("plain"))
                         btn.setToolTip("删掉它")
+                        JobsPanel._repolish(btn)
                 except RuntimeError:          # 按钮已经跟着那一行一起销毁
                     pass
 
@@ -230,12 +266,13 @@ class JobsPanel(QWidget):
         那句说明留在 tooltip 里——要细看的场合才看得到。
         """
         row = QWidget()
+        row.setObjectName("jobRow")
         h = QHBoxLayout(row)
-        h.setContentsMargins(0, 0, 0, 0)
+        h.setContentsMargins(6, 3, 4, 3)
         h.setSpacing(6)
 
         name = QLabel(f["name"])
-        name.setObjectName("muted")
+        name.setObjectName("flowName")
         name.setToolTip(f.get("note") or f.get("saved") or "没有说明")
         h.addWidget(name, 1)
 
@@ -246,6 +283,13 @@ class JobsPanel(QWidget):
         self._box.addWidget(row)
         row.setVisible(self._flows_open)     # 默认收着，点那行总账才露
         return row
+
+    @staticmethod
+    def _is_bad(j: dict) -> bool:
+        """这一行是不是「刚出过事」：跑挂了，或者上趟没成。红了才说红。"""
+        if j.get("kind") == "run":
+            return str(j.get("state") or "") == "failed"
+        return (j.get("last") or {}).get("ok") is False
 
     @staticmethod
     def _when_text(j: dict) -> str:

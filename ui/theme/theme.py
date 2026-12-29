@@ -158,7 +158,7 @@ QTabBar::tab:hover {{ color:{c['fg']}; }}
 QTabBar::tab:selected {{ color:{c['fg']}; font-weight:600;
                          border-bottom:2px solid {c['accent']}; }}
 QLabel {{ background:transparent; color:{c['fg']}; }}
-QLabel#panelTitle {{ font-size:14px; font-weight:600; }}
+QLabel#panelTitle {{ font-size:13px; font-weight:600; }}
 QLabel#statusText {{ color:{c['muted']}; font-size:12px; padding:2px 4px; }}
 QLabel#sideTitle {{ color:{c['muted']}; font-size:12px; font-weight:600;
                    padding:2px 4px 6px 4px; }}
@@ -183,6 +183,25 @@ QPushButton#flowHead {{ background:transparent; border:none; color:{c['muted']};
                         padding:8px 0 1px 2px; }}
 QPushButton#flowHead:hover {{ color:{c['accent']}; }}
 QLabel#toolsSummary {{ color:{c['muted']}; font-size:11px; padding:2px 2px 4px 2px; }}
+QLabel#jobsSummary {{ color:{c['muted']}; font-size:11px; padding:2px 0 6px 0; }}
+/* 总账前那颗灯：灰=没事、蓝=在跑、琥珀=有任务败了（红留给「出事了」本身） */
+QLabel#jobDot {{ font-size:9px; padding:0; }}
+QLabel#jobDot[tone="muted"] {{ color:{c['dot_idle']}; }}
+QLabel#jobDot[tone="read"]  {{ color:{c['accent']}; }}
+QLabel#jobDot[tone="warn"]  {{ color:{c['warn']}; }}
+/* 任务/流程行：成组才看得出「哪几个字是一伙的」，悬停整行亮一档 */
+QWidget#jobRow {{ background:transparent; border-radius:6px; }}
+QWidget#jobRow:hover {{ background:{c['ghost_bg']}; }}
+QLabel#jobWhen {{ color:{c['muted']}; font-size:11px; }}
+QLabel#jobWhenBad {{ color:{c['err']}; font-size:11px; }}                        /* 这趟挂了才红 */
+QLabel#flowName {{ color:{c['ghost_fg']}; font-size:12px; }}
+/* 行里的小动作（看 / 删）：平时不占视觉，指上去才显形 */
+QPushButton#jobAct {{ background:transparent; border:1px solid transparent;
+                     color:{c['muted']}; font-size:11px; padding:0 6px;
+                     border-radius:5px; }}
+QPushButton#jobAct:hover {{ background:{c['ghost_hover']}; color:{c['fg']}; }}
+QPushButton#jobAct[armed="true"] {{ color:{c['err']}; border-color:{c['err']};
+                                   font-weight:600; }}                          /* 「确定删?」第二次问，红一次 */
 QLabel#toolZh {{ color:{c['muted']}; font-size:11px; padding-top:1px; }}
 /* 工具设置页：左边分类、右边卡片，每张卡一个拨动开关 */
 QListWidget#groupNav {{ background:transparent; border:none; outline:none; }}
@@ -229,11 +248,13 @@ QToolButton#groupHead {{ color:{c['muted']}; font-size:11px; font-weight:600;
                         background:transparent; }}
 QToolButton#groupHead:hover {{ color:{c['fg']}; }}
 QToolButton#groupHead:checked {{ color:{c['fg']}; }}
-QLabel#planItem {{ font-size:12px; }}
-QLabel#planDone {{ font-size:12px; color:{c['muted']}; }}
-QLabel#planDoing {{ font-size:12px; color:{c['accent']}; font-weight:600; }}
-QLabel#planHead {{ font-size:11px; color:{c['muted']}; padding:0 0 3px 0; }}
+QLabel#planItem {{ font-size:12px; color:{c['ghost_fg']}; padding:1px 0; }}
+QLabel#planDone {{ font-size:12px; color:{c['muted']}; padding:1px 0; }}
+QLabel#planDoing {{ font-size:12px; color:{c['accent']}; font-weight:600; padding:1px 0; }}
+QLabel#planHead {{ font-size:12px; color:{c['muted']}; padding:0 0 6px 0; }}
 QLabel#planNote {{ font-size:11px; color:{c['muted']}; font-style:italic; padding-left:2px; }}
+QLabel#planBad {{ font-size:12px; color:{c['err']}; padding:2px 0; }}          /* 验收未过：出事才红 */
+QLabel#planEmpty {{ font-size:11px; color:{c['muted']}; padding:1px 0; }}
 QLabel#planCount {{ color:{c['muted']}; font-size:11px; }}
 QLabel#planDot {{ font-size:11px; font-weight:600; border-radius:9px; }}
 QLabel#planDot[planState="done"] {{ color:{c['on_accent']}; background:{c['ok']}; }}
@@ -296,7 +317,7 @@ QFrame#panelHeader:hover {{ background:{c['ghost_bg']}; }}
 
 QCheckBox {{ background:transparent; color:{c['fg']}; spacing:7px; padding:1px 0; }}
 QCheckBox::indicator {{ width:13px; height:13px; border-radius:3px;
-                       border:1px solid {c['border']}; background:{c['input_bg']}; }}
+                       border:1px solid {c['input_border']}; background:{c['input_bg']}; }}
 QCheckBox::indicator:hover {{ border-color:{c['accent']}; }}
 QCheckBox::indicator:checked {{ background:{c['accent']}; border-color:{c['accent']};
                                image:url("{check}"); }}

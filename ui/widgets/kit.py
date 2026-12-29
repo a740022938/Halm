@@ -123,6 +123,51 @@ class Divider(QFrame):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
 
+class Progress(QWidget):
+    """3px 细进度条：只画「走到哪儿了」，不写数字。
+
+    **为什么不带数字。** 数字旁边那行话已经说了「第 2 步 / 共 3 步」，
+    条子上再写一遍「67%」就是同一件事说两次。条子的活儿是让人**扫一眼**看出
+    还剩多少，不是提供精确读数。
+
+    自己画而不是拼两个 QFrame：百分比落在半像素上时，用布局切出来的两截
+    会差一个像素、边角还发毛。
+    """
+
+    def __init__(self, value: float = 0.0, parent=None):
+        super().__init__(parent)
+        self.setObjectName("kitProgress")
+        self.setFixedHeight(3)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self._v = 0.0
+        self.set_value(value)
+
+    def value(self) -> float:
+        return self._v
+
+    def set_value(self, v: float) -> None:
+        v = max(0.0, min(1.0, float(v or 0.0)))
+        if abs(v - self._v) > 1e-4:
+            self._v = v
+            self.update()
+
+    def paintEvent(self, event) -> None:
+        from PySide6.QtGui import QColor, QPainter
+
+        c = _c()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        p.setPen(Qt.NoPen)
+        r = self.rect()
+        p.setBrush(QColor(c["border"]))
+        p.drawRoundedRect(r, 1.5, 1.5)
+        if self._v > 0:
+            fill = r.adjusted(0, 0, -int(r.width() * (1 - self._v)), 0)
+            p.setBrush(QColor(c["accent"]))
+            p.drawRoundedRect(fill, 1.5, 1.5)
+        p.end()
+
+
 class Band(QWidget):
     """一行横排的透明容器（放按钮、胶囊、开关）。
 
@@ -422,6 +467,9 @@ class Chip(QLabel):
         self.setProperty("tone", tone if tone in self.TONES else "muted")
         self.style().unpolish(self)
         self.style().polish(self)
+
+    def set_text(self, text: str) -> None:
+        self.setText(text)
 
 
 # ---------------------------------------------------------------- 统计卡
