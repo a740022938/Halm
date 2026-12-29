@@ -4,6 +4,7 @@
 被权限挡住的要拨不动、搜索要能跨组找人。样子靠截图看，这里只管逻辑。
 """
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -83,6 +84,13 @@ def main() -> int:
     card = page._cards[name]
     before = len([n for n in tools.REGISTRY if n in tools.DISABLED])
     chk("初始是开着的", card.toggle.is_on())
+
+    def on_n() -> int:
+        """总账里的「开 N」。取数字而不是比整句：句子换了措辞不该让断言红。"""
+        m = re.search(r"开 (\d+)", page.summary.text())
+        return int(m.group(1)) if m else -1
+
+    before_n = on_n()
     QTest.mouseClick(card.toggle, Qt.LeftButton)
     chk("点了之后回调收到", seen and seen[-1] == (name, False), str(seen[-1:]))
     chk("开关状态翻转", not card.toggle.is_on())
@@ -90,7 +98,7 @@ def main() -> int:
     after = len([n for n in tools.REGISTRY if n in tools.DISABLED])
     chk("关掉的计数 +1", after == before + 1, f"{before} → {after}")
     chk("卡片标记成 off", bool(card.property("off")), str(card.property("off")))
-    chk("总账跟着减一", f"开 {len(tools.REGISTRY) - after}" in page.summary.text(), page.summary.text())
+    chk("总账跟着减一", on_n() == before_n - 1, f"{before_n} → {on_n()}")
 
     QTest.mouseClick(card.toggle, Qt.LeftButton)
     chk("再点回去", card.toggle.is_on() and name not in tools.DISABLED)
@@ -146,6 +154,44 @@ def main() -> int:
     vis = [n for n, c in page._cards.items() if c.isVisible()]
     chk("搜中文名也能中", vis == ["grep"], str(vis))
     page.search.setText("")
+
+    print("— 筛选胶囊 —")
+    page.search.clear()
+    app.processEvents()
+    page.chips["exec"].click()
+    app.processEvents()
+    vis_modes = {tools.REGISTRY[n].mode for n, c in page._cards.items() if c.isVisible()}
+    chk("点「执行命令」只剩 exec 那批", vis_modes == {"exec"}, str(vis_modes))
+    chk("胶囊互斥：只有它亮着",
+        [k for k, c in page.chips.items() if c.isChecked()] == ["exec"],
+        str([k for k, c in page.chips.items() if c.isChecked()]))
+
+    page.chips["off"].click()
+    app.processEvents()
+    chk("点「已关」只剩关着的",
+        all(not c.toggle.is_on() for c in page._cards.values() if c.isVisible()))
+
+    page.chips["all"].click()
+    app.processEvents()
+    chk("回「全部」都回来", all(c.isVisible() for c in page._cards.values()))
+
+    print("— 卡墙 —")
+    chk("够宽就两列", page._cols == 2, f"{page._cols}（视口 {page.scroll.viewport().width()}）")
+    rec = next((r for r in page._sections if r["group"] == "fs"), None)
+    if rec and len(rec["cards"]) > 1:
+        a = rec["grid"].getItemPosition(0)
+        b = rec["grid"].getItemPosition(1)
+        chk("前两张同一排、左右分列", a[0] == b[0] and b[1] == 1, f"{a} / {b}")
+    chk("只读工具的卡挂 risk=read",
+        page._cards["read_file"].risk() == "read",
+        page._cards["read_file"].risk())
+    ex = next((n for n, t in tools.REGISTRY.items() if t.mode == "exec"), None)
+    if ex:
+        chk("执行工具的卡挂 risk=exec",
+            page._cards[ex].risk() == "exec",
+            page._cards[ex].risk())
+    chk("卡片上留着一句完整的话（只是画的时候截）",
+        len(page._cards["read_file"].lbl_desc.full()) > 0)
 
     print("— 切分类 —")
     for i in range(page.nav.count()):

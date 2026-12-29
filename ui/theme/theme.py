@@ -191,20 +191,39 @@ QListWidget#groupNav::item:hover {{ background:{c['ghost_bg']}; }}
 QListWidget#groupNav::item:selected {{ background:{c['ghost_hover']}; color:{c['accent']};
                                       font-weight:600; }}
 QWidget#cardHolder {{ background:transparent; }}
+QWidget#cardSection {{ background:transparent; }}
+QWidget#groupHeadRow {{ background:transparent; }}
 QFrame#toolCard {{ background:{c['card_bg']}; border:1px solid {c['card_border']};
-                  border-radius:7px; }}
+                  border-radius:12px; }}
 QFrame#toolCard[off="true"] {{ background:{c['ghost_bg']}; border-color:{c['border']}; }}
 QFrame#toolCard[off="true"] QLabel {{ color:{c['muted']}; }}
+QFrame#toolCard:hover {{ border-color:{c['accent']}; }}
+/* 左边那条风险色：85 张卡里「会不会动我的文件」比「它叫什么」更要紧。
+   用一条独立的 3px 竖条，不拿卡片的 border-left 充数——圆角一开，
+   border-left 的端头会在左上角鼓出一个圆点，像贴了个小圆贴纸。 */
+QFrame#riskBar {{ background:{c['card_border']}; border:none; border-radius:1px; }}
+QFrame#riskBar[mode="write"] {{ background:{c['accent']}; }}
+QFrame#riskBar[mode="exec"] {{ background:{c['warn']}; }}
+QFrame#riskBar[mode="read"] {{ background:{c['card_border']}; }}
+QFrame#toolCard[off="true"] QFrame#riskBar {{ background:{c['border']}; }}
 QLabel#cardZh {{ font-size:13px; font-weight:600; }}
 QLabel#cardEn {{ color:{c['muted']}; font-size:11px; }}
-QLabel#cardDesc {{ color:{c['muted']}; font-size:12px; }}
+QLabel#cardDesc {{ color:{c['muted']}; font-size:11px; }}
 QLabel#cardWhy {{ color:{c['err']}; font-size:11px; }}
-QLabel#tag_read {{ color:{c['ok']}; background:{c['ghost_bg']}; border-radius:4px;
-                  padding:1px 6px; font-size:10px; }}
-QLabel#tag_write {{ color:{c['accent']}; background:{c['ghost_bg']}; border-radius:4px;
-                   padding:1px 6px; font-size:10px; }}
+QLabel#tag_read {{ color:{c['muted']}; background:{c['ghost_bg']}; border-radius:4px;
+                  padding:0 5px; font-size:10px; }}
+QLabel#tag_write {{ color:{c['accent']}; background:{c['accent_soft']}; border-radius:4px;
+                   padding:0 5px; font-size:10px; }}
 QLabel#tag_exec {{ color:{c['warn']}; background:{c['ghost_bg']}; border-radius:4px;
-                  padding:1px 6px; font-size:10px; }}
+                  padding:0 5px; font-size:10px; }}
+QLabel#groupTally {{ color:{c['muted']}; font-size:11px; }}
+QLabel#groupTally[done="true"] {{ color:{c['ok']}; }}
+/* 筛选胶囊：既是筛选器，也是这一页的风险图例 */
+QToolButton#filterChip {{ border:1px solid {c['border']}; border-radius:11px;
+    padding:2px 10px; color:{c['muted']}; font-size:11px; background:transparent; }}
+QToolButton#filterChip:hover {{ color:{c['fg']}; border-color:{c['card_border']}; }}
+QToolButton#filterChip:checked {{ color:{c['accent']}; background:{c['accent_soft']};
+    border-color:{c['accent']}; }}
 QToolButton#groupHead {{ color:{c['muted']}; font-size:11px; font-weight:600;
                         text-align:left; padding:4px 2px 2px 2px; border:none;
                         background:transparent; }}
@@ -566,8 +585,6 @@ QPushButton#qaOk:hover {{ background:{c['accent_hover']}; }}
 QLabel#qaHint {{ color:{c['muted']}; font-size:12px; background:transparent; }}
 QLabel#qaResult {{ color:{c['accent']}; font-size:12px; background:transparent; }}
 
-QFrame#toolCard {{ background:{c['card_bg']}; border:1px solid {c['card_border']};
-                  border-radius:8px; }}
 QScrollArea {{ border:none; background:transparent; }}
 
 /* 性能监视（独立小窗）：一行一指标，左名 - 中值 - 右细条。

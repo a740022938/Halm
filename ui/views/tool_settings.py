@@ -1,4 +1,4 @@
-"""工具设置：分类在左，工具卡在右，每张卡一个拨动开关。
+"""工具设置：左边分类，右边卡墙，每张卡一个拨动开关。
 
 为什么单独一页、而不是留在右侧那一栏：右侧五个面板共享一个竖列，
 工具清单被压到几百像素，四十多个工具要滚半天才找得到。而开关是**低频操作**——
@@ -8,19 +8,46 @@
 攒着等保存，拨完看不出区别，还会和「取消」打架——拨了三下再点取消，
 该不该回滚？不设这个歧义。
 
-为什么中文名当主标题、英文名缩成小灰字：界面是给人看的，英文名只在
-配置和日志里对得上才有用；但真出问题时你得能照着英文名去搜，所以留着。
-"""
-from PySide6.QtCore import QRectF, Qt, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit,
-                               QListWidget, QListWidgetItem, QPushButton,
-                               QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
+为什么中文名当主标题、英文名收进悬停提示：界面是给人看的。85 张卡每张都挂一行
+`read_file write_file ...`，整页就像开发者的调试面板。英文名仍有两条出路：
+搜索能搜到，悬停能看到——真出问题时照样能照着去日志里对。
 
-from core import toolnames, tools
+为什么卡片排成两列、而不是一条一行：85 行一行一张，一屏两张卡，滚到第十屏就忘了
+自己在找什么。两列之后一屏能站六七张，也才有"墙"的样子。
+"""
+from PySide6.QtCore import (QEvent, QPoint, QRectF, Qt, QTimer,
+                            QVariantAnimation, Signal)
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+                               QListWidget, QListWidgetItem, QScrollArea, QSizePolicy,
+                               QToolButton, QVBoxLayout, QWidget)
+
+from core import tokens, toolnames, tools
 from ui.theme.theme import colors
+from ui.widgets import kit
 
 MODE_LABEL = {"read": "只读", "write": "写文件", "exec": "执行命令"}
+MODE_TIP = {
+    "read": "只读：不会改动任何文件",
+    "write": "写文件：会创建、覆盖或回退文件",
+    "exec": "执行命令：能改系统状态，权限不够时会被拦",
+}
+# 卡高定死：一列里高矮不齐的卡片，扫起来像被谁咬过一口
+CARD_H = 62
+# 两列的门限：滚动区窄到这个数以下就退回一列。按滚动区**视口**量，
+# 不按面板：面板还要减去左边 150 的分类栏，按面板量会永远差一截。
+TWO_COL_W = 560
+
+
+def _title(g: str) -> str:
+    """分组标题只留中文：左边那栏 150px，`desktop  桌面   7/10` 放不下，
+    末尾的账目会被截成 `7/1…`——账目截断比英文名少一行更糟。
+    英文名不留着裸丢，改挂到组标题的悬停提示里（日志里对得上就行）。
+    """
+    full = toolnames.group(g)
+    if g.startswith("mcp:"):
+        return full
+    return full.split("  ", 1)[1] if "  " in full else full
 
 
 class Toggle(QWidget):
@@ -123,12 +150,51 @@ class Toggle(QWidget):
         p.end()
 
 
+class Elided(QLabel):
+    """单行说明：宽度不够就自己截，末尾补省略号，全文留在悬停提示里。
+
+    直接用 QLabel 会怎样：要么不换行被切掉半个字（看不出还有话），
+    要么自动换行把卡片撑成三行高（85 张卡全歪）。都不行。
+    """
+
+    def __init__(self, text: str = "", parent=None):
+        super().__init__(parent)
+        self._full = text
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.setText(text)
+
+    def full(self) -> str:
+        return self._full
+
+    def set_full(self, text: str) -> None:
+        if text == self._full:
+            return
+        self._full = text
+        self._elide()
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._elide()
+
+    def _elide(self) -> None:
+        fm = self.fontMetrics()
+        w = max(0, self.width() - 2)
+        one = fm.elidedText(self._full, Qt.ElideRight, w)
+        if one != self.text():
+            self.setText(one)
+
+
 class ToolCard(QFrame):
-    """一个工具：中文名当主标题，英文名小灰字，一句人话，右边开关。"""
+    """一个工具：中文名 + 风险胶囊 + 一句人话，右边开关，左边一条风险色。
+
+    左边那道 3px 的色条是这一刀的主意：85 张卡里，「会不会动我的文件」
+    比「它叫什么」更要紧。只读灰、写文件蓝、执行琥珀——扫一列就分得出来。
+    """
 
     def __init__(self, name: str, tool, on: bool, why: str, on_toggle, parent=None):
         super().__init__(parent)
         self.setObjectName("toolCard")
+        self.setFixedHeight(CARD_H)
         self.name = name
         self._on_toggle = on_toggle
 
@@ -137,64 +203,70 @@ class ToolCard(QFrame):
         mode = tool.mode or ""
 
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(12, 9, 12, 9)
-        lay.setSpacing(10)
+        lay.setContentsMargins(10, 7, 10, 7)
+        lay.setSpacing(8)
+
+        # 风险色条：只读灰、写蓝、执行琥珀。独立一条，不用卡片边框——
+        # 圆角一开，border-left 的端头会在角上鼓出一颗圆点。
+        self.bar = QFrame()
+        self.bar.setObjectName("riskBar")
+        self.bar.setFixedWidth(3)
+        self.bar.setProperty("mode", mode if mode in MODE_LABEL else "read")
+        lay.addWidget(self.bar)
 
         left = QVBoxLayout()
         left.setContentsMargins(0, 0, 0, 0)
-        left.setSpacing(3)
+        left.setSpacing(2)
 
         top = QHBoxLayout()
         top.setContentsMargins(0, 0, 0, 0)
-        top.setSpacing(7)
+        top.setSpacing(6)
 
         self.lbl_zh = QLabel(zh)
         self.lbl_zh.setObjectName("cardZh")
         top.addWidget(self.lbl_zh)
-
-        lbl_en = QLabel(name)
-        lbl_en.setObjectName("cardEn")
-        top.addWidget(lbl_en)
 
         # 中文名和模式标签撞词时不重复：write_file 的短名就是「写文件」，
         # 后面再跟一个「写文件」标签，看起来像界面出错了
         if mode in MODE_LABEL and MODE_LABEL[mode] != zh:
             tag = QLabel(MODE_LABEL[mode])
             tag.setObjectName(f"tag_{mode}")
-            tag.setToolTip({
-                "read": "只读：不会改动任何文件",
-                "write": "写文件：会创建、覆盖或回退文件",
-                "exec": "执行命令：能改系统状态，权限不够时会被拦",
-            }.get(mode, ""))
+            tag.setToolTip(MODE_TIP.get(mode, ""))
             top.addWidget(tag)
 
         top.addStretch(1)
         left.addLayout(top)
 
-        if desc:
-            lbl_desc = QLabel(_short(desc))
-            lbl_desc.setObjectName("cardDesc")
-            lbl_desc.setWordWrap(True)
-            lbl_desc.setToolTip(desc)
-            left.addWidget(lbl_desc)
-
-        if why:
-            warn = QLabel(f"用不了：{why}")
-            warn.setObjectName("cardWhy")
-            warn.setWordWrap(True)
-            left.addWidget(warn)
+        # 第二行交替：正常显示一句话，被权限挡住时显示原因（红）
+        self.lbl_desc = Elided(_short(desc) if not why else f"用不了：{why}")
+        self.lbl_desc.setObjectName("cardWhy" if why else "cardDesc")
+        left.addWidget(self.lbl_desc)
 
         lay.addLayout(left, 1)
 
-        self.toggle = Toggle(on=on, danger=(mode in ("write", "exec")))
+        # 只有「执行命令」用琥珀开关：它真能改系统状态。写文件也是常事（存个笔记、
+        # 存个产物），一屏几十颗琥珀药丸就把这套颜色的分量提前用光了。
+        self.toggle = Toggle(on=on, danger=(mode == "exec"))
         self.toggle.set_on(on)
         self.toggle.setEnabled(not why)
-        if why:
-            self.toggle.setToolTip(why)
-        self.toggle.toggled.connect(lambda v: self._on_toggle and self._on_toggle(name, v))
         lay.addWidget(self.toggle, 0, Qt.AlignVCenter)
 
+        tip = [f"{zh}（{name}）"]
+        if mode in MODE_LABEL:
+            tip.append(MODE_TIP.get(mode, ""))
+        if desc:
+            tip.append(desc)
+        if why:
+            tip.append(f"用不了：{why}")
+        self.setToolTip("\n".join(tip))
+        self.toggle.setToolTip(why or "开 / 关")
+
+        self.toggle.toggled.connect(lambda v: self._on_toggle and self._on_toggle(name, v))
         self.set_on_state(on, why)
+
+    def risk(self) -> str:
+        """这张卡的风险档：read / write / exec（测试与图例共用同一套词）。"""
+        return str(self.bar.property("mode") or "")
 
     def set_on_state(self, on: bool, why: str = "") -> None:
         """关掉后整张卡变淡——不然一屏四十张卡，看不出哪些是停的。"""
@@ -213,15 +285,35 @@ def _short(text: str, limit: int = 78) -> str:
     return one if len(one) <= limit else one[: limit - 1].rstrip() + "…"
 
 
+class FilterChip(QToolButton):
+    """一枚筛选胶囊：既是筛选器，也是这一页的图例。
+
+    用户那份点评里要「开关图例」——说明三种风险色各是什么意思。
+    做成一排能点的胶囊，图例和筛选就合成一件事：点「执行命令」，
+    剩下的卡片就只剩会动系统的那批。
+    """
+
+    def __init__(self, key: str, text: str, parent=None):
+        super().__init__(parent)
+        self.key = key
+        self.setObjectName("filterChip")
+        self.setText(text)
+        self.setCheckable(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAutoExclusive(False)
+
+    def set_count(self, n: int) -> None:
+        base = self.property("label") or self.text().split("  ")[0]
+        self.setProperty("label", base)
+        self.setText(f"{base}  {n}")
+
+
 class ToolSettingsPanel(QWidget):
     """设置里的「工具」页。
 
     左：分类竖排，带 `8/8` 账目，一眼看出哪组有关有漏。
-    右：当前分类的工具卡。
-    顶：搜索 + 全开/全关 + 总账。
-
-    分类竖排而不是横铺：12 个组横着排，每个只剩 70 px，
-    「定时跑流程」这种名字放不下；竖排还顺带能显示每组的开关计数。
+    右：当前筛选下的工具卡墙（两列）。
+    顶：搜索 + 七枚筛选胶囊 + 全开/全关 + 总账。
     """
 
     def __init__(self, on_toggle=None, on_bulk=None, provider_label="", parent=None,
@@ -233,17 +325,21 @@ class ToolSettingsPanel(QWidget):
         self.provider_label = provider_label or ""
         self._cards: dict = {}
         self._heads: dict = {}
+        self._sections: list = []
         self._groups: list = []
         self._cur = ""
+        self._mode = "all"          # 当前筛选键
+        self._cols = 0              # 当前卡墙列数，0 = 还没排过
+        self._pending = ""          # 等布局落地后要滚到哪一组
 
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(8)
+        v.setSpacing(tokens.SPACE["md"])
 
-        # ---- 顶部：搜索 / 全开全关 / 总账 ----
+        # ---- 第一行：搜索 / 全开全关 / 内置服务 ----
         bar = QHBoxLayout()
         bar.setContentsMargins(0, 0, 0, 0)
-        bar.setSpacing(7)
+        bar.setSpacing(tokens.SPACE["sm"])
 
         self.search = QLineEdit()
         self.search.setPlaceholderText("搜工具：名字、英文名、干什么都行")
@@ -251,42 +347,56 @@ class ToolSettingsPanel(QWidget):
         self.search.textChanged.connect(self._filter)
         bar.addWidget(self.search, 1)
 
-        self.btn_all_on = QPushButton("全开")
-        self.btn_all_on.setObjectName("ghost")
+        self.btn_all_on = kit.button("全开", "ghost")
         self.btn_all_on.setToolTip("把所有工具都打开")
         self.btn_all_on.clicked.connect(lambda: self._bulk(True))
         bar.addWidget(self.btn_all_on)
 
-        self.btn_all_off = QPushButton("全关")
-        self.btn_all_off.setObjectName("ghost")
+        self.btn_all_off = kit.button("全关", "ghost")
         self.btn_all_off.setToolTip("全部关掉，用到哪个再开——本地小模型工具少反而选得准")
         self.btn_all_off.clicked.connect(lambda: self._bulk(False))
         bar.addWidget(self.btn_all_off)
 
-        self.summary = QLabel("")
-        self.summary.setObjectName("toolsSummary")
-        bar.addWidget(self.summary)
-
         # 内置能力（browser / disk / beer / freedl 那几台）的入口放这儿：
         # 它们不是第三方插件，跟「我装的」分在两页；停用/权限/重置都在那个小窗里管。
         if self._on_builtin is not None:
-            self.btn_builtin = QPushButton("内置服务")
-            self.btn_builtin.setObjectName("ghost")
-            self.btn_builtin.setToolTip("随壳发行的那几台工具进程：能停用、配权限、重置为出厂，"
-                                        "但不能卸——它们是壳的一部分，不是插件")
+            self.btn_builtin = kit.button("内置服务", "ghost")
+            self.btn_builtin.setToolTip(
+                "随壳发行的那几台工具进程：能停用、配权限、重置为出厂，"
+                "但不能卸——它们是壳的一部分，不是插件")
             self.btn_builtin.clicked.connect(self._on_builtin)
             bar.addWidget(self.btn_builtin)
         v.addLayout(bar)
+
+        # ---- 第二行：七枚胶囊 + 总账 ----
+        chips = QHBoxLayout()
+        chips.setContentsMargins(0, 0, 0, 0)
+        chips.setSpacing(6)
+        self.chips: dict = {}
+        for key, text in (("all", "全部"), ("on", "已开"), ("off", "已关"),
+                          ("read", "只读"), ("write", "写文件"), ("exec", "执行命令"),
+                          ("mcp", "MCP")):
+            chip = FilterChip(key, text)
+            chip.clicked.connect(lambda _c=False, k=key: self._pick_mode(k))
+            self.chips[key] = chip
+            chips.addWidget(chip)
+        self.chips["all"].setChecked(True)
+        chips.addStretch(1)
+
+        self.summary = QLabel("")
+        self.summary.setObjectName("toolsSummary")
+        chips.addWidget(self.summary)
+        v.addLayout(chips)
 
         self.hint = QLabel(self._hint_text())
         self.hint.setObjectName("muted")
         self.hint.setWordWrap(True)
         v.addWidget(self.hint)
 
-        # ---- 主体：左分类 + 右卡片 ----
+        # ---- 主体：左分类 + 右卡墙 ----
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
-        body.setSpacing(10)
+        body.setSpacing(tokens.SPACE["md"])
 
         self.nav = QListWidget()
         self.nav.setObjectName("groupNav")
@@ -298,17 +408,21 @@ class ToolSettingsPanel(QWidget):
         body.addWidget(self.nav)
 
         self.scroll = QScrollArea()
+        self.scroll.setObjectName("settingsScroll")
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.holder = QWidget()
         self.holder.setObjectName("cardHolder")
-        self.cards = QVBoxLayout(self.holder)
-        self.cards.setContentsMargins(0, 0, 6, 8)
-        self.cards.setSpacing(6)
-        self.cards.addStretch(1)
+        self.flow = QVBoxLayout(self.holder)
+        self.flow.setContentsMargins(0, 0, 8, 10)
+        self.flow.setSpacing(tokens.SPACE["lg"])
         self.scroll.setWidget(self.holder)
         body.addWidget(self.scroll, 1)
+        # 视口宽度要等布局算完才准，而那一刻面板自己的 resizeEvent 早就过去了。
+        # 不听视口的 resize，抓出来的永远是「该两列却排成一列」。
+        self.scroll.viewport().installEventFilter(self)
+        self.scroll.verticalScrollBar().rangeChanged.connect(self._on_range)
 
         v.addLayout(body, 1)
 
@@ -356,8 +470,9 @@ class ToolSettingsPanel(QWidget):
                      if n not in tools.DISABLED
                      and not (tools.REGISTRY[n].blocked_reason()
                               if n in tools.REGISTRY else None))
-            title = toolnames.group(g)
+            title = _title(g)
             item.setText(f"{title}   {on}/{len(names)}")
+            item.setToolTip(toolnames.group(g))
 
     # ---------- 卡片 ----------
 
@@ -376,27 +491,56 @@ class ToolSettingsPanel(QWidget):
         return (not why), why
 
     def _build_all(self, order, groups) -> None:
-        """一次把 45 张卡全建出来，分组标题夹在中间。
+        """一次把 85 张卡全建出来，每组一块「标题 + 两列网格」。
 
         为什么不按分类现建现删：那样搜索就得跨组重建，切回来会丢滚动位置，
         而且「搜到一个不在当前组的东西」只能把你硬拽走。全建好之后，
         分类只是滚动锚点，搜索只是显隐——两件事互不干扰。
-        45 张卡一次构建约几十毫秒，比每次重建划算。
         """
-        while self.cards.count() > 1:
-            it = self.cards.takeAt(0)
+        while self.flow.count():
+            it = self.flow.takeAt(0)
             w = it.widget()
             if w is not None:
                 w.setParent(None)
                 w.deleteLater()
         self._cards = {}
         self._heads = {}
+        self._sections = []
+        self._vis = {}
 
         for g in order:
-            head = QLabel(toolnames.group(g))
-            head.setObjectName("groupTitle")
-            self.cards.insertWidget(self.cards.count() - 1, head)
+            sec = QWidget()
+            sec.setObjectName("cardSection")
+            sv = QVBoxLayout(sec)
+            sv.setContentsMargins(0, 0, 0, 0)
+            sv.setSpacing(tokens.SPACE["sm"])
+
+            head = QWidget()
+            head.setObjectName("groupHeadRow")
+            hv = QHBoxLayout(head)
+            hv.setContentsMargins(2, 0, 2, 0)
+            hv.setSpacing(tokens.SPACE["sm"])
+            title = QLabel(_title(g))
+            title.setObjectName("groupTitle")
+            title.setToolTip(toolnames.group(g))
+            hv.addWidget(title)
+            hv.addStretch(1)
+            tally = QLabel("")
+            tally.setObjectName("groupTally")
+            hv.addWidget(tally)
+            sv.addWidget(head)
+
+            grid = QGridLayout()
+            grid.setContentsMargins(0, 0, 0, 0)
+            grid.setHorizontalSpacing(tokens.SPACE["sm"])
+            grid.setVerticalSpacing(tokens.SPACE["sm"])
+            sv.addLayout(grid)
+
+            self.flow.addWidget(sec)
             self._heads[g] = head
+            self._sections.append({"group": g, "head": head, "tally": tally,
+                                   "grid": grid, "cards": []})
+
             # 排序：真用不了的垫底，其余按中文名。
             # 注意不能用 blocked_reason() 判断——它对「已禁用」也返回非空，
             # 那样每关一个工具，它就跑到组末尾去了；关掉该留在原位变暗。
@@ -407,16 +551,75 @@ class ToolSettingsPanel(QWidget):
                 on, why = self._state(t)
                 card = ToolCard(n, t, on, why, self._toggle)
                 self._cards[n] = card
-                self.cards.insertWidget(self.cards.count() - 1, card)
+                self._vis[n] = True
+                self._sections[-1]["cards"].append(card)
+
+        self._cols = 0
+        self._layout_cards(self._want_cols())
+
+    def _want_cols(self) -> int:
+        """宽度够就两列。按滚动区视口量（面板还要减去分类栏，按面板量会永远差一截）。"""
+        w = self.scroll.viewport().width()
+        if w <= 0:
+            w = self.width() - 190
+        return 2 if w >= TWO_COL_W else 1
+
+    def _layout_cards(self, cols: int) -> None:
+        """按列数把卡片铺进各组自己的网格。
+
+        每组的网格独立，但都 `setColumnStretch(0/1, 1)` 且卡片横向 Expanding，
+        所以两列的宽度在各组之间是一致的——滚动时不会一会儿宽一会儿窄。
+        """
+        cols = max(1, int(cols))
+        changed = cols != self._cols
+        self._cols = cols
+        self._arrange()
+        if not changed:
+            return
+        # 列数一变，整页的高度就变了：不重新对齐，滚动条会停在「某个组的中间」，
+        # 看起来像这一页自己滚到了莫名其妙的地方（抓图时踩到过）。
+        head = self._heads.get(self._cur)
+        if head is not None:
+            self._pending = self._cur
+            QTimer.singleShot(0, lambda h=head: self._snap_top(h))
+
+    def _arrange(self) -> None:
+        """只把**看得见**的卡片排进网格。
+
+        按全部卡片的下标排会留下窟窿：筛「执行命令」时，一组里前七张被藏起来，
+        第八张仍按 8//2 落在第四排——屏幕上就是一块空白加一张飘在右边的卡。
+        所以先全摘下来，再按可见顺序重排；摘下来的牌子还留着，下次显出来会自动归位。
+        """
+        cols = max(1, self._cols)
+        for rec in self._sections:
+            grid = rec["grid"]
+            for card in rec["cards"]:
+                grid.removeWidget(card)
+            # 用自己记的一份「该不该显示」，不读 isHidden()：Qt 里「从没显示过」
+            # 也算 hidden，首帧 read 到的全是 hidden，一张都排不进去（整页空白）。
+            shown = [c for c in rec["cards"] if self._vis.get(c.name, True)]
+            for i, card in enumerate(shown):
+                grid.addWidget(card, i // cols, i % cols)
+            grid.setColumnStretch(0, 1)
+            grid.setColumnStretch(1, 1 if cols > 1 else 0)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._layout_cards(self._want_cols())
+
+    def eventFilter(self, obj, ev):
+        if obj is self.scroll.viewport() and ev.type() == QEvent.Resize:
+            self._layout_cards(self._want_cols())
+        return super().eventFilter(obj, ev)
 
     def _jump(self, gname: str) -> None:
         """滚到某组的标题，并把左边列表选中同步过去（不再重建卡片）。"""
         head = self._heads.get(gname)
         if head is not None:
+            # 记下「还没落地的对齐」：布局没算完时滚动条范围是 0，怎么算都算不出位置。
+            # 等范围一出来（rangeChanged）立刻补一次，比按毫秒猜好几次稳得多。
+            self._pending = gname
             self.scroll.ensureWidgetVisible(head, 0, 0)
-            # 布局这会儿还在变（长描述换行、卡片高度重算），当场取 y 拿到的是
-            # 中间态——一设就滚过头，组标题跑到视口外面去。等这一轮事件走完
-            # 再对一次；第一次显示时一轮没算完，60ms 再兜一次。
             for delay in (0, 60):
                 QTimer.singleShot(delay, lambda h=head: self._snap_top(h))
         for i in range(self.nav.count()):
@@ -426,12 +629,21 @@ class ToolSettingsPanel(QWidget):
                 self.nav.blockSignals(False)
                 break
 
+    def _on_range(self, _lo: int, hi: int) -> None:
+        if self._pending and hi > 0:
+            self._snap_top(self._heads.get(self._pending))
+
     def _snap_top(self, head) -> None:
         """把某组标题对齐到滚动区顶部（不是「让它可见」——那个会留半截上一组）。"""
+        if head is None:
+            return
         bar = self.scroll.verticalScrollBar()
         if bar.maximum() <= 0 or not head.isVisible():
             return
-        bar.setValue(max(0, head.y() - 4))
+        # 标题现在住在「组块」里，own.y() 是相对组块的；必须换算到 holder
+        y = head.mapTo(self.holder, QPoint(0, 0)).y()
+        bar.setValue(max(0, y - 4))
+        self._pending = ""
 
     def showEvent(self, ev):
         """第一次显示时补滚一次。
@@ -453,26 +665,49 @@ class ToolSettingsPanel(QWidget):
         self.search.clear()          # 手动选组＝从这组从头看，别让旧搜索词挡着
         self._jump(g)
 
-    def _filter(self, text: str) -> None:
-        """搜索纯做显隐，不切组：命中的卡片和它所属的组标题留下，其余藏起来。"""
+    def _pick_mode(self, key: str) -> None:
+        """点胶囊＝换筛选。再点一下当前那枚不取消——「全部」永远是安全的退路。"""
+        self._mode = key
+        for k, chip in self.chips.items():
+            chip.setChecked(k == key)
+        self._filter()
+
+    def _passes(self, name: str) -> bool:
+        t = tools.REGISTRY.get(name)
+        if t is None:
+            return False
+        m = self._mode
+        if m == "all":
+            return True
+        if m == "on":
+            return self._state(t)[0]
+        if m == "off":
+            return not self._state(t)[0]
+        if m in ("read", "write", "exec"):
+            return (t.mode or "") == m
+        if m == "mcp":
+            return (t.group or "").startswith("mcp:")
+        return True
+
+    def _filter(self, text: str = "") -> None:
+        """搜索与胶囊一起做显隐，不切组：命中的卡片和它所属的组留下，其余藏起来。"""
         q = (text or "").strip().lower()
-        if not q:
-            for card in self._cards.values():
-                card.setVisible(True)
-            for head in self._heads.values():
-                head.setVisible(True)
-            return
         hit_groups = set()
         for name, card in self._cards.items():
-            t = tools.REGISTRY[name]
-            hay = " ".join([name, toolnames.zh(name) or "",
-                            t.description or ""]).lower()
-            ok = q in hay
+            ok = self._passes(name)
+            if ok and q:
+                t = tools.REGISTRY[name]
+                hay = " ".join([name, toolnames.zh(name) or "",
+                                t.description or ""]).lower()
+                ok = q in hay
             card.setVisible(ok)
+            self._vis[name] = ok
             if ok:
-                hit_groups.add(t.group)
+                hit_groups.add(tools.REGISTRY[name].group)
         for g, head in self._heads.items():
             head.setVisible(g in hit_groups)
+        # 显隐变了，排布也要跟着重算：不重排，藏掉的那几张会在网格里留窟窿
+        self._arrange()
         if hit_groups:
             self.scroll.verticalScrollBar().setValue(0)
 
@@ -491,9 +726,29 @@ class ToolSettingsPanel(QWidget):
 
     def _refresh_counts(self) -> None:
         total = len(tools.REGISTRY)
-        off = len([n for n in tools.REGISTRY if n in tools.DISABLED])
-        self.summary.setText(f"{total} 个 · 开 {total - off}")
+        on_n = sum(1 for t in tools.REGISTRY.values() if self._state(t)[0])
+        self.summary.setText(f"{total} 个 · 开 {on_n}")
         self._paint_nav()
+        # 胶囊上的数字跟着变：筛「已关」的时候，那枚胶囊本来就该显示现在的关闭数
+        counts = {
+            "all": total,
+            "on": on_n,
+            "off": total - on_n,
+            "read": sum(1 for t in tools.REGISTRY.values() if (t.mode or "") == "read"),
+            "write": sum(1 for t in tools.REGISTRY.values() if (t.mode or "") == "write"),
+            "exec": sum(1 for t in tools.REGISTRY.values() if (t.mode or "") == "exec"),
+            "mcp": sum(1 for t in tools.REGISTRY.values()
+                       if (t.group or "").startswith("mcp:")),
+        }
+        for k, chip in getattr(self, "chips", {}).items():
+            chip.set_count(counts.get(k, 0))
+        # 组标题右边的账目：`开 14/14`，关到零的组一眼看得出来
+        for rec in self._sections:
+            names = tools.groups().get(rec["group"]) or []
+            on_g = sum(1 for n in names if n in tools.REGISTRY
+                       and self._state(tools.REGISTRY[n])[0])
+            rec["tally"].setText(f"开 {on_g}/{len(names)}")
+            rec["tally"].setProperty("done", on_g == len(names))
         for name, card in self._cards.items():
             t = tools.REGISTRY.get(name)
             if t is None:
