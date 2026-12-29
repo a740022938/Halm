@@ -56,6 +56,7 @@ class RemoteAgent:
     def _build_agent(self, cfg: dict):
         from core.agent import Agent
         from core import personas
+        from core.runtime import BROKER
         # 对齐桌面口径：启动载入最近一条会话，没有就开空会话
         sess = self._load_last_session()
         # 加角色这一栏之前存的会话里没这个字段：按全局那一栏补齐（同桌面 _switch_session 口径）
@@ -64,12 +65,17 @@ class RemoteAgent:
         # 桌面正开着这条会话时不要共持：两边各持一个同 id 的 Session 对象、各自整文件
         # 覆盖，手机聊的几轮会被桌面下一次保存抹掉，反之亦然（P1-2）。这里不复制、
         # 也不抢：手机直接开自己的一条新会话（它照样出现在两端的会话列表里）。
-        if store.owner_of(sess.id):
+        # S7c 之后判据多一条「TurnBroker 里这条 sid 已经有人登记」——那说明
+        # 桌面那份 Agent 正活着，同样不能拿过来用。
+        if store.owner_of(sess.id) or BROKER.agent(sess.id) is not None:
             from core.session import Session as _S
             sess = _S()
             sess.title = "手机对话"
             sess.persona = personas.normalize(cfg.get("persona"))
-        return Agent(cfg, self._on_event, session=sess)
+        agent = Agent(cfg, self._on_event, session=sess)
+        # 会话即实例：登记进 Broker，之后同一条会话的 turn 一律走它。
+        BROKER.register(sess.id, agent)
+        return agent
 
     def _fork_session(self) -> None:
         """把手上这条另存成手机自己的一条（保留已聊内容，换 id + 标题加「（手机）」）。
@@ -78,11 +84,13 @@ class RemoteAgent:
         """
         from core.session import new_id
         s = self._agent.session
+        old = s.id
         s.id = new_id()
         base = (s.title or "对话").strip()
         if "（手机）" not in base:
             s.title = base + "（手机）"
         self._agent.use_session(s)
+        self._rebind(old, s.id)
         self._on_event({"type": events.NOTE,
                         "text": "这条会话电脑上正开着，已在手机上另存一份接着聊",
                         "ok": True})
@@ -186,9 +194,26 @@ class RemoteAgent:
             raise RuntimeError("这一轮还没说完，等它说完再发")
         self._agent.add_user(text, images or None)
         self._busy = True
+        sid = self._agent.session.id
         self._thread = threading.Thread(
-            target=self._run, daemon=True, name="phone-agent")
+            target=self._submit, args=(sid,), daemon=True, name="phone-agent")
         self._thread.start()
+
+    def _submit(self, sid: str) -> None:
+        """把这一轮交给 TurnBroker（S7c）：按会话串行、ctx 标成手机来源。
+
+        桌面正占着同一条会话时，Broker 会挡住（这里用 blocking=False：手机不等，
+        直接告诉人"电脑正在用这条会话"）——绝不再并排起第二个执行流。
+        """
+        from core.runtime import BROKER, Busy
+        try:
+            BROKER.submit(sid, lambda ctx: self._run(), origin="phone",
+                          unattended=True, blocking=False)
+        except Busy:
+            self._busy = False
+            self._on_event({"type": events.NOTE,
+                            "text": "这条会话电脑上正在用，等它跑完再发（或新建一条）",
+                            "ok": True})
 
     def _run(self) -> None:
         try:
@@ -406,11 +431,21 @@ class RemoteAgent:
             raise RuntimeError("这一轮还没跑完，等它说完再切")
         self._save_session()
         sess = store.load(sid)      # 读失败抛 400
+        old = self._agent.session.id
         self._agent.use_session(sess)
+        self._rebind(old, sess.id)
         # 电脑上正开着这条：手机上接着聊会跟桌面互相覆盖，另存一份（P1-2）。
         if store.owner_of(sess.id) not in ("", self._agent._owner):
             self._fork_session()
         self._buffer.clear()        # 清掉上一会话的事件流，别回填到新会话
+
+    def _rebind(self, old: str, new: str) -> None:
+        """换了会话：Broker 里把旧的这条换到新的 sid 名下（会话即实例）。"""
+        from core.runtime import BROKER
+        if old and old != new and BROKER.agent(old) is self._agent:
+            BROKER.drop(old)
+        if new:
+            BROKER.register(new, self._agent)
 
     def new_session(self) -> None:
         if self._busy:
@@ -418,9 +453,11 @@ class RemoteAgent:
         from core import personas
         from core.session import Session
         self._save_session()
+        old = self._agent.session.id
         sess = Session()
         sess.persona = personas.normalize(self.cfg.get("persona"))
         self._agent.use_session(sess)
+        self._rebind(old, sess.id)
         self._buffer.clear()
 
     def delete_session(self, sid: str) -> None:
@@ -428,12 +465,16 @@ class RemoteAgent:
         if not sid:
             raise ValueError("会话编号不对")
         store.delete(sid)
+        from core.runtime import BROKER
+        if BROKER.agent(sid) is self._agent:
+            BROKER.drop(sid)
         if sid == self._agent.session.id:
             from core import personas
             from core.session import Session
             sess = Session()
             sess.persona = personas.normalize(self.cfg.get("persona"))
             self._agent.use_session(sess)
+            BROKER.register(sess.id, self._agent)
             self._buffer.clear()
 
     # ── 运行时设置（草稿：前端选好后一次性保存，取消不发请求）──

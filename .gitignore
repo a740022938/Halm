@@ -16,7 +16,10 @@ config/*.bak*
 config/archive/
 # 写盘前的自动留档（config.json.autobak-0..4）——里面就是整份配置，同样带 key
 config/config.json.autobak-*
-runtime/
+# 组装根下的运行态目录（runtime/pwsh 这类执行环境留档）。
+# 注意只锚根：`runtime/` 这种写法会把 `core/runtime/` 包也一起吞掉——
+# S7c 建 TurnBroker 时踩到的就是这一条（代码提交里整个包消失了）。
+/runtime/
 
 # 界面快照 / 调试截图（scripts/shot_*.py 生成，本地留档不进库）
 shot.png

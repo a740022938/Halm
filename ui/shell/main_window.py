@@ -112,6 +112,13 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
                 print(f"[会话载入失败] {e}")
 
         self.agent = Agent(self.cfg, lambda ev: None, session=session)
+        # 会话即实例（S7c）：桌面这份 Agent 登记进 TurnBroker。之后谁要看
+        # 「这条会话是不是有人在写」都问 Broker，不再各自猜。
+        try:
+            from core.runtime import BROKER
+            BROKER.register(session.id, self.agent)
+        except Exception as e:  # noqa: BLE001  登记不上只影响串行化提示，不挡启动
+            print(f"[TurnBroker] 登记失败：{e}")
         self.ctl = Controller(self.agent)
         self.phone_server = None
         self.phone_url = ""

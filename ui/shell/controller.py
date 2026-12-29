@@ -42,10 +42,28 @@ class Controller:
 
     def new_session(self) -> None:
         from core.session import Session
+        old = self.agent.session.id
         self.agent.use_session(Session())
+        self._rebind(old)
 
     def load_session(self, sess) -> None:
+        old = self.agent.session.id
         self.agent.use_session(sess)
+        self._rebind(old)
+
+    def _rebind(self, old: str) -> None:
+        """换会话之后把 Broker 的登记跟着换（S7c 会话即实例）。
+
+        桌面这一份 Agent 是长住的：切走的那条会话不该再挂在它名下，
+        新切进来的要挂上——否则别人（手机）问 Broker「这条会话有人吗」
+        会得到错误答案，双写又回来了。
+        """
+        from core.runtime import BROKER
+        new = self.agent.session.id
+        if old and old != new and BROKER.agent(old) is self.agent:
+            BROKER.drop(old)
+        if new:
+            BROKER.register(new, self.agent)
 
     # ── 对话动作 ─────────────────────────────────────────────────
 
