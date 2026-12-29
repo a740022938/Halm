@@ -121,6 +121,14 @@ def _capability_page(parent=None):
     return page
 
 
+def _observe_page(parent=None):
+    """观测页：造出来先读一遍账，别造个空壳等三秒。"""
+    from ui.views.observe import ObservePage
+    page = ObservePage(parent=parent)
+    page.reload()
+    return page
+
+
 def builtin() -> PanelRegistry:
     """登记现有面板 + 还没做的面板。幂等：重复调用只是覆盖同 id 的那几条。"""
     specs = [
@@ -137,9 +145,8 @@ def builtin() -> PanelRegistry:
         #    （左：能力域 / 中：工具 / 右：接入状态），where 写 window 就是这个意思。
         PanelSpec("capability", "能力", "🧩", where="window", order=50,
                   factory=_capability_page),
-        PanelSpec("observe", "运行观测", "📈", where="right", status=PLANNED, order=60,
-                  note="最近几轮指标、慢在哪一步、错误码一键翻全链路；"
-                       "数据已就绪（adapter 的 metrics()/summary()/find(code)）。"),
+        PanelSpec("observe", "观测", "📈", where="window", order=60,
+                  factory=_observe_page),
     ]
     for s in specs:
         REGISTRY.register(s)

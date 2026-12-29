@@ -19,6 +19,7 @@
 import json
 import threading
 import time
+from collections import deque
 from pathlib import Path
 
 from core.infra import errcode, logging
@@ -266,6 +267,45 @@ class Tracer:
 
     def errors(self, limit: int = 20) -> list[dict]:
         return list(self._errs[-max(1, int(limit)):])
+
+    def slow_steps(self, limit: int = 6, scan: int = 3000) -> list[dict]:
+        """最近一份轨迹里最慢的几步。回答「刚才那轮慢在哪」。
+
+        读**最新**那份 trace 的尾巴（按 mtime 挑），只认 `tool_result` 行的
+        `elapsed`——工具步耗时只存在轨迹里，metrics 只有整轮耗时。
+        挑最新那份而不是按 sid 拼：换会话就换账，看的是手上这一摊。
+        """
+        d = self.root / "trace"
+        try:
+            files = sorted(d.glob("*.jsonl"), key=lambda p: p.stat().st_mtime)
+        except OSError:          # silent-ok: 目录还没建/权限不够时就是「没有轨迹」，页面自己给空态
+            return []
+        if not files:
+            return []
+        tail = deque(maxlen=max(50, int(scan)))
+        try:
+            with files[-1].open("r", encoding="utf-8", errors="replace") as f:
+                tail.extend(f)
+        except OSError as e:      # silent-ok: 轨迹正被别的线程写、被转走时，页面给空态比抛异常有用
+            logging.problem("core.runtime.observe.slow", e, code="")
+            return []
+        rows = []
+        for line in tail:
+            try:
+                r = json.loads(line)
+            except ValueError:    # silent-ok: 轨迹是追加写的，尾巴上偶尔有半行；跳过它继续扫
+                continue
+            if r.get("type") != ev.TOOL_RESULT:
+                continue
+            try:
+                sec = float(r.get("elapsed") or 0.0)
+            except (TypeError, ValueError):   # silent-ok: 老轨迹里 elapsed 可能不是数，按 0 算
+                sec = 0.0
+            rows.append({"name": r.get("name") or "?", "elapsed": sec,
+                         "ok": bool(r.get("ok")), "sid": r.get("sid") or "",
+                         "turn_id": r.get("turn_id") or "", "ts": r.get("ts") or 0})
+        rows.sort(key=lambda r: r["elapsed"], reverse=True)
+        return rows[:max(1, int(limit))]
 
     def find(self, code: str, limit: int = 20) -> dict:
         """按码把全链路翻出来：码是谁的、什么时候出过、日志原文在哪几行。

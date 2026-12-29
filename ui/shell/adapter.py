@@ -11,6 +11,7 @@
     kernels.stop(sid)      叫停
     kernels.metrics()      最近几轮指标（S7j）
     kernels.summary()      累计读数
+    kernels.slow()         最近一份轨迹里最慢的几步（S7o-18）
     kernels.find(code)     按错误码翻全链路
     kernels.domains()      8 个能力域的声明（S7g）
     kernels.capabilities() 85 个工具的能力简报
@@ -85,11 +86,19 @@ class Kernels:
     def errors(self, limit: int = 20) -> list:
         return self.observe().errors(int(limit))
 
+    def slow(self, limit: int = 6) -> list:
+        """最近一份轨迹里最慢的几步（工具名 / 耗时 / 成败）。"""
+        return self.observe().slow_steps(int(limit))
+
     def find(self, code: str, limit: int = 20) -> dict:
         return self.observe().find(code, int(limit))
 
     def trace_path(self, sid: str):
         return self.observe().trace_path(sid)
+
+    def log_root(self):
+        """账本所在的目录（var/log）。不建目录、不落盘——只是给界面显示路径用。"""
+        return self.observe().root
 
     # ---------- 能力 ----------
 

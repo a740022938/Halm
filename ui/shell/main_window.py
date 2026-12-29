@@ -227,6 +227,26 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         self._cap_dlg = dlg                  # 顶上窗口要跟着主窗口走，得留住引用
         dlg.exec()
 
+    # ---------- 观测页 ----------
+
+    def _observe(self) -> None:
+        """开观测窗。非模态、常驻复用：要能一边跑一边看。
+
+        每次抬起来都重读一遍账（窗口隐藏期间可能又跑了好几轮），
+        但页面是同一个实例，滚动位置、翻过的码都还在。
+        """
+        win = getattr(self, "observe_win", None)
+        if win is None:
+            from ui.views.observe import open_observe
+            win = open_observe(self)
+            self.observe_win = win              # 留住引用：隐藏后再开复用同一实例
+        page = getattr(win, "_page", None)
+        if page is not None:
+            page.reload()
+        win.show()
+        win.raise_()
+        win.activateWindow()
+
     # ---------- 配置 ----------
 
     def _window_size(self):
@@ -361,6 +381,7 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         self.sidebar.search_changed.connect(self._search_sessions)
         self.sidebar.autonomous_new.connect(self._start_autonomous)
         self.sidebar.capability.connect(self._capability)
+        self.sidebar.observe.connect(self._observe)
         return self.sidebar
 
     def _build_center(self) -> QWidget:

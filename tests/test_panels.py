@@ -59,6 +59,14 @@ chk("同名覆盖不重复", len(reg.all()) == 2 and reg.get("a").label == "甲�
 chk("planned 单独列", reg.planned() == [])
 chk("brief 不含工厂函数", callable(reg.get("a").brief().get("factory")) is False)
 
+# planned 仍是「一等公民」：现役六页都接上了，但这条通道本身还得能走
+# （以后加新页一定是先写 planned 再补实现）。
+reg2 = P.PanelRegistry()
+reg2.register(P.PanelSpec("soon", "以后", status=P.PLANNED, note="还没做，先占个位"))
+ph = reg2.make("soon")
+chk("planned 造出占位卡", isinstance(ph, PlaceholderCard), ph.__class__.__name__)
+chk("planned 单独列", reg2.planned() != [] and reg2.planned()[0].id == "soon")
+
 # ---------- 2. builtin 幂等 ----------
 P.REGISTRY.clear()
 P.builtin()
@@ -66,10 +74,9 @@ first = P.REGISTRY.ids()
 P.builtin()
 chk("builtin 幂等", P.REGISTRY.ids() == first, str(first))
 chk("六页都在", set(first) == {"plan", "jobs", "autonomous", "info", "capability", "observe"})
-chk("五页可真造、一页占位",
-    len(P.REGISTRY.all(status=P.READY)) == 5 and len(P.REGISTRY.planned()) == 1,
+chk("六页全真造（没有占位页了）",
+    len(P.REGISTRY.all(status=P.READY)) == 6 and len(P.REGISTRY.planned()) == 0,
     str([(s.id, s.status) for s in P.REGISTRY.all()]))
-chk("占位页都写了说明", all(s.note.strip() for s in P.REGISTRY.planned()))
 
 # ---------- 3. make ----------
 plan = P.REGISTRY.make("plan")
@@ -79,10 +86,9 @@ cap = P.REGISTRY.make("capability")
 chk("能力页造出真控件（S7o-14 接上了）",
     cap.__class__.__name__ == "CapabilityPage", cap.__class__.__name__)
 obs = P.REGISTRY.make("observe")
-chk("planned 造出占位卡", isinstance(obs, PlaceholderCard), obs.__class__.__name__)
-chk("占位卡写着「规划中」与说明",
-    "规划中" in [c.text() for c in obs.findChildren(type(obs.note))] or obs.text() != "",
-    obs.text()[:40])
+chk("观测页造出真控件（S7o-18 接上了）",
+    obs.__class__.__name__ == "ObservePage", obs.__class__.__name__)
+chk("观测页出窗时账已装好", getattr(obs, "_data", None) is not None)
 try:
     P.REGISTRY.make("不存在")
     raised = False

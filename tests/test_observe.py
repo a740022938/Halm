@@ -127,6 +127,14 @@ summ = tr.summary()
 check("汇总读数对得上", summ["turns"] == 1 and summ["tool_calls"] == 2
       and summ["tool_fails"] == 1 and summ["prompt"] == 120, str(summ))
 
+slow = tr.slow_steps(limit=5)
+check("慢步按耗时倒序", [r["name"] for r in slow][:2] == ["run_shell", "read_file"]
+      and slow[0]["elapsed"] == 2.5 and slow[0]["ok"] is False, str(slow))
+check("慢步带会话与轮次", slow[0]["sid"] == sid and slow[0]["turn_id"] == tid,
+      str(slow[0]))
+check("慢步只取前 N 条", len(Tracer(bus=bus, root=tmp / "obs").slow_steps(limit=1)) == 1)
+check("没有轨迹的目录不炸", Tracer(bus=bus, root=tmp / "空").slow_steps() == [])
+
 # 整轮崩：带 error 的结束也要进账
 send("turn_started")
 tid2 = "t-2"
