@@ -15,15 +15,16 @@ import os
 
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
-    QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+    QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFrame,
+    QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit,
-    QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QPushButton, QScrollArea, QSpinBox, QTableWidget, QTableWidgetItem,
+    QVBoxLayout, QWidget,
 )
 
 from core import dlengine, mcpcfg
 from core.infra import config
-from ui.widgets.launch_bar import LauncherBar
+from ui.widgets import kit
 
 ROLE = Qt.UserRole
 
@@ -176,8 +177,9 @@ class McpDialog(QDialog):
             self.setWindowFlags(Qt.Widget)
             self.setContentsMargins(0, 0, 0, 0)
         else:
-            self.setMinimumSize(820, 560)
-            self.resize(920, 720)             # 参数/命令一行放得下，工具表也够高
+            # 两张卡上下摞：上半截滚、下半截权限表要占地方，所以最小高度比老版高
+            self.setMinimumSize(880, 620)
+            self.resize(960, 780)
         self.cfg = cfg                        # 直接改调用方这份（上层会 save + 重连）
         self.servers = mcpcfg.servers_of(self.cfg)
         self.mcp_changed = False
@@ -191,80 +193,93 @@ class McpDialog(QDialog):
         root = QVBoxLayout(self)
         pad = 0 if embed else 9
         root.setContentsMargins(pad, pad, pad, pad)
-        root.setSpacing(6)              # 启动器那块和下面的插头清单得隔开一点，否则像连在一起
-        # --- 最上面那块：本机启动器 ---
-        # 和第三方插件同页是有意的：插件是给 Agent 加手，启动器是把外面那个服务叫起来，
-        # 两者都归「这个程序之外的进程」——用户要管只记一个入口，别散在设置各处。
-        # 点「启动」只负责交出去，起没起来看探活的点或顶栏那盏灯（第八十四刀定的边界）。
-        # 内置能力那份不摆启动器：它管的是壳自己那几台 server，跟外部启动器无关。
-        self.launch = None if self.scope == "builtin" else LauncherBar(self.cfg, self, on_switch=on_switch)
-        if self.launch is not None:
-            root.addWidget(self.launch)
+        root.setSpacing(12)
+        self._on_switch = on_switch
+        self._engine = None
+
+        # --- 顶行：这一页管什么 + 引擎入口 ---
+        # 启动器原来摆在这一页最上面（第八十四刀挂上来的）；S7o-5 搬去「引擎中心」了。
+        # 理由是两件事不是一摊：插件是「Agent 多一双手」，启动器是「把外面的服务叫起来」。
+        # 挤在一页时，上半截是进程开关、下半截是工具权限，两头都不像完整的一页。
+        head = QHBoxLayout()
+        head.setSpacing(8)
         if self.scope == "builtin":
-            tip = QLabel("内置能力 = 随壳发行的那几台工具进程（跑壳自带 venv，跟着仓库走）。\n"
-                         "不能卸：不要了可以「停用」，它的工具立刻不再交给 Agent；"
-                         "命令/参数锁着，改坏了点「重置为出厂」。")
+            tip_text = ("内置能力 = 随壳发行的那几台工具进程（跑壳自带 venv，跟着仓库走）。"
+                        "不能卸：不要了可以「停用」，它的工具立刻不再交给 Agent；"
+                        "命令/参数锁着，改坏了点「重置为出厂」。")
         else:
-            tip = QLabel("第三方插件应用 = 一个外挂进程 = 一组工具。装上一个，Agent 就多一双手。\n"
-                         "改完点保存会写回 config.json；真改动了会自动重连，没改就不重连。")
+            tip_text = ("第三方插件应用 = 一个外挂进程 = 一组工具。装上一个，Agent 就多一双手。"
+                        "改完点保存会写回 config.json；真改动了会自动重连，没改就不重连。")
+        tip = QLabel(tip_text)
         tip.setObjectName("muted")
-        root.addWidget(tip)
+        tip.setWordWrap(True)
+        head.addWidget(tip, 1)
+        self.engine_btn = kit.button("引擎与启动器", "ghost")
+        self.engine_btn.setToolTip("本机模型 / 外部服务怎么叫起来的地方（原来看在这一页最上面）")
+        self.engine_btn.clicked.connect(self.open_engine)
+        self.engine_btn.setVisible(self.scope != "builtin")
+        head.addWidget(self.engine_btn, 0, Qt.AlignTop)
+        root.addLayout(head)
+
         body = QHBoxLayout()
-        body.setSpacing(10)
+        body.setSpacing(12)
         root.addLayout(body, 1)
 
-        # --- 左：清单
+        # --- 左：清单 ---
         left = QVBoxLayout()
-        self.list = QListWidget()
-        self.list.setObjectName("mcpList")
-        self.list.setMinimumWidth(200)
-        self.list.currentItemChanged.connect(self._on_pick)
+        left.setSpacing(8)
         left_title = QLabel("内置的" if self.scope == "builtin" else "已装的")
         left_title.setObjectName("sideTitle")
         left.addWidget(left_title)
+        self.list = QListWidget()
+        self.list.setObjectName("mcpList")
+        self.list.setMinimumWidth(210)
+        self.list.currentItemChanged.connect(self._on_pick)
         left.addWidget(self.list, 1)
         brow = QHBoxLayout()
+        brow.setSpacing(8)
         self.add_btn = None
         if self.scope != "builtin":
             # 内置能力不给「添加」：它们跟着仓库发行，在这儿加一台就成了「这台机器的私有配置」
-            add = QPushButton("＋ 添加插件", self)
-            add.setObjectName("ghost")
+            add = kit.button("＋ 添加插件", "ghost")
             add.setToolTip("从常备的开始，或者装一个空的自己填")
             # 带菜单的按钮点了只会弹菜单（clicked 不触发），所以空白那项也放进菜单里
-            menu = QMenu(add)
-            for key, pre in PRESETS.items():
-                act = menu.addAction(f"{pre['label']}　·　{pre['hint']}")
-                act.triggered.connect(lambda _=False, k=key: self._add_preset(k))
-            menu.addSeparator()
-            menu.addAction("空白插件（自己填命令）").triggered.connect(self._add)
-            add.setMenu(menu)
+            add.setMenu(self._add_menu(add))
             self.add_btn = add
             brow.addWidget(add, 1)
-        rm = QPushButton("－ 卸载", self)
-        rm.setObjectName("ghost")
+        rm = kit.button("－ 卸载", "ghost")
         rm.setToolTip("卸载后它的工具立刻从工具列表里消失")
         rm.clicked.connect(self._del)
         self.rm = rm                             # 内置那台这按钮是「停用/启用」，文字跟着选中变
         brow.addWidget(rm, 1)
         left.addLayout(brow)
-        body.addLayout(left)
+        left_w = QWidget()
+        left_w.setObjectName("kitPlain")
+        left_w.setLayout(left)
+        self.left_w = left_w
+        body.addWidget(left_w)
 
-        # --- 右：详情
-        right = QVBoxLayout()
-        form = QFormLayout()
+        # --- 右：两张卡（这台怎么跑 / 工具权限），右边整列装不下时只滚上半截 ---
+        self.right_host = QWidget()
+        self.right_host.setObjectName("kitPlain")
+        rv = QVBoxLayout(self.right_host)
+        rv.setContentsMargins(0, 0, 0, 0)
+        rv.setSpacing(12)
+
         self.name = QLineEdit()
         self.name.setPlaceholderText("如 media（它的工具会叫 mcp__media__*）")
         self.cmd = QLineEdit()
         self.cmd.setPlaceholderText("启动 server 的程序，如 ...\\python.exe 或 {py}")
-        cmd_btn = QPushButton("浏览")
-        cmd_btn.setObjectName("tiny")
+        cmd_btn = kit.button("浏览", "quiet")
         cmd_btn.clicked.connect(lambda: self._pick_file(self.cmd))
         self.cmd_btn = cmd_btn
         cmdrow = QHBoxLayout()
         cmdrow.setContentsMargins(0, 0, 0, 0)
+        cmdrow.setSpacing(8)
         cmdrow.addWidget(self.cmd, 1)
         cmdrow.addWidget(cmd_btn)
         cmdwrap = QWidget()
+        cmdwrap.setObjectName("kitPlain")
         cmdwrap.setLayout(cmdrow)
 
         self.args = QPlainTextEdit()
@@ -273,15 +288,16 @@ class McpDialog(QDialog):
 
         self.cwd = QLineEdit()
         self.cwd.setPlaceholderText("可选：server 的工作目录")
-        cwd_btn = QPushButton("浏览")
-        cwd_btn.setObjectName("tiny")
+        cwd_btn = kit.button("浏览", "quiet")
         cwd_btn.clicked.connect(lambda: self._pick_dir(self.cwd))
         self.cwd_btn = cwd_btn
         cwdrow = QHBoxLayout()
         cwdrow.setContentsMargins(0, 0, 0, 0)
+        cwdrow.setSpacing(8)
         cwdrow.addWidget(self.cwd, 1)
         cwdrow.addWidget(cwd_btn)
         cwdwrap = QWidget()
+        cwdwrap.setObjectName("kitPlain")
         cwdwrap.setLayout(cwdrow)
 
         self.mode = QComboBox()
@@ -296,70 +312,55 @@ class McpDialog(QDialog):
         self.desc = QLineEdit()
         self.desc.setPlaceholderText("一句话说明它是干什么的，会显示在工具列表里")
 
-        form.addRow("名字", self.name)
-        form.addRow("命令", cmdwrap)
-        form.addRow("参数", self.args)
-        form.addRow("工作目录", cwdwrap)
-        form.addRow("默认权限", self.mode)
-        form.addRow("超时", self.timeout)
-        form.addRow("说明", self.desc)
-        form.addRow("", self.enabled)
-        right.addLayout(form)
+        self.run_card = kit.Card(
+            "这台怎么跑",
+            "名字就是工具前缀：它的工具会叫 mcp__<名字>__工具名——改名等于换一套工具。")
+        self.run_card.add_row("名字", self.name)
+        self.run_card.add_row("命令", cmdwrap)
+        self.run_card.add_row("参数", self.args)
+        self.run_card.add_row("工作目录", cwdwrap)
+        self.run_card.add_row("默认权限", self.mode)
+        self.run_card.add_row("超时", self.timeout)
+        self.run_card.add_row("说明", self.desc)
+        enable_band = kit.Band()
+        enable_band.add(self.enabled)
+        enable_band.stretch()
+        self.run_card.add_row("", enable_band)
 
         # 谁提供的、能不能改：壳自带那台的命令/参数/工作目录是随壳发行的事实
         # （跟着仓库走），不给改；真想改就是自己装一台。
-        orow = QHBoxLayout()
         self.owner_hint = QLabel("")
         self.owner_hint.setObjectName("muted")
         self.owner_hint.setWordWrap(True)
-        self.factory_btn = QPushButton("重置为出厂")
-        self.factory_btn.setObjectName("tiny")
+        self.factory_btn = kit.button("重置为出厂", "quiet")
         self.factory_btn.setToolTip("把命令/参数/工作目录恢复成随壳发行的样子（不动你的权限、超时、说明）")
         self.factory_btn.clicked.connect(self._reset_factory)
-        orow.addWidget(self.factory_btn)
-        orow.addWidget(self.owner_hint, 1)
-        right.addLayout(orow)
+        owner_band = kit.Band()
+        owner_band.add(self.factory_btn)
+        owner_band.add(self.owner_hint, 1)
+        self.run_card.add(owner_band)
 
-        prow = QHBoxLayout()
-        self.probe_btn = QPushButton("探测工具")
-        self.probe_btn.setToolTip("真的启动一次，问它提供哪些工具——权限表按真实清单填")
-        self.probe_btn.clicked.connect(self._start_probe)
-        self.probe_hint = QLabel("")
-        self.probe_hint.setObjectName("muted")
-        self.deps_hint = QLabel("")
-        self.deps_hint.setObjectName("muted")
-        self.deps_hint.setToolTip("这台插件靠什么活着：装了哪个 app（看路径在不在）、背后哪个服务（看端口通不通）")
-        prow.addWidget(self.probe_btn)
-        prow.addWidget(self.probe_hint, 1)
-        prow.addWidget(self.deps_hint)
-        right.addLayout(prow)
-
-        # 内核这一行只有内置下载器有：它的能力靠 engines/freedl/tools/yt-dlp.exe 撑。
-        # 这正是「插头分层」里 engine 那层的头一个真实住户，所以放在插头详情里，
-        # 而不是另起一个引擎页——现在只有一个引擎，多一个页面只是多一个空壳。
-        self.kernel_box = QWidget()
-        krow = QHBoxLayout(self.kernel_box)
-        krow.setContentsMargins(0, 0, 0, 0)
-        self.kernel_hint = QLabel("")
-        self.kernel_hint.setObjectName("muted")
-        self.kernel_hint.setWordWrap(True)
-        self.kernel_btn = QPushButton("检测升级")
-        self.kernel_btn.setObjectName("tiny")
-        self.kernel_btn.setToolTip("查本机内核版本和最新版；有新版按钮才变「升级内核」。"
-                                   "升级会打断正在跑的下载任务")
-        self.kernel_btn.clicked.connect(self._kernel_click)
-        krow.addWidget(QLabel("内核"))
-        krow.addWidget(self.kernel_hint, 1)
-        krow.addWidget(self.kernel_btn)
-        self.kernel_box.setVisible(False)
-        right.addWidget(self.kernel_box)
+        self.run_holder = QWidget()
+        self.run_holder.setObjectName("mcpScrollBody")
+        rh = QVBoxLayout(self.run_holder)
+        rh.setContentsMargins(0, 0, 4, 0)      # 右边留一条：滚动条别压在卡片边上
+        rh.addWidget(self.run_card)
+        rh.addStretch(1)
+        self.run_scroll = QScrollArea()
+        self.run_scroll.setObjectName("mcpScroll")
+        self.run_scroll.setWidgetResizable(True)
+        self.run_scroll.setFrameShape(QFrame.NoFrame)
+        self.run_scroll.setWidget(self.run_holder)
+        self.run_scroll.setMinimumHeight(240)
+        rv.addWidget(self.run_scroll, 1)
 
         self.table = QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels(["工具", "权限", "说明"])
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(24)   # 默认行高太肥，一屏放不下几个
+        self.table.verticalHeader().setDefaultSectionSize(26)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setShowGrid(False)
         h = self.table.horizontalHeader()
         h.setSectionResizeMode(0, QHeaderView.Interactive)
         h.setSectionResizeMode(1, QHeaderView.Interactive)
@@ -368,21 +369,138 @@ class McpDialog(QDialog):
         # 权限列：按钮铺满格子，给到刚好放下「标准」就行，别占说明的地
         self.table.setColumnWidth(1, 92)
         h.setMinimumSectionSize(60)
-        table_title = QLabel("工具权限（和默认档一样的不单独记）")
-        table_title.setObjectName("sideTitle")
-        right.addWidget(table_title)
-        right.addWidget(self.table, 1)
-        body.addLayout(right, 1)
+        self.tool_card = kit.Card(
+            "工具权限",
+            "和默认档一样的不单独记。点格子换档：只读 → 标准 → 执行；改完保存才生效。")
+        self.tool_card.body.addWidget(self.table, 1)
+
+        self.probe_btn = kit.button("探测工具", "ghost")
+        self.probe_btn.setToolTip("真的启动一次，问它提供哪些工具——权限表按真实清单填")
+        self.probe_btn.clicked.connect(self._start_probe)
+        self.probe_hint = QLabel("")
+        self.probe_hint.setObjectName("muted")
+        self.probe_hint.setWordWrap(True)
+        self.deps_hint = QLabel("")
+        self.deps_hint.setObjectName("muted")
+        self.deps_hint.setToolTip("这台插件靠什么活着：装了哪个 app（看路径在不在）、背后哪个服务（看端口通不通）")
+        prow = kit.Band()
+        prow.add(self.probe_btn)
+        prow.add(self.probe_hint, 1)
+        prow.add(self.deps_hint)
+        self.tool_card.add(prow)
+
+        # 内核这一行只有内置下载器有：它的能力靠 engines/freedl/tools/yt-dlp.exe 撑。
+        # 这正是「插头分层」里 engine 那层的头一个真实住户，所以放在插头详情里，
+        # 而不是另起一个引擎页——现在只有一个引擎，多一个页面只是多一个空壳。
+        self.kernel_box = QWidget()
+        self.kernel_box.setObjectName("kitPlain")
+        krow = QHBoxLayout(self.kernel_box)
+        krow.setContentsMargins(0, 0, 0, 0)
+        krow.setSpacing(8)
+        self.kernel_hint = QLabel("")
+        self.kernel_hint.setObjectName("muted")
+        self.kernel_hint.setWordWrap(True)
+        self.kernel_btn = kit.button("检测升级", "quiet")
+        self.kernel_btn.setToolTip("查本机内核版本和最新版；有新版按钮才变「升级内核」。"
+                                   "升级会打断正在跑的下载任务")
+        self.kernel_btn.clicked.connect(self._kernel_click)
+        klab = QLabel("内核")
+        klab.setObjectName("sideTitle")
+        krow.addWidget(klab)
+        krow.addWidget(self.kernel_hint, 1)
+        krow.addWidget(self.kernel_btn)
+        self.kernel_box.setVisible(False)
+        self.tool_card.add(self.kernel_box)
+
+        rv.addWidget(self.tool_card)
+        body.addWidget(self.right_host, 1)
+
+        # --- 空态：一台都没有时别摆一张空表单 ---
+        # 空表单最坑：看着像「这台插件什么都没填」，用户会去填一台不存在的。
+        self.empty_host = QWidget()
+        self.empty_host.setObjectName("kitPlain")
+        ev = QVBoxLayout(self.empty_host)
+        ev.setContentsMargins(0, 0, 0, 0)
+        ev.setSpacing(12)
+        if self.scope == "builtin":
+            self.empty = kit.EmptyState("内置能力一台都没加载",
+                                        "它们随壳发行。去 config.json 的 mcp.servers 看一眼，"
+                                        "或者在主窗口底栏看是不是被整体停用了。", glyph="⚙")
+        else:
+            self.empty = kit.EmptyState("还没装任何插件",
+                                        "装一个外挂进程，Agent 就多一双手：工具箱、浏览器、"
+                                        "任何 stdio server 都算。装完探测一次，才知道它有哪些工具、各要什么权限。",
+                                        glyph="⚙")
+        ev.addStretch(1)
+        ev.addWidget(self.empty)
+        eband = kit.Band()
+        eband.stretch()
+        if self.scope != "builtin":
+            self.empty_add = kit.button("＋ 添加插件", "primary")
+            self.empty_add.clicked.connect(lambda: self._pop_add_menu(self.empty_add))
+            eband.add(self.empty_add)
+        else:
+            self.empty_add = None
+        eband.stretch()
+        ev.addWidget(eband)
+        ev.addStretch(1)
+        self.empty_host.setVisible(False)
+        body.addWidget(self.empty_host, 1)
 
         if not embed:
             bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
-            bb.button(QDialogButtonBox.Save).setText("保存")
-            bb.button(QDialogButtonBox.Cancel).setText("取消")
+            save_btn = bb.button(QDialogButtonBox.Save)
+            save_btn.setText("保存")
+            save_btn.setProperty("kitVariant", "primary")
+            cancel_btn = bb.button(QDialogButtonBox.Cancel)
+            cancel_btn.setText("取消")
+            cancel_btn.setProperty("kitVariant", "ghost")
             bb.accepted.connect(self._save)
             bb.rejected.connect(self.reject)
             root.addWidget(bb)
 
         self._refresh_list()
+
+    # ---------- 引擎入口 / 空态 ----------
+
+    def _add_menu(self, parent) -> QMenu:
+        """「添加插件」那份菜单。左栏那颗和空态那颗共用一份构造，别各写一遍。"""
+        menu = QMenu(parent)
+        for key, pre in PRESETS.items():
+            act = menu.addAction(f"{pre['label']}　·　{pre['hint']}")
+            act.triggered.connect(lambda _=False, k=key: self._add_preset(k))
+        menu.addSeparator()
+        menu.addAction("空白插件（自己填命令）").triggered.connect(self._add)
+        return menu
+
+    def _pop_add_menu(self, anchor) -> None:
+        menu = self._add_menu(anchor)
+        menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
+
+    def open_engine(self) -> None:
+        """开「引擎与启动器」。不模态：起完引擎还得回来点探测。
+
+        S7o-5 把启动器从这一页搬出去以后，它在这儿只是「开一页」的入口；
+        探活线程归那扇窗自己管，关它的时候它会 shutdown。
+        """
+        if self._engine is not None and self._engine.isVisible():
+            self._engine.raise_()
+            self._engine.activateWindow()
+            return
+        from ui.dialogs.engine_center import EngineCenter
+        self._engine = EngineCenter(self.cfg, self, on_switch=self._on_switch)
+        self._engine.show()
+
+    def _sync_empty(self) -> None:
+        """一台都没有时收成提示卡：空表单看着像「这台插件什么都没填」。
+
+        左栏也一起收掉——清单空着还占着三分之一屏，是一块没人看的黑框；
+        空态里那颗「添加插件」就是这时候唯一的动作。
+        """
+        has = bool(self.names())
+        self.left_w.setVisible(has)
+        self.right_host.setVisible(has)
+        self.empty_host.setVisible(not has)
 
     # ---------- 清单 ----------
 
@@ -460,6 +578,7 @@ class McpDialog(QDialog):
                 self.list.setCurrentRow(r)
         elif self.list.count() and self.list.currentRow() < 0:
             self._pick_first()
+        self._sync_empty()
 
     def _pick_first(self) -> None:
         for r in range(self.list.count()):
@@ -881,9 +1000,8 @@ class McpDialog(QDialog):
         通不过就不许关窗，免得用户以为存上了其实写的是半截配置。
         """
         self._stash()
-        # 启动器那边的探活线程还在跑就被析构的话，Qt 会直接把进程带走
-        if self.launch is not None:
-            self.launch.shutdown()
+        # 引擎那扇窗的探活线程还在跑就被析构的话，Qt 会直接把进程带走
+        self._engine_shutdown()
         # 改名要单独处理：键变了，还得防重名
         new = self.name.text().strip()
         if self._cur and self._owner(self._cur) == "shell":
@@ -919,9 +1037,15 @@ class McpDialog(QDialog):
 
     def closeEvent(self, e) -> None:          # noqa: N802
         """关窗（不管存没存）都先让探活线程收工。"""
-        if self.launch is not None:
-            self.launch.shutdown()
+        self._engine_shutdown()
         super().closeEvent(e)
+
+    def _engine_shutdown(self) -> None:
+        """把「引擎与启动器」那扇窗连它的探活线程一起收掉。没开过就没事。"""
+        if self._engine is not None:
+            self._engine.shutdown()
+            self._engine.close()
+            self._engine = None
 
     # ---------- 小工具 ----------
 

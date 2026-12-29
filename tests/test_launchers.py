@@ -419,25 +419,33 @@ chk("保存时带的是新选的", sd.values().get("provider") == "strata", sd.v
 chk("不认识的返回假", sd._launch_switch("nope") is False)
 chk("那一枪不该改掉已选的", sd.combo.currentData() == "strata", sd.combo.currentData())
 
-# 挂进插头页：必须在最上面（用户一进这页先看见它）
-print("— 挂进插头页 —")
+# S7o-5：启动器搬去「引擎与启动器」，插件页只留一颗入口
+print("— 引擎中心 —")
+from ui.dialogs.engine_center import EngineCenter                # noqa: E402
+
 dlg = McpDialog({"mcp": {"servers": {}}})
-first = dlg.layout().itemAt(0).widget()
-chk("插头页第一块是启动器", isinstance(first, LauncherBar), type(first))
-chk("它拿到的是同一份 cfg", first.cfg is dlg.cfg)
-dlg2 = McpDialog({"mcp": {"servers": {}}, "launchers": [
-    {"label": "Strata 启动器", "path": r"C:\AI-Models\strata\launcher\启动.vbs"}]})
-chk("配置里有就画出来", dlg2.launch.rows.count() == 1, dlg2.launch.rows.count())
+chk("插件页不再自己摆启动器", not hasattr(dlg, "launch"), "还有 launch")
+chk("插件页给一颗引擎入口", dlg.engine_btn.isVisibleTo(dlg))
+dlg.open_engine()
+chk("那颗按钮开的就是引擎中心", isinstance(dlg._engine, EngineCenter), type(dlg._engine))
+chk("引擎中心里那块是启动器", isinstance(dlg._engine.bar, LauncherBar), type(dlg._engine.bar))
+chk("它拿到的是同一份 cfg", dlg._engine.bar.cfg is dlg.cfg)
+
+ecfg = {"mcp": {"servers": {}}, "launchers": [
+    {"label": "Strata 启动器", "path": r"C:\AI-Models\strata\launcher\启动.vbs"}]}
+ec = EngineCenter(ecfg)
+chk("配置里有就画出来", ec.bar.rows.count() == 1, ec.bar.rows.count())
 
 # 收工：线程还在跑时进程退出，Qt 会崩——两头都得能叫住它
-chk("能叫停后台线程", hasattr(bar, "shutdown") and hasattr(dlg2.launch, "shutdown"))
+chk("能叫停后台线程", hasattr(bar, "shutdown") and hasattr(ec.bar, "shutdown"))
 bar.shutdown()
 bar2.shutdown()
 bar3.shutdown()
 bar4.shutdown()
 bar5.shutdown()
-dlg.launch.shutdown()
-dlg2.launch.shutdown()
+ec.shutdown()
+dlg._engine_shutdown()
+chk("收掉之后引用也清了", dlg._engine is None)
 
 print()
 if fail:

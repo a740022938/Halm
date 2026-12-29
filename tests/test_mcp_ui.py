@@ -239,10 +239,11 @@ chk("第三方那页不列内置那台", sorted(d5.names()) == ["demo", "media"]
 heads5 = [d5.list.item(r).text() for r in range(d5.list.count())
           if not d5.list.item(r).data(0x0100)]
 chk("第三方那页只有我装的/示例两堆", heads5 == ["我装的　1 台", "示例　1 台"], heads5)
-chk("第三方那页摆着本机启动器", d5.launch is not None)
+chk("第三方那页给引擎入口（启动器搬去引擎中心了）",
+    d5.engine_btn.isVisibleTo(d5) and d5._engine is None)
 d6 = McpDialog(cfg4, scope="builtin")
 chk("内置那页只列内置那台", d6.names() == ["browser"], d6.names())
-chk("内置那页不摆启动器（那是外部进程的事）", d6.launch is None)
+chk("内置那页不给引擎入口（那是外部进程的事）", not d6.engine_btn.isVisibleTo(d6))
 adds = [b for b in d6.findChildren(QPushButton) if b.text().startswith("＋ 添加插件")]
 chk("内置那页不给添加入口", not adds and d6.add_btn is None, [b.text() for b in adds])
 chk("内置那页照样能停用", d6.rm.text() in ("－ 卸载", "停用这台"), d6.rm.text())
@@ -251,6 +252,19 @@ chk("选中内置那台，按钮变停用", d6.rm.text() == "停用这台", d6.r
 d6.flush()
 chk("内置那页 flush 不动别人的配置（media 还在）", "media" in cfg4["mcp"]["servers"],
     list(cfg4["mcp"]["servers"]))
+
+print("— 空态 —")
+d7 = McpDialog({"mcp": {"servers": {}}}, scope="third")
+chk("一台都没有时摆提示卡，不摆空表单",
+    d7.empty_host.isVisibleTo(d7) and not d7.right_host.isVisibleTo(d7))
+chk("空态里给的是「添加插件」", d7.empty_add is not None and d7.empty_add.text() == "＋ 添加插件",
+    getattr(d7.empty_add, "text", lambda: None)())
+d7._add()
+chk("点添加之后表单回来了",
+    d7.right_host.isVisibleTo(d7) and not d7.empty_host.isVisibleTo(d7))
+chk("右边两卡是「这台怎么跑 / 工具权限」",
+    (d7.run_card.title.text(), d7.tool_card.title.text()) == ("这台怎么跑", "工具权限"),
+    (d7.run_card.title.text(), d7.tool_card.title.text()))
 
 print("— 常备插头的路径 —")
 from ui.dialogs.mcp_manage import PRESETS  # noqa: E402

@@ -252,10 +252,20 @@ QListWidget#sessionList {{ background:transparent; border:none; outline:none; }}
 QListWidget#sessionList::item {{ padding:7px 8px; border-radius:6px; color:{c['fg']}; }}
 QListWidget#sessionList::item:selected {{ background:{c['ghost_hover']}; color:{c['accent']}; }}
 
-QListWidget#mcpList {{ background:transparent; border:none; outline:none; }}
-QListWidget#mcpList::item {{ padding:7px 8px; border-radius:6px; color:{c['fg']}; }}
+QListWidget#mcpList {{ background:{c['card_bg']}; border:1px solid {c['card_border']};
+                     border-radius:12px; padding:6px; outline:none; }}
+QListWidget#mcpList::item {{ padding:7px 9px; border-radius:8px; color:{c['fg']}; }}
 QListWidget#mcpList::item:hover {{ background:{c['ghost_bg']}; }}
-QListWidget#mcpList::item:selected {{ background:{c['ghost_hover']}; color:{c['accent']}; }}
+QListWidget#mcpList::item:selected {{ background:{c['accent_soft']}; color:{c['accent']}; }}
+
+/* 插件页右半截：上半截「这台怎么跑」装不下时只滚它自己，下半截权限表别跟着滚 */
+QScrollArea#mcpScroll {{ background:transparent; border:none; }}
+QScrollArea#mcpScroll QWidget#qt_scrollarea_viewport {{ background:transparent; }}
+QWidget#mcpScrollBody {{ background:transparent; }}
+/* 权限表住在卡片里：再套一层 input_bg 的框会变成「卡里套卡」 */
+QFrame#kitCard QTableWidget {{ background:transparent; border:none; border-radius:0; }}
+QFrame#kitCard QHeaderView {{ background:transparent; }}
+QFrame#kitCard QHeaderView::section {{ background:transparent; }}
 
 QFrame#panel {{ background:{c['panel']}; border:1px solid {c['border']};
                border-radius:8px; }}
@@ -431,14 +441,16 @@ QPushButton#tiny:hover {{ background:{c['ghost_hover']}; color:{c['accent']}; }}
 QPushButton#msgAction {{ background:transparent; border:none; color:{c['muted']};
                         font-size:11px; padding:1px 2px; }}
 QPushButton#msgAction:hover {{ color:{c['accent']}; }}
-/* MCP 工具权限那一格：点着切档，颜色跟着档位走（只读灰 / 标准蓝 / 执行红） */
+/* MCP 工具权限那一格：点着切档，颜色跟着风险语义走（只读灰 / 标准蓝 / 执行琥珀）。
+   执行用琥珀不用红：红色在这套界面里固定是「出事了／危险」，把「能跑命令」
+   也刷成红的，会跟真危险抢同一双眼睛（S7o-4 定过的口径）。 */
 QPushButton#modeBtn {{ background:{c['ghost_bg']}; color:{c['ghost_fg']};
                        border:none; border-radius:5px; padding:3px 8px;
                        font-size:12px; text-align:left; }}
 QPushButton#modeBtn[mode="read"] {{ color:{c['muted']}; }}
 QPushButton#modeBtn[mode="write"] {{ background:{c['ghost_bg']}; color:{c['accent']};
                                      font-weight:600; }}
-QPushButton#modeBtn[mode="exec"] {{ background:{c['ghost_bg']}; color:{c['err']};
+QPushButton#modeBtn[mode="exec"] {{ background:{c['ghost_bg']}; color:{c['warn']};
                                     font-weight:600; }}
 QPushButton#jumpBottom {{ background:{c['panel']}; color:{c['fg']};
                          border:1px solid {c['border']}; border-radius:17px;
