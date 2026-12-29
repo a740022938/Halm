@@ -11,10 +11,10 @@
 |---|---|
 | 项目根 | `D:\Halm` |
 | 顶层目录 | 15 个（其中 `data / engines / runtime / venv / work` 不进 git） |
-| 已对齐的新层 | `core/infra/`（L1，7 py）+ `core/agent/`（L3，9 py）+ `core/tools/_framework/`（6 py）+ `core/tools/<8 域>`（40 模块）+ `ui/`（五件套 46 py）+ `core/phone/`（server / remote / static + netutil）+ `mcp/manifests/`（5 份 json） |
+| 已对齐的新层 | `core/infra/`（L1，8 py）+ `core/agent/`（L3，9 py）+ `core/tools/_framework/`（6 py）+ `core/tools/<8 域>`（40 模块）+ `ui/`（五件套 46 py）+ `core/phone/`（server / remote / static + netutil）+ `mcp/manifests/`（5 份 json） |
 | 还散在 `core/` 根下的扁平模块 | 61 个 `.py`（agent 八件已归位） |
 | 工具注册数 | 85（静态 `@tool(` 定义数同为 85） |
-| 回归 | 170 脚本全绿（2 个环境噪声跳过） |
+| 回归 | 171 脚本全绿（2 个环境噪声跳过） |
 
 目标树 = **组装根 + 5 层（L1–L5）+ 用户插件位**。当前完成度 **6/6**——`core/infra/`（L1）、`core/agent/`（L3）、`core/tools/`（L2 全线：机制层 + 8 个能力域）、`ui/`（L4 五件套）、`core/phone/`（L4 三拆：server / remote / static）、`mcp/` manifest（S7c-6）已落地。剩下 `scripts/` 复核（S7c-7）这一刀收尾。后面每一刀见 §5。
 
@@ -86,7 +86,7 @@ D:\Halm\                       ← 组装根（唯一可执行入口）
 
 | 目标位置 | 现状 | 状态 |
 |---|---|---|
-| `core/infra/` | 6 模块已归位 + `__init__.py`（7 个 py） | **已完成**（S7c-1，提交 `8d2ddb9`） |
+| `core/infra/` | 7 模块已归位 + `__init__.py`（8 个 py；S7b-2 新增 `dpapi.py`） | **已完成**（S7c-1，提交 `8d2ddb9`） |
 | `core/agent/` | ✅ 8 件已归位，懒加载入口对外零改动 | **已完成**（S7c-2） |
 | `core/tools/_framework/` | ✅ 五件套已归位 + `__init__.py`（6 个 py），门面不再外挂模块属性 | **已完成**（S7c-3a） |
 | `core/tools/<domain>/` | ✅ 8 域 40 模块 / 85 工具，`builtin/` 已消失，域间跨域 import 有白名单 | **已完成**（S7c-3b） |
@@ -127,7 +127,7 @@ __PHONE__
 
 1. 一律 `git mv`，保留历史；批量改引用走 **AST**，禁止正则（正则会把 `from core import a, b, c` 整行误判）。
 2. 批量写盘一律 `read_bytes / write_bytes`，**不碰换行符**。本项目 LF/CRLF 混用，Python 默认文本写盘会把 LF 写成 CRLF，直接制造整文件假 diff。
-3. 提交前 `git diff --stat` 必须与预期量级吻合；回归必须全绿才算过（当前 170 脚本）。
+3. 提交前 `git diff --stat` 必须与预期量级吻合；回归必须全绿才算过（当前 171 脚本）。
 
 ---
 

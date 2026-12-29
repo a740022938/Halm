@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core.infra import config
+from core.infra import config, dpapi
 
 checks = []
 
@@ -23,9 +23,21 @@ def check(name, ok, detail=""):
 
 
 def _ver(path: Path) -> str:
+    """盘上那一版的 key 是什么。
+
+    文件里存的是 DPAPI 密文（S7b-2），比"版本"得先解回明文——
+    这条测试比的是**哪一版进去了**，不是密文长什么样。
+    """
     if not path.is_file():
         return ""
-    return json.loads(path.read_text(encoding="utf-8"))["providers"]["deepseek"]["api_key"]
+    try:
+        v = json.loads(path.read_text(encoding="utf-8"))["providers"]["deepseek"]["api_key"]
+    except (OSError, ValueError, KeyError):
+        return ""
+    try:
+        return dpapi.unprotect(v)
+    except dpapi.DpapiError:
+        return v
 
 
 def main():

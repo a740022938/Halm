@@ -12,6 +12,8 @@ import os
 import re
 from pathlib import Path
 
+from core.infra import dpapi
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 CONFIG_DIR = ROOT / "config"
 CONFIG_FILE = CONFIG_DIR / "config.json"
@@ -288,7 +290,46 @@ def load() -> dict:
         if s not in extra:
             extra.append(s)
     cfg["extra_roots"] = extra
-    return _migrate(cfg)
+    return _decrypt_keys(_migrate(cfg))
+
+
+# 落盘加密的记账：解不开的 key 不许静悄悄变成空串（那会让人以为"没配"，
+# 一整天在排查为什么连不上）。攒在这里给界面/日志一次看完。
+KEY_WARNINGS: list = []
+
+
+def _encrypt_keys(cfg: dict) -> dict:
+    """落盘前把 providers 里的 api_key 换成 dpapi 密文。
+
+    返回的是副本——内存里的 cfg 永远拿明文用（请求要拼 Bearer），
+    这条界线不能混：混了就会出现"发出去的 Authorization 是一串 base64"。
+    """
+    out = copy.deepcopy(cfg)
+    for name, p in (out.get("providers") or {}).items():
+        if not isinstance(p, dict):
+            continue
+        v = p.get("api_key")
+        if isinstance(v, str) and v.strip() and not dpapi.is_protected(v):
+            try:
+                p["api_key"] = dpapi.protect(v.strip())
+            except dpapi.DpapiError as e:
+                KEY_WARNINGS.append(f"{name}.api_key 没加密：{e}")
+    return out
+
+
+def _decrypt_keys(cfg: dict) -> dict:
+    """读盘后把密文还原成明文；明文原样留着（老配置、测试直接写盘都能读）。"""
+    for name, p in (cfg.get("providers") or {}).items():
+        if not isinstance(p, dict):
+            continue
+        v = p.get("api_key")
+        if dpapi.is_protected(v):
+            try:
+                p["api_key"] = dpapi.unprotect(v)
+            except dpapi.DpapiError as e:
+                KEY_WARNINGS.append(f"{name}.api_key 解不开：{e}")
+                p["api_key"] = ""
+    return cfg
 
 
 def _builtin_local_roots() -> list:
@@ -345,14 +386,32 @@ def _keep_backup() -> None:
         pass                         # silent-ok: 留档失败也照写，配置本身更要紧
 
 
+def _disk_matches(cfg: dict) -> bool:
+    """盘上那份（解密后）是不是已经等于要写的这份。
+
+    不能比字符串：DPAPI 每次加密都带随机量，同一把 key 两次写出的密文不一样，
+    照字符串比就永远"内容变了"，每次起停启动器都白轮转一份 autobak。
+    """
+    try:
+        disk = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False                 # silent-ok: 读不出来/坏文件都当"内容变了"，照写
+    # 盘上还是明文 key 的话，就算"内容一样"也要重写一遍——不然老配置永远升不到密文：
+    # 每次都是"内容没变 → 不写盘"，这条加密等于没做。
+    for p in (disk.get("providers") or {}).values():
+        if isinstance(p, dict):
+            v = p.get("api_key")
+            if isinstance(v, str) and v.strip() and not dpapi.is_protected(v):
+                return False
+    return (json.dumps(_decrypt_keys(disk), ensure_ascii=False, indent=2)
+            == json.dumps(cfg, ensure_ascii=False, indent=2))
+
+
 def save(cfg: dict) -> None:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(cfg, ensure_ascii=False, indent=2)
-    try:
-        if CONFIG_FILE.is_file() and CONFIG_FILE.read_text(encoding="utf-8") == text:
-            return                   # 一个字都没变：不写盘，也不留档
-    except OSError:
-        pass                         # silent-ok: 读不出来就当内容变了，照常写
+    text = json.dumps(_encrypt_keys(cfg), ensure_ascii=False, indent=2)
+    if CONFIG_FILE.is_file() and _disk_matches(cfg):
+        return                       # 一个字都没变：不写盘，也不留档
     _keep_backup()
     CONFIG_FILE.write_text(text, encoding="utf-8")
 

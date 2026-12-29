@@ -1,17 +1,19 @@
 """在活着的那个界面上截图（不改代码、不起第二个窗口）。
 
-用法：python scripts\\live_shot.py [窗口名] [存成什么.png]
+用法：python scripts\\shots\\live_shot.py [窗口名] [存成什么.png]
 """
-import json
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+from core.infra import config  # noqa: E402
 from core.tools._framework import loader, registry  # noqa: E402
 
-cfg = json.loads((ROOT / "config" / "config.json").read_text(encoding="utf-8"))
+# 走 config.load()：盘上的 api_key 是 DPAPI 密文，直接 json.load 拿到的是密文，
+# 拿它去配置工具等于给工具塞了一把假 key。
+cfg = config.load()
 registry.configure(cfg)
 loader.load_all()
 
