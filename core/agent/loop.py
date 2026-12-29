@@ -321,6 +321,21 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
         said = ""                        # 最后一次模型说的正文，收尾时要看它有没有
         _binder = treg.bind(self._ctx)   # 本线程按这一轮的状态跑（子线程见 dispatch）
         _binder.__enter__()
+        # 事件同时发一份到总线（S7i）：轨迹不再只属于「传 emit 给我的人」。
+        # 桌面、手机、以后的面板页谁想看谁订阅；这一轮原来的回调照旧收，行为不变。
+        _out_emit = self.emit
+        _sid = getattr(self.session, "id", "")
+        _turn_id = self._ctx.turn_id
+
+        def _tee(ev: dict):
+            from core.runtime import BUS
+            try:
+                BUS.publish({**ev, "sid": _sid, "turn_id": _turn_id})
+            except Exception:            # noqa: BLE001  总线故障不许影响对话
+                pass                     # silent-ok: 总线上只是「旁听者」，发不出去也不该让这一轮对话停摆；订阅方自己的异常由 Bus.errors() 记账
+            return _out_emit(ev)
+
+        self.emit = _tee
         try:
             step = step0
             while step < max_steps:            # 用 while 而不是 for：记账类的刀要把预算还回去
@@ -511,4 +526,5 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
         finally:
             # 这一轮的状态与回调都随 ctx 走，退出时只要解绑：进程级默认值一个没动，
             # 下一个 turn 进来看到的就是干净的默认（不再需要"手动清回 None"）。
+            self.emit = _out_emit
             _binder.__exit__(None, None, None)

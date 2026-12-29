@@ -72,9 +72,12 @@ class RemoteAgent:
             sess = _S()
             sess.title = "手机对话"
             sess.persona = personas.normalize(cfg.get("persona"))
-        agent = Agent(cfg, self._on_event, session=sess)
+        # 事件走总线（S7i）：Agent 那边只往 BUS 发，手机这边是**订阅者**。
+        # 这样同一条会话桌面/手机/以后的面板页都能同时看，不必各接一根私有回调。
+        agent = Agent(cfg, lambda ev: None, session=sess)
         # 会话即实例：登记进 Broker，之后同一条会话的 turn 一律走它。
         BROKER.register(sess.id, agent)
+        self._watch(sess.id)
         return agent
 
     def _fork_session(self) -> None:
@@ -91,6 +94,7 @@ class RemoteAgent:
             s.title = base + "（手机）"
         self._agent.use_session(s)
         self._rebind(old, s.id)
+        self._buffer.clear()
         self._on_event({"type": events.NOTE,
                         "text": "这条会话电脑上正开着，已在手机上另存一份接着聊",
                         "ok": True})
@@ -123,7 +127,23 @@ class RemoteAgent:
             # 手机上聊的一整轮存不下，用户下次进来只看到旧对话，会以为「丢了」。
             problem("core.phone.remote._save_session", e)
 
-    # ── 事件 ──────────────────────────────────────────────────
+    # ── 事件（S7i：总线订阅）────────────────────────────────────────
+    def _watch(self, sid: str) -> None:
+        """把这条会话的事件接到本机的 `_on_event`（换会话时先摘旧的）。"""
+        from core.runtime import BUS
+        old = getattr(self, "_bus_tok", None)
+        if old is not None:
+            BUS.unsubscribe(old)
+        self._bus_tok = BUS.subscribe(lambda ev: self._on_event(ev), sid=str(sid or ""))
+
+    def _unwatch(self) -> None:
+        from core.runtime import BUS
+        tok = getattr(self, "_bus_tok", None)
+        if tok is not None:
+            BUS.unsubscribe(tok)
+            self._bus_tok = None
+
+    # ── 事件缓冲 ──────────────────────────────────────────────────
 
     def _on_event(self, ev: dict) -> None:
         with self._lock:
@@ -447,6 +467,7 @@ class RemoteAgent:
             BROKER.drop(old)
         if new:
             BROKER.register(new, self._agent)
+            self._watch(new)                 # 换会话就换订阅（S7i）
 
     def new_session(self) -> None:
         if self._busy:

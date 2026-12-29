@@ -28,6 +28,7 @@ from __future__ import annotations
 import threading
 
 from core.infra.logging import log
+from core.runtime.bus import Bus
 from core.runtime.context import TurnContext
 
 
@@ -36,12 +37,15 @@ class Busy(RuntimeError):
 
 
 class TurnBroker:
-    def __init__(self) -> None:
+    def __init__(self, bus: Bus = None) -> None:
         self._lock = threading.RLock()
         self._agents: dict = {}          # sid -> Agent（会话即实例）
         self._gates: dict = {}           # sid -> Lock（串行化用；RLock 允许同线程重入）
         self._live: dict = {}            # sid -> TurnContext（正在跑的那一轮）
         self._order: list = []           # 最近用过的 sid，给界面/排障看
+        # 一轮的开始/结束也发总线（S7i）：视图不用再自己猜"它跑完没有"。
+        from core.runtime import BUS                 # 延迟取，避免 import 环
+        self.bus = bus or BUS
 
     # ── 注册表：会话即实例 ──────────────────────────────────────────────
     def agent_for(self, sid: str, factory=None):
@@ -148,9 +152,21 @@ class TurnBroker:
             self._order.append(sid)
         try:
             log(f"turn 开始 {ctx.brief()}")
+            self.bus.publish({"type": "turn_started", "sid": sid,
+                              "turn_id": ctx.turn_id, "origin": ctx.origin,
+                              "access": ctx.access, "unattended": ctx.unattended})
             out = fn(ctx)
             log(f"turn 结束 {ctx.turn_id} {ctx.age:.1f}s")
+            self.bus.publish({"type": "turn_finished", "sid": sid,
+                              "turn_id": ctx.turn_id, "origin": ctx.origin,
+                              "elapsed": round(ctx.age, 3)})
             return ctx if out is None else out
+        except BaseException:
+            # 跑崩了也要发「结束」：视图只认这一个信号解锁，漏一条界面就一直忙。
+            self.bus.publish({"type": "turn_finished", "sid": sid,
+                              "turn_id": ctx.turn_id, "origin": ctx.origin,
+                              "elapsed": round(ctx.age, 3), "error": True})
+            raise
         finally:
             with self._lock:
                 if self._live.get(sid) is ctx:
