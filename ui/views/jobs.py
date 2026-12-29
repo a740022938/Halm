@@ -17,11 +17,39 @@ import time
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
-    QVBoxLayout, QWidget,
+    QStyle, QVBoxLayout, QWidget,
 )
 
 from core import flows, jobs
 from ui.widgets import kit
+
+
+class _ElideCheck(QCheckBox):
+    """勾选框 + 会省略的长标题。
+
+    任务标题一行是 `QSizePolicy.Ignored`——右栏一窄，布局能把这一格压到比字还窄，
+    QCheckBox 自己只会硬截（字直接缺半截），不会加省略号。这里跟着宽度重算：
+    放不下就在尾巴补 `…`，全文仍留给 tooltip。跟 launch_bar 里那只 `_Elide` 一个思路，
+    只是对象从「路径 QLabel」换成「勾选框」。
+    """
+
+    def __init__(self, text: str, parent=None):
+        super().__init__(parent)
+        self._full = text
+        super().setText(text)
+
+    def resizeEvent(self, e) -> None:               # noqa: N802
+        super().resizeEvent(e)
+        self._relide()
+
+    def _relide(self) -> None:
+        # 勾选框那格 + 文字间距：读系统的真实宽度，别写死 18px（不同 DPI 会偏）
+        indent = (self.style().pixelMetric(QStyle.PM_IndicatorWidth) +
+                  self.style().pixelMetric(QStyle.PM_CheckBoxLabelSpacing))
+        avail = max(20, self.width() - indent - 2)
+        elided = self.fontMetrics().elidedText(self._full, Qt.ElideRight, avail)
+        if elided != self.text():
+            self.setText(elided)
 
 
 class JobsPanel(QWidget):
@@ -199,7 +227,7 @@ class JobsPanel(QWidget):
         h.setContentsMargins(6, 3, 4, 3)
         h.setSpacing(6)
 
-        cb = QCheckBox(j.get("title") or jobs.describe(j))
+        cb = _ElideCheck(j.get("title") or jobs.describe(j))
         cb.setObjectName("jobBox")
         cb.setToolTip(jobs.describe(j))
         cb.setChecked(bool(j.get("enabled")))
@@ -207,7 +235,7 @@ class JobsPanel(QWidget):
         # 右栏能被拖到很窄。QCheckBox 的"最小宽度"就是它那行字的宽度，
         # 不给它 Ignored 的话，一路挤下去会把「看」「删」压出面板外面
         # （真机上撞过：按钮整片跑到边框外，点不着）。这里主动放弃宽度诉求，
-        # 长标题由 Qt 自己截，完整文字留给 tooltip。
+        # 标题压不下就出省略号（_ElideCheck），完整文字留给 tooltip。
         cb.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         h.addWidget(cb, 1)
 
