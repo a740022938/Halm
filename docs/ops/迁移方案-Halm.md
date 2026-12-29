@@ -132,6 +132,7 @@ D:\Halm\
 | `data\autonomous`（任务账） | `data\browser-profile` 可选：省重登就拷（440MB） |
 | `data\jobs.json` | `var\tmp` |
 | `config\config.json` | |
+| `data\attachments`（会话里的图片，母项目 140 份；**S6-1 发现：漏了这项，历史会话图片全成「图已丢失」**） | |
 
 ---
 
