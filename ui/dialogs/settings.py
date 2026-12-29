@@ -179,14 +179,15 @@ class SettingsDialog(QDialog):
         # 照着它对齐会把整份清单清空，那是灾难。
         self.models_hint = QLabel("")
         self.models_hint.setWordWrap(True)
-        self.models_hint.setStyleSheet("color:#8b8b8b;")
+        # 颜色交给 QSS 的 #muted：这儿以前硬写 #8b8b8b，换主题时它不会跟着变
+        self.models_hint.setObjectName("muted")
         form.addRow("", self.models_hint)
         form.addRow("API Key", kwrap)
         # Key 下面这行灰字：说清这把 Key 到底从哪来的、能不能用。
         # 「无缘无故失效」十次里有八次是这里——存的是占位符，或者根本读的是环境变量。
         self.key_hint = QLabel("")
         self.key_hint.setWordWrap(True)
-        self.key_hint.setStyleSheet("color:#8b8b8b;")
+        self.key_hint.setObjectName("muted")
         form.addRow("", self.key_hint)
         form.addRow("温度", self.temp)
         form.addRow("超时", self.timeout)

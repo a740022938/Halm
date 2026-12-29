@@ -212,8 +212,8 @@ QLabel#planHead {{ font-size:11px; color:{c['muted']}; padding:0 0 3px 0; }}
 QLabel#planNote {{ font-size:11px; color:{c['muted']}; font-style:italic; padding-left:2px; }}
 QLabel#planCount {{ color:{c['muted']}; font-size:11px; }}
 QLabel#planDot {{ font-size:11px; font-weight:600; border-radius:9px; }}
-QLabel#planDot[planState="done"] {{ color:#fff; background:{c['ok']}; }}
-QLabel#planDot[planState="doing"] {{ color:#fff; background:{c['accent']}; }}
+QLabel#planDot[planState="done"] {{ color:{c['on_accent']}; background:{c['ok']}; }}
+QLabel#planDot[planState="doing"] {{ color:{c['on_accent']}; background:{c['accent']}; }}
 QLabel#planDot[planState="todo"] {{ color:{c['dot_idle']}; background:transparent; }}
 QLabel#planDot[planState="skip"] {{ color:{c['muted']}; background:transparent; }}
 QWidget#planRow[doing="true"] {{ border:1px solid {c['accent']}; border-radius:6px; background:{c['ghost_bg']}; }}
@@ -272,12 +272,12 @@ QLabel#attThumb {{ background:transparent; color:{c['ghost_fg']}; font-size:12px
 QWidget#artifactCard {{ background:{c['card_bg']}; border:1px solid {c['card_border']};
                         border-radius:8px; }}
 QWidget#artifactCard:hover {{ border-color:{c['accent']}; }}
-QLabel#artifactBadge {{ background:{c['accent']}; color:#ffffff; border-radius:6px;
+QLabel#artifactBadge {{ background:{c['accent']}; color:{c['on_accent']}; border-radius:6px;
                         font-size:13px; font-weight:600; }}
 QLabel#artifactName {{ font-size:13px; font-weight:600; }}
 QLabel#artifactMeta {{ color:{c['muted']}; font-size:11px; }}
 QLabel#artThumb {{ background:transparent; border-radius:6px; }}
-QPushButton#artPlay {{ background:{c['accent']}; color:#ffffff; border:none;
+QPushButton#artPlay {{ background:{c['accent']}; color:{c['on_accent']}; border:none;
                       border-radius:17px; font-size:14px; padding:0; }}
 QPushButton#artPlay:hover {{ background:{c['accent']}; border:1px solid {c['fg']}; }}
 /* 细轨细柄：0 位置时那个柄只是个点，别做粗了像颗痣。
@@ -289,7 +289,7 @@ QSlider#artBar::sub-page:horizontal {{ background:{c['accent']}; border-radius:2
 QSlider#artBar::handle:horizontal {{ width:9px; margin:-3px 0; border-radius:5px;
                                     background:{c['muted']}; }}
 QSlider#artBar::handle:horizontal:hover {{ background:{c['accent']}; }}
-QLabel#artCover {{ background:#0d0d0f; color:#ffffff; border:1px solid {c['border']};
+QLabel#artCover {{ background:{c['cover_bg']}; color:{c['on_accent']}; border:1px solid {c['border']};
                   border-radius:6px; font-size:18px; }}
 /* 右栏预览（第七十七刀）：一件东西的主位，样式跟着面板走，不再套一层白盒 */
 /* 预览那块跟面板长一个样：右栏换页时不该从「有框的卡」变成「一片裸底」 */
@@ -407,7 +407,7 @@ QPushButton#chip {{ background:transparent; color:{c['muted']};
                     border:1px solid {c['border']}; border-radius:13px;
                     padding:4px 12px; font-size:12px; }}
 QPushButton#chip:hover {{ border-color:{c['accent']}; color:{c['accent']}; }}
-QPushButton#chip:checked {{ background:{c['accent']}; color:#ffffff;
+QPushButton#chip:checked {{ background:{c['accent']}; color:{c['on_accent']};
                             border-color:{c['accent']}; }}
 QPushButton#chip:checked:hover {{ background:{c['accent_hover']};
                                   border-color:{c['accent_hover']}; }}
@@ -453,7 +453,7 @@ QLabel#composerHint {{ color:{c['warn']}; font-size:11px; }}
 /* 全屏只留一颗实心主按钮（发送那颗）。但「确认类」弹窗是例外：
    批准执行 / 提交选择，这种「按错了会出事」的地方，主操作必须一眼可辨——
    允许和拒绝长成一个样，等于逼人逐个读字。 */
-QPushButton#primary {{ background:{c['accent']}; color:#ffffff;
+QPushButton#primary {{ background:{c['accent']}; color:{c['on_accent']};
                        border-radius:6px; padding:7px 18px; }}
 QPushButton#primary:hover {{ background:{c['accent_hover']}; }}
 
@@ -471,9 +471,9 @@ QPushButton#runBtn:hover {{ background:{c['send_bg_hover']}; }}
 /* 停止：跑起来时这颗就是「刹车」，红底白字，深浅两套都不许虚。
    hover 不换底色（深色那版 err 是亮粉，白字压上去看不清），
    改成描一圈白边——鼠标在不在上面，一眼就知道。 */
-QPushButton#runBtn[mode="stop"] {{ background:{c['err_btn']}; color:#ffffff; border:none;
+QPushButton#runBtn[mode="stop"] {{ background:{c['err_btn']}; color:{c['on_accent']}; border:none;
                                    font-size:13px; border-radius:15px; }}
-QPushButton#runBtn[mode="stop"]:hover {{ background:{c['err_btn']}; color:#ffffff;
+QPushButton#runBtn[mode="stop"]:hover {{ background:{c['err_btn']}; color:{c['on_accent']};
                                         border:2px solid rgba(255,255,255,0.70); }}
 
 /* 思考过程：左边一根竖线，灰字，和正文区分开 */
@@ -513,7 +513,7 @@ QLabel#topStep {{ color:{c['muted']}; font-size:11px; background:transparent; }}
    但也不能淡到看不见：字用红，底留幽灵，扫一眼就知道那儿能点。 */
 QPushButton#topStop {{ background:{c['ghost_bg']}; color:{c['err_btn']}; border:none;
                        border-radius:5px; font-size:11px; padding:3px 9px; }}
-QPushButton#topStop:hover {{ background:{c['err_btn']}; color:#ffffff; }}
+QPushButton#topStop:hover {{ background:{c['err_btn']}; color:{c['on_accent']}; }}
 QPushButton#topPerf {{ font-size:11px; background:transparent; border:none;
                        color:{c['muted']}; padding:3px 7px; border-radius:5px; }}
 QPushButton#topPerf:hover {{ background:{c['ghost_bg']}; color:{c['accent']}; }}
@@ -535,7 +535,7 @@ QPushButton#qaOption:hover {{ border-color:{c['accent']}; color:{c['accent']}; }
 QPushButton#qaOption:checked {{ border-color:{c['accent']}; background:{c['ghost_bg']}; }}
 QPushButton#qaOption:disabled {{ color:{c['muted']}; border-color:{c['border']}; }}
 QPushButton#qaOk {{ font-size:13px; padding:6px 16px; background:{c['accent']};
-                   color:#ffffff; border-radius:6px; }}
+                   color:{c['on_accent']}; border-radius:6px; }}
 QPushButton#qaOk:hover {{ background:{c['accent_hover']}; }}
 QLabel#qaHint {{ color:{c['muted']}; font-size:12px; background:transparent; }}
 QLabel#qaResult {{ color:{c['accent']}; font-size:12px; background:transparent; }}

@@ -87,10 +87,10 @@ class ShimmerHead(QPushButton):
         """
         c = theme.colors()
         if self.underMouse():
-            return QColor(c.get("accent") or "#3b82f6")
+            return QColor(c["accent"])
         st = self.property("state") or "run"
         key = {"run": "warn", "done": "ok", "fail": "err"}.get(st, "muted")
-        return QColor(c.get(key) or c.get("muted") or "#888888")
+        return QColor(c.get(key) or c["muted"])
 
     def _draw_text(self, p: QPainter) -> None:
         text = self.text()
@@ -115,7 +115,7 @@ class ShimmerHead(QPushButton):
         if theme.scheme() == "dark":
             hot = QColor(255, 255, 255, 255)      # 深底上就是要一眼看见"这儿亮了"
         else:
-            hot = QColor(theme.colors().get("accent") or "#3b82f6")
+            hot = QColor(theme.colors()["accent"])
         clear = QColor(hot)
         clear.setAlpha(0)
         grad = QLinearGradient(cx - band, 0.0, cx + band, 0.0)

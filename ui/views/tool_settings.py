@@ -114,7 +114,7 @@ class Toggle(QWidget):
         if not self.isEnabled():
             knob = QColor(c["border"])
         elif self._on:
-            knob = QColor("#ffffff")
+            knob = QColor(c["on_accent"])
         else:
             knob = QColor(c["muted"])
         p.setPen(Qt.NoPen)

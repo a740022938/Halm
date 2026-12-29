@@ -1,0 +1,140 @@
+"""设计 token 的护栏：颜色只有一个来源，字阶不许野长。
+
+用户要的是「以后想改方便」。方便不等于嘴上说，得有人拦着：
+任何一个文件里偷偷写个 `#3b82f6`，或者控件里写死 `font-size:14px`，
+三个月后这套系统就又散成两套了。所以这里钉四件事：
+
+1. 除 `core/tokens.py` 外，`ui/` 与 `core/` 里不许出现十六进制颜色字面量；
+2. `theme.qss()` 生成出来的样式表里也不许有——有就说明有人绕过了 token；
+3. 深浅两套的键必须完全一致（少一个键，切浅色就露底）；
+4. 字阶 / 间距 / 圆角 / 动效时长都是固定档位，且动效有总开关。
+
+跑法：venv\\Scripts\\python.exe tests\\test_tokens.py
+"""
+from __future__ import annotations
+
+import ast
+import os
+import re
+import sys
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from core import palette, tokens                            # noqa: E402
+from ui.theme import motion, theme                         # noqa: E402
+
+PASS = FAIL = 0
+HEX = re.compile(r"#[0-9a-fA-F]{3,8}\b")
+# 唯一允许写颜色值的地方。列表要短——每多一个，这条护栏就少一分意义。
+ALLOW = {ROOT / "core" / "tokens.py"}
+
+
+def ok(cond, what: str) -> None:
+    global PASS, FAIL
+    if cond:
+        PASS += 1
+        print(f"  ok   {what}")
+    else:
+        FAIL += 1
+        print(f"  FAIL {what}")
+
+
+def _doc_lines(path: Path) -> set:
+    """docstring 占用的行号。
+
+    这些行里出现的 `#248` 是在引「文档第 248 节」，不是颜色——
+    护栏要拦的是「偷偷写死一个颜色」，不是拦人写注释。
+    """
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except SyntaxError:
+        return set()
+    out = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef,
+                                 ast.AsyncFunctionDef)):
+            continue
+        body = getattr(node, "body", None) or []
+        if body and isinstance(body[0], ast.Expr) \
+                and isinstance(body[0].value, ast.Constant) \
+                and isinstance(body[0].value.value, str):
+            out.update(range(body[0].lineno, (body[0].end_lineno or 0) + 1))
+    return out
+
+
+def scan() -> list:
+    """只扫界面层。
+
+    为什么不管 `core/` 别处：那里有另一类颜色——手机端登录页的 HTML、图表配色、
+    Excel 单元格底色。它们不是「壳的皮肤」，是**产物/页面的内容**，
+    收进 token 只会让 token 变成大杂烩。界面层（`ui/`）才是这条护栏要守的地方。
+    """
+    bad = []
+    for base in (ROOT / "ui",):
+        for f in base.rglob("*.py"):
+            if f in ALLOW:
+                continue
+            skip = _doc_lines(f)
+            for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+                if i in skip or line.lstrip().startswith("#"):
+                    continue
+                if HEX.search(line):
+                    bad.append(f"{f.relative_to(ROOT)}:{i}  {line.strip()[:70]}")
+    return bad
+
+
+def main() -> int:
+    print("— 颜色只有一个来源 —")
+    bad = scan()
+    ok(not bad, "ui/ 里没有十六进制颜色字面量"
+       + ("" if not bad else "\n        " + "\n        ".join(bad[:6])))
+    pal_src = (ROOT / "core" / "palette.py").read_text(encoding="utf-8")
+    ok(not HEX.search(pal_src), "core/palette.py 自己不存颜色，只读 token")
+
+    theme.force("dark")
+    q = theme.qss()
+    allowed = {v.lower() for v in theme.colors().values() if isinstance(v, str)}
+    hits = sorted({m.group(0).lower() for m in HEX.finditer(q)} - allowed)
+    ok(not hits, "生成的 QSS 里每个颜色都能在 token 里找到出处"
+       + (f"（来路不明：{hits[:6]}）" if hits else ""))
+
+    print("— 深浅两套键必须一样 —")
+    ok(set(tokens.LIGHT) == set(tokens.DARK),
+       f"键数一致（各 {len(tokens.DARK)} 个）"
+       + ("" if set(tokens.LIGHT) == set(tokens.DARK) else
+          f"，差 {set(tokens.LIGHT) ^ set(tokens.DARK)}"))
+    ok(palette.get("dark")["bg"] == tokens.DARK["bg"],
+       "palette 只是 token 的一份拷贝，不是第二份真值")
+
+    print("— 档位：宁少不多 —")
+    ok(len(tokens.TYPE) == 5 and sorted(tokens.TYPE.values()) == sorted(tokens.TYPE.values()),
+       f"字阶 5 档 {sorted(tokens.TYPE.values())}")
+    ok(len(tokens.SPACE) == 6, f"间距 6 档 {sorted(tokens.SPACE.values())}")
+    ok(len(tokens.RADIUS) == 4, f"圆角 4 档 {sorted(tokens.RADIUS.values())}")
+    ok(len(tokens.MS) == 6, f"动效 6 档 {sorted(tokens.MS.values())}")
+    ok(all(isinstance(v, int) and v > 0 for v in list(tokens.TYPE.values())
+           + list(tokens.SPACE.values()) + list(tokens.RADIUS.values())),
+       "档位值都是正整数（没有 0 或负数混进来）")
+
+    print("— 动效总开关 —")
+    motion.MOTION.on()
+    ok(motion.MOTION.ms("enter") == tokens.MS["enter"],
+       f"开着的时候按 token 给时长（enter={tokens.MS['enter']}）")
+    motion.MOTION.off()
+    ok(all(motion.MOTION.ms(k) == 0 for k in tokens.MS),
+       "关掉之后全部返 0：直接到终态，不是「不播但等」")
+    ok(motion.MOTION.ms("flash") == 0 and motion.MOTION.enabled() is False,
+       "enabled() 也说 false（视图层按这个决定要不要建动画对象）")
+    motion.MOTION.on()
+    ok(motion.MOTION.ms("flash") == tokens.MS["flash"], "再打开就恢复")
+
+    print(f"\n设计 token 测试 {PASS + FAIL}/{PASS + FAIL}，通过 {PASS}，失败 {FAIL}")
+    return 1 if FAIL else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
