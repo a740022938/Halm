@@ -591,6 +591,7 @@ class Scheduler:
         self._state: dict[str, dict] = {}      # job id → {hash, same}
         self._runs: dict[str, threading.Thread] = {}   # job id → 正在跑命令的线程
         self._armed: dict[str, float] = {}     # 接力待启用：job id → 起跑时刻
+        self._fail_seen: dict[tuple, float] = {}   # 失败播报去重：(jid, 文本) → 上次发的时刻
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -603,6 +604,19 @@ class Scheduler:
         self._stop.set()
 
     def _emit(self, kind: str, title: str, text: str, jid: str = "") -> None:
+        # 同一条任务的同一句失败，5 分钟内只播一次。
+        # 为什么加这道闸：23:1x 真机上出现过「每秒一条失败通知」，喇叭连响几分钟；
+        # 根因是时间表算不出未来被当成「立刻跑」（见 tick 里那道判断），
+        # 但任何别处的循环都可能再犯，所以播报这一层也自己限速。
+        if kind == "fail":
+            key = (str(jid or ""), str(text or "")[:200])
+            last = self._fail_seen.get(key)
+            if last is not None and time.time() - last < 300:
+                return
+            self._fail_seen[key] = time.time()
+            if len(self._fail_seen) > 60:          # 长跑一整天也别攒成一坨
+                keep = sorted(self._fail_seen.items(), key=lambda kv: kv[1])[-20:]
+                self._fail_seen = dict(keep)
         # 先记待播报：界面那条提示只给人看，模型得靠这条才知道活干完了
         push_pending(kind, title, text, jid)
         try:
@@ -630,6 +644,33 @@ class Scheduler:
             nxt = float(j.get("next_ts") or 0)
             if nxt and now < nxt - 0.2:
                 continue
+            # 时间表算不出「下一次」的任务，绝不许当成「立刻跑」。
+            # 以前 `next_ts=0` 就是"随时可以跑"，于是一条 `when.type` 写错
+            # （比如面板外手改的 weekly）的任务会被每秒执行一次、每秒弹一条
+            # 失败通知——真机上就是喇叭连响几分钟、通知中心堆几百条。
+            # 现在分三种收：能重算出未来的排上；一次性（once 还没定 ts）照旧跑一次；
+            # 时间表根本不认识的，停用并且只报这一次。
+            if not nxt and j.get("kind") in ("flow", "remind", "run"):
+                when = j.get("when") or {}
+                t = str(when.get("type") or "")
+                if t in ("daily", "every"):
+                    retry = next_time(when, now)
+                    j["next_ts"] = retry or (now + MIN_GAP)
+                    dirty = True
+                    logmod.log(f"任务 {j.get('id')} 没排时间，按时间表重排到 "
+                               f"{time.strftime('%m-%d %H:%M', time.localtime(j['next_ts']))}")
+                    continue
+                if t != "once":
+                    text = (f"这条任务的时间表看不懂（{when or '空'}），已停用。"
+                            "要恢复就删掉重说一遍「每天/每隔多久」。")
+                    j["enabled"] = False
+                    j["next_ts"] = 0
+                    j["last"] = {"ts": now, "ok": False, "text": text}
+                    logmod.log(f"任务 {j.get('id')} 时间表无效，已停用")
+                    self._emit("fail", str(j.get("title") or j.get("flow") or "任务"), text,
+                               jid=str(j.get("id") or ""))
+                    dirty = True
+                    continue
             if j.get("kind") == "flow":
                 dirty |= self._run_flow(j, now)
             elif j.get("kind") == "watch":
@@ -700,6 +741,18 @@ class Scheduler:
     def _run_flow(self, j: dict, now: float) -> bool:
         name = j.get("flow") or ""
         title = j.get("title") or f"流程「{name}」"
+        # 先看流程还在不在。以前直接调 flows.run：流程被删掉之后，任务只会
+        # 每次都抛「找不到流程」，于是一条死任务能按 tick 的频率刷通知。
+        # 这里当场把它停掉，并把原因写进账、只播一次——死任务不该一直喊。
+        if not flows.load(name):
+            text = (f"没有叫「{name}」的流程了（可能已经删掉），这条任务已停用。"
+                    "要它继续跑，先把流程存回来再说一句「每天几点跑它」。")
+            j["enabled"] = False
+            j["next_ts"] = 0
+            j["last"] = {"ts": now, "ok": False, "text": text}
+            logmod.log(f"定时流程「{name}」的流程不在了，任务 {j.get('id')} 已停用")
+            self._emit("fail", title, text, jid=str(j.get("id") or ""))
+            return True
         try:
             out = flows.run(name, j.get("vars") or {})
             ok = "✗" not in out

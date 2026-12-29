@@ -66,6 +66,10 @@ if (-not (Test-Path $py)) {
 $logTmp = Join-Path $tmpRoot ("agent-logs-test-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
 New-Item -ItemType Directory -Path $logTmp -Force | Out-Null
 $env:AGENT_LOG_DIR = $logTmp
+# 流程目录同理改道：以前测试往用户真实的 data\flows 里存流程，
+# 每个碰流程的脚本都得自己备份还原，漏一个就留垃圾。
+$env:FLOWS_DIR = Join-Path $logTmp "flows"
+New-Item -ItemType Directory -Path $env:FLOWS_DIR -Force | Out-Null
 
 # 会连云端、会烧 token 的，默认一律不碰
 $cloudScripts = @(

@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -20,7 +21,11 @@ from core import attach, desktop
 from core.infra import logging as logmod
 
 ROOT = Path(__file__).resolve().parents[1]
-DIR = ROOT / "data" / "flows"           # live：用户自己录的，面板上只列这里
+# 测试期间（回归脚本设了 AGENT_LOG_DIR，并顺手把 FLOWS_DIR 指到同一处临时目录）
+# 流程目录也一起改道：以前只有 jobs.json 改道，流程仍然写进用户真实的 data\flows，
+# 于是每个碰流程的测试都得自己备份、还原，漏一个就往用户目录里丢垃圾。
+_ENV_FLOWS = (os.environ.get("FLOWS_DIR") or "").strip()
+DIR = Path(_ENV_FLOWS) if _ENV_FLOWS else (ROOT / "data" / "flows")
 SEED = ROOT / "tests" / "fixtures" / "flows"   # 出厂示例：只在被点名时读，不进列表
 
 MAX_STEPS = 80
