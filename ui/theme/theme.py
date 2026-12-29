@@ -158,6 +158,9 @@ QTabBar::tab:hover {{ color:{c['fg']}; }}
 QTabBar::tab:selected {{ color:{c['fg']}; font-weight:600;
                          border-bottom:2px solid {c['accent']}; }}
 QLabel {{ background:transparent; color:{c['fg']}; }}
+/* 对话框标题：15 号 600。对话框没有顶栏可依，标题得比页面里的小标题重一档，
+   否则「新建自治任务」看着像一句说明。 */
+QLabel#dlgTitle {{ font-size:15px; font-weight:600; }}
 QLabel#panelTitle {{ font-size:13px; font-weight:600; }}
 QLabel#statusText {{ color:{c['muted']}; font-size:12px; padding:2px 4px; }}
 QLabel#sideTitle {{ color:{c['muted']}; font-size:12px; font-weight:600;
