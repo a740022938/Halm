@@ -6,7 +6,8 @@
 
 钉五件事：
 
-1. `core/phone/` 只许五个名字：`__init__ / netutil / remote / server` + `static/`；
+1. `core/phone/` 只许六个名字：`__init__ / netutil / remote / server / tokens` + `static/`
+   （`tokens.py` 是 S7b-4 的产物文件 token 表 + 会话票，单独成文件才守得住上限/过期/哈希三条）；
 2. `static/` 只许 `__init__.py` + `page.py`（页面不许再长出面条文件）；
 3. 门面 `core.phone` 导出 `PhoneServer / RemoteAgent / PAGE / page`（外部只认这四个）；
 4. 页面真的还在（PAGE 以 DOCTYPE 开头、含 SSE 与几个接口路径），防止搬包搬丢；
@@ -32,7 +33,8 @@ PHONE = ROOT / "core" / "phone"
 
 print("core/phone/ 的成员")
 names = sorted(p.name for p in PHONE.iterdir() if not p.name.startswith("__pycache__"))
-ok(names == ["__init__.py", "netutil.py", "remote.py", "server.py", "static"], f"正好五个成员（实际 {names}）")
+ok(names == ["__init__.py", "netutil.py", "remote.py", "server.py", "static", "tokens.py"],
+   f"正好六个成员（实际 {names}）")
 
 print("static/ 的成员")
 STATIC = PHONE / "static"

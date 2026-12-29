@@ -4,6 +4,7 @@
 状态接口与闸门回送路由。真流式对话留真机验证。
 """
 import base64
+import http.cookiejar
 import json
 import shutil
 import sys
@@ -33,6 +34,17 @@ def _get(base, path, token=""):
     if token:
         url += ("&" if "?" in path else "?") + "token=" + urllib.parse.quote(token)
     return urllib.request.urlopen(url, timeout=5)
+
+
+def _open_page(base, token):
+    """像手机浏览器那样走一遍：带票进首页 → 跟着 302 → cookie 存进罐子 → 落在 `/`。
+
+    这一步是 S7b-4 之后的**正常入口**：地址栏最后是干净的 `/`，票在 cookie 里。
+    """
+    jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    r = opener.open(base + "/?token=" + urllib.parse.quote(token), timeout=5)
+    return r, jar
 
 
 def _post(base, path, body, token):
@@ -118,9 +130,11 @@ def main():
         ct = e.headers.get("Content-Type", "")
         check("POST 401 也是 HTML", e.code == 401 and "text/html" in ct, ct)
 
-    # 对令牌：首页
-    r = _get(base, "/", token)
+    # 对令牌：首页（走真实入口：换票 → 跳转 → 落在干净的 /）
+    r, jar = _open_page(base, token)
     html = r.read().decode("utf-8")
+    check("换票后地址落在不带参数的 /", r.geturl() == base + "/", r.geturl())
+    check("罐子里拿到了会话票", any(c.name == "halm" for c in jar), [c.name for c in jar])
     check("首页 200 且含标题", r.status == 200 and "Agent 手机端" in html, str(r.status))
     for mark in ("task_phase", "acceptance", "guard", "task_done", "chipTask", "renderTaskDone"):
         check(f"首页含自治任务渲染钩子 {mark}", mark in html, mark)
@@ -308,6 +322,79 @@ def main():
         r = _get(base, f"/file/{tok}", token)
         check("产物文件回传 200 且字节一致",
               r.status == 200 and r.read() == png, str(r.status))
+        check("同一文件复用同一个 token（历史回填不刷死链）",
+              ps._register_file(art) == tok)
+        check("下发带 Accept-Ranges", r.headers.get("Accept-Ranges") == "bytes",
+              r.headers.get("Accept-Ranges"))
+
+        # ── Range：手机播视频要能拖进度条 ──────────────────
+        r = _get(base, f"/file/{tok}", token)
+        rr = urllib.request.Request(base + f"/file/{tok}?token=" + token,
+                                    headers={"Range": "bytes=0-9"})
+        with urllib.request.urlopen(rr, timeout=5) as resp:
+            part = resp.read()
+            check("Range 0-9 回 206", resp.status == 206, str(resp.status))
+            check("Range 只回请求的那几字节", part == png[:10] and len(part) == 10,
+                  f"{len(part)} 字节")
+            check("Range 带 Content-Range",
+                  resp.headers.get("Content-Range") == f"bytes 0-9/{len(png)}",
+                  resp.headers.get("Content-Range"))
+        rr = urllib.request.Request(base + f"/file/{tok}?token=" + token,
+                                    headers={"Range": "bytes=5-"})
+        with urllib.request.urlopen(rr, timeout=5) as resp:
+            part = resp.read()
+            check("Range 5- 回剩余全部", resp.status == 206 and part == png[5:],
+                  f"{len(part)}")
+        rr = urllib.request.Request(base + f"/file/{tok}?token=" + token,
+                                    headers={"Range": "bytes=-8"})
+        with urllib.request.urlopen(rr, timeout=5) as resp:
+            check("Range -8 回最后 8 字节", resp.read() == png[-8:], str(resp.status))
+        rr = urllib.request.Request(base + f"/file/{tok}?token=" + token,
+                                    headers={"Range": f"bytes={len(png) + 10}-"})
+        try:
+            urllib.request.urlopen(rr, timeout=5)
+            check("越界 Range 回 416", False)
+        except urllib.error.HTTPError as e:
+            check("越界 Range 回 416", e.code == 416, str(e.code))
+            check("416 带真长度", e.headers.get("Content-Range") == f"bytes */{len(png)}",
+                  e.headers.get("Content-Range"))
+
+    # ── 入场券换会话票：token 不再留在地址栏 ──────────────
+    print("3. 入场券 → cookie 换票")
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+
+    opener = urllib.request.build_opener(_NoRedirect)
+    try:
+        opener.open(base + "/?token=" + urllib.parse.quote(token), timeout=5)
+        check("带票进首页会先跳转", False)
+    except urllib.error.HTTPError as e:
+        check("带票进首页会先跳转", e.code == 302, str(e.code))
+        check("跳回不带参数的 /", e.headers.get("Location") == "/",
+              e.headers.get("Location"))
+        ck = e.headers.get("Set-Cookie", "")
+        check("发了会话 cookie", ck.startswith("halm="), ck[:24])
+        check("cookie 是 HttpOnly", "HttpOnly" in ck, ck[:60])
+        check("cookie 是 SameSite=Strict", "SameSite=Strict" in ck, ck[:60])
+        sid = ck.split(";")[0].split("=", 1)[1]
+
+    # 只带 cookie（地址栏干净）→ 首页 200，不再跳
+    req = urllib.request.Request(base + "/", headers={"Cookie": f"halm={sid}"})
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        html2 = resp.read().decode("utf-8")
+        check("只带 cookie 直接出首页", resp.status == 200 and "Agent 手机端" in html2,
+              str(resp.status))
+    req = urllib.request.Request(base + "/api/state", headers={"Cookie": f"halm={sid}"})
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        st2 = json.loads(resp.read().decode("utf-8"))
+        check("cookie 也能过接口鉴权", "busy" in st2, str(resp.status))
+    req = urllib.request.Request(base + "/", headers={"Cookie": "halm=forged"})
+    try:
+        urllib.request.urlopen(req, timeout=5)
+        check("伪造的 cookie 不认", False)
+    except urllib.error.HTTPError as e:
+        check("伪造的 cookie 不认 401", e.code == 401, str(e.code))
 
     sys_target = r"C:\Windows\win.ini"
     check("系统目录文件不注册", ps._register_file(sys_target) is None)

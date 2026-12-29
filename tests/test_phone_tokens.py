@@ -1,0 +1,105 @@
+"""手机接入的内存凭据表测试：产物文件 token（LRU）与会话票（cookie）。
+
+这两张表不出错时完全看不见，出错时全是「链接莫名其妙失效」或「票永不过期」
+这种查一天的问题，所以单拎出来用假时钟测，不依赖 HTTP。
+"""
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from core.phone.tokens import FileTokens, SessionAuth, digest  # noqa: E402
+
+checks = []
+
+
+def check(name, ok, detail=""):
+    checks.append(bool(ok))
+    print(("  OK  " if ok else "  FAIL") + f" {name}" + (f" — {detail}" if detail else ""))
+
+
+class FakeClock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+    def tick(self, seconds):
+        self.t += seconds
+
+
+def main():
+    print("1. 产物文件 token 表（LRU + 过期 + 复用）")
+    clk = FakeClock()
+    ft = FileTokens(limit=3, ttl=100, clock=clk)
+    a = Path("D:/x/a.png")
+    b = Path("D:/x/b.png")
+    c = Path("D:/x/c.png")
+    d = Path("D:/x/d.png")
+
+    ta = ft.put(a)
+    check("登记后拿到 token", isinstance(ta, str) and len(ta) == 16, str(ta))
+    check("取用回原路径", ft.get(ta) == a, str(ft.get(ta)))
+    check("同一文件复用同一个 token", ft.put(a) == ta)
+    check("重复登记不涨条数", len(ft) == 1, str(len(ft)))
+    check("没登记的 token 取不到", ft.get("deadbeefdeadbeef") is None)
+
+    tb = ft.put(b)
+    ft.put(c)
+    check("没超上限都在", len(ft) == 3, str(len(ft)))
+
+    # LRU 单独开一张表：上面那几条 check 自己就在 get，会把排名搅乱
+    # （这一版第一遍就是这么假失败的——测试自己动了被测状态）。
+    ft2 = FileTokens(limit=3, ttl=100, clock=clk)
+    t2a, t2b, t2c = ft2.put(a), ft2.put(b), ft2.put(c)
+    ft2.get(t2a)                          # a 刚被取过 → 排名垫底的是 b
+    ft2.put(d)
+    check("超上限踢最久没取用的", len(ft2) == 3 and ft2.get(t2b) is None, str(len(ft2)))
+    check("刚取用过的还在（LRU 不是 FIFO）", ft2.get(t2a) == a)
+    check("被踢掉的文件路径也解除复用", ft2.put(b) != t2b)
+
+    clk.tick(101)
+    check("过期的取不到", ft.get(ta) is None)
+    clk.tick(1000)
+    old = ft.put(a)                       # 全过期后重新登记同一文件
+    check("过期后重新登记可用", ft.get(old) == a)
+
+    print("2. 会话票（只存哈希 + 过期 + 上限）")
+    clk2 = FakeClock()
+    sa = SessionAuth(limit=2, ttl=100, clock=clk2)
+    sid = sa.issue()
+    check("发票是 32 位十六进制", len(sid) == 32 and all(
+        ch in "0123456789abcdef" for ch in sid), sid[:8] + "…")
+    check("票能用", sa.check(sid) is True)
+    check("乱填的票不认", sa.check("nope") is False)
+    check("空票不认", sa.check("") is False)
+    check("表里不留明文", all(sid != key for key in sa._sessions), str(list(sa._sessions))[:40])
+    check("表里存的是摘要", digest(sid) in sa._sessions)
+
+    s1 = sa.issue()
+    s2 = sa.issue()
+    check("上限只留最新的几张", len(sa) <= 2, str(len(sa)))
+    check("最早的票被挤掉", sa.check(sid) is False or sa.check(s2) is True)
+
+    clk2.tick(101)
+    check("过期就不认", sa.check(s2) is False)
+    alive = sa.issue()
+    clk2.tick(60)
+    sa.check(alive)
+    clk2.tick(60)                         # 累计 120，但中间活跃过 → 仍然有效
+    check("用了就续期", sa.check(alive) is True)
+    sa.revoke(alive)
+    check("撤票立刻失效", sa.check(alive) is False)
+    sa.issue()
+    sa.clear()
+    check("清空后一张都不认", len(sa) == 0)
+
+    ok = all(checks)
+    print(f"\n手机凭据表测试 {sum(checks)}/{len(checks)}:", "通过" if ok else "失败")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

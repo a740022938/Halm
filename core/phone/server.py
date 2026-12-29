@@ -16,8 +16,13 @@
   POST /api/launcher/close  点「关闭」，只关「从这儿起、且记着了进程」的那几个
   POST /api/models/probe   问服务端 GET /models，把线上模型清单捞回来（只返回、不落盘）
 
-鉴权：token 走 query `?token=` 或请求头 `X-Token`；局域网内只防随手连，
-真要暴露公网必须再加白名单/HTTPS（第二阶段的事，先不做）。
+鉴权：三种入口，都比较哈希、不比较明文——
+  ① 页面入场券 `?token=`：**只在换票这一刻有效**，验证后立刻发一张 HttpOnly 会话
+     cookie（`halm=<票>`）并 302 到不带参数的 `/`，钥匙从此不进地址栏、不留在
+     浏览历史和截屏里（S7b-4 / P2-1 后半）；
+  ② 会话 cookie——页面之后所有请求（含 SSE、下载、上传）都靠它；
+  ③ 请求头 `X-Token` / query `?token=`——保留给脚本与旧的二维码直连，兼容用。
+局域网内只防随手连，真要暴露公网必须再加白名单/HTTPS（第二阶段的事，先不做）。
 """
 from __future__ import annotations
 
@@ -34,12 +39,14 @@ from core import artifacts, attach, convert, launchers, personas, tools, tts as 
 from core.infra import config, events
 from core.phone import netutil
 from core.phone.remote import RemoteAgent
+from core.phone.tokens import COOKIE_NAME, FileTokens, SessionAuth, digest
 from core.phone.static import page
 
 MAX_BODY = 64 * 1024            # 普通 JSON 请求（聊天、闸门回送）
 MAX_ATTACH_BODY = 12 * 1024 * 1024   # 上传 body（base64 膨胀后放宽）
 MAX_ATTACH = 8 * 1024 * 1024    # 单张原图上限
 MAX_IMAGES = 6                  # 单条消息最多带图数
+CHUNK = 256 * 1024              # 文件下发分块大小（一次读这么多，不整份进内存）
 
 
 class _PhoneHTTPServer(ThreadingHTTPServer):
@@ -62,12 +69,16 @@ class PhoneServer:
         self.host = str(phone_cfg.get("host") or "0.0.0.0")
         self.port = int(phone_cfg.get("port") or 8765)
         self.token = str(phone_cfg.get("token") or secrets.token_hex(8))
+        # 入场券只比哈希：明文 token 只在配置里那一份（二维码要用），
+        # 内存里留一份摘要，比较走摘要，日志/内存转储都不带明文。
+        self._token_hash = digest(self.token)
         self.remote = RemoteAgent(cfg)
         self._httpd: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
-        # 产物文件 token → 真实路径（只注册过、且落在放行根/附件库内的）
-        self._files: dict[str, Path] = {}
-        self._flock = threading.Lock()
+        # 产物文件 token → 真实路径（LRU + 过期 + 同一文件复用 token，见 tokens.py）
+        self._files = FileTokens()
+        # 页面会话票（cookie），重启即全部失效
+        self._sessions = SessionAuth()
 
     # ── 产物文件安全 ──────────────────────────────────────────
 
@@ -91,10 +102,7 @@ class PhoneServer:
             return None
         if not p.is_file() or not self._file_allowed(p):
             return None
-        with self._flock:
-            tok = secrets.token_hex(8)
-            self._files[tok] = p
-        return tok
+        return self._files.put(p)
 
     def _register_att(self, att_id) -> str | None:
         """附件库的图 id → 文件 token；id 不认或文件不在就返回 None。"""
@@ -235,6 +243,7 @@ class PhoneServer:
         return f"http://{netutil.lan_ip()}:{self.port}"
 
     def page_url(self) -> str:
+        # 这是**入场券**：手机扫一次就换成 cookie 并跳到干净的 `/`（见 _redirect_exchange）。
         return f"{self.base_url()}/?token={self.token}"
 
     # ── 本机启动器（手机上叫醒电脑那边的模型）──────────────────
@@ -313,21 +322,69 @@ class _Handler(BaseHTTPRequestHandler):
     def _phone(self) -> PhoneServer:
         return self.server.phone  # type: ignore[attr-defined]
 
-    def _authorized(self) -> bool:
+    def _query_token(self) -> str:
         q = urllib.parse.urlparse(self.path).query
-        tok = urllib.parse.parse_qs(q).get("token", [""])[0]
-        if not tok:
-            tok = self.headers.get("X-Token", "")
-        return secrets.compare_digest(tok, self._phone().token)
+        return urllib.parse.parse_qs(q).get("token", [""])[0]
+
+    def _cookie_sid(self) -> str:
+        """从 Cookie 头里挑出会话票。只认自家那一个名字，别的一概不看。"""
+        raw = self.headers.get("Cookie", "") or ""
+        for part in raw.split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == COOKIE_NAME:
+                return value.strip()
+        return ""
+
+    def _auth_via(self) -> str:
+        """返回这次请求是哪种凭据进来的：token / cookie / header / 空。
+
+        分开答的原因：只有「第一次拿着入场券进来」那一下才需要换票+跳转；
+        后面所有请求走 cookie，绝不能再跳一次（否则每请求一跳，页面转圈）。
+        """
+        tok = self._query_token()
+        if tok and secrets.compare_digest(digest(tok), self._phone()._token_hash):
+            return "token"
+        if self._sessions.check(self._cookie_sid()):
+            return "cookie"
+        head = self.headers.get("X-Token", "")
+        if head and secrets.compare_digest(digest(head), self._phone()._token_hash):
+            return "header"
+        return ""
+
+    def _authorized(self) -> bool:
+        return bool(self._auth_via())
+
+    @property
+    def _sessions(self) -> SessionAuth:
+        return self._phone()._sessions
+
+    def _redirect_exchange(self) -> None:
+        """入场券换会话票：发 cookie，跳回不带参数的同一个页面。
+
+        为什么要跳：`?token=` 留在地址栏就等于把钥匙留在浏览历史、分享链接、
+        截屏里。跳一次之后地址栏是干净的 `/`，票在 HttpOnly cookie 里，
+        页面脚本读不到（读到了也没用，它只是票不是密码）。
+        """
+        sid = self._sessions.issue()
+        self.send_response(302)
+        self.send_header("Location", "/")
+        # HttpOnly：防 JS 取走；SameSite=Strict：外站链接跳进来不带票；
+        # 不设 Secure：局域网是明文 HTTP，设了这条 cookie 直接不被接受。
+        self.send_header(
+            "Set-Cookie",
+            f"{COOKIE_NAME}={sid}; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200")
+        self.send_header("Cache-Control", "no-store")
+        self._safe_headers()
+        self.end_headers()
 
     def _safe_headers(self) -> None:
         """任何应答都带的一条安全头：Referrer-Policy: no-referrer。
 
-        手机页面的地址上挂着 ``?token=``。不压 Referer 的话，用户在手机对话里点开
-        任意外链（正文里的链接渲染成 ``<a target=_blank rel="noopener">``，noopener
-        不拦 Referer），浏览器就把带 token 的完整地址当 Referer 送给对方站点——
-        等于把进门钥匙贴在信封上寄出去。页面里的 meta referrer 是第二道闸，
-        这一条管的是页面之外所有请求（图、产物、事件流）。
+        换票之后地址栏是干净的 `/`（S7b-4），但**这条头不能撤**：二维码/旧链接
+        仍会以 ``?token=`` 直接打开页面，换票前的那一次请求地址上就挂着钥匙；用户
+        在手机对话里点开任意外链（正文链接渲染成 ``<a target=_blank rel="noopener">``，
+        noopener 不拦 Referer），浏览器就会把带 token 的地址当 Referer 送出去。
+        页面里的 meta referrer 是第二道闸，这一条管页面之外所有请求（图、产物、事件流）。
         """
         self.send_header("Referrer-Policy", "no-referrer")
 
@@ -387,6 +444,10 @@ class _Handler(BaseHTTPRequestHandler):
             return
         path = parsed.path
         if path in ("/", "/index.html"):
+            # 拿入场券进来的第一下：换成 cookie 再跳，地址栏从此干净。
+            if self._auth_via() == "token":
+                self._redirect_exchange()
+                return
             self._html(page.PAGE)
         elif path == "/events":
             self._sse()
@@ -468,36 +529,107 @@ class _Handler(BaseHTTPRequestHandler):
         ".flac": "audio/flac", ".ogg": "audio/ogg", ".aac": "audio/aac",
     }
 
+    # ── 产物文件下发：分块 + Range ────────────────────────
+
+    def _mime_of(self, p: Path) -> str:
+        ext = p.suffix.lower()
+        if ext in attach.MIME:
+            return attach.MIME[ext]
+        if ext in self._AUDIO_MIME:
+            return self._AUDIO_MIME[ext]
+        if ext in artifacts.VIDEO:
+            return "video/mp4"
+        return "application/octet-stream"
+
+    @staticmethod
+    def _parse_range(header: str, size: int) -> tuple | None:
+        """解析 `Range: bytes=a-b`，返回 (start, end) 或 None(不可满足)。
+
+        只支持单段（手机浏览器播视频只发单段）。三种形态都要认：
+        `a-b` / `a-`（到结尾）/ `-n`（最后 n 字节）。
+        """
+        text = (header or "").strip()
+        if not text.lower().startswith("bytes=") or "," in text:
+            return None
+        spec = text[6:].strip()
+        head, _, tail = spec.partition("-")
+        try:
+            if head == "":                     # 最后 n 字节
+                n = int(tail)
+                if n <= 0:
+                    return None
+                return (max(0, size - n), size - 1)
+            start = int(head)
+            end = int(tail) if tail != "" else size - 1
+        except ValueError:
+            return None
+        if start < 0 or start >= size or end < start:
+            return None
+        return (start, min(end, size - 1))
+
     def _serve_file(self, tok: str) -> None:
-        with self._phone()._flock:
-            p = self._phone()._files.get(tok)
+        p = self._phone()._files.get(tok)     # 取用即刷新 LRU 排名
         if not p or not p.is_file():
             self._json({"error": "not found"}, 404)
             return
         if not self._phone()._file_allowed(p):
             self._json({"error": "forbidden"}, 403)
             return
-        data = p.read_bytes()
-        ext = p.suffix.lower()
-        if ext in attach.MIME:
-            mime = attach.MIME[ext]
-        elif ext in self._AUDIO_MIME:
-            mime = self._AUDIO_MIME[ext]
-        elif ext in artifacts.VIDEO:
-            mime = "video/mp4"
-        else:
-            mime = "application/octet-stream"
-        inline = ext in attach.MIME or ext in artifacts.AUDIO or ext in artifacts.VIDEO
+        try:
+            size = p.stat().st_size
+        except OSError:
+            self._json({"error": "not found"}, 404)
+            return
+
+        mime = self._mime_of(p)
+        inline = p.suffix.lower() in attach.MIME or p.suffix.lower() in artifacts.AUDIO \
+            or p.suffix.lower() in artifacts.VIDEO
         disp = "inline" if inline else (
             "attachment; filename*=UTF-8''" + urllib.parse.quote(p.name))
-        self.send_response(200)
+
+        start, end, status = 0, size - 1, 200
+        rng = self.headers.get("Range", "")
+        if rng:
+            span = self._parse_range(rng, size)
+            if span is None:
+                # 不可满足要按规范回 416 并带 Content-Range，客户端才知道真长度，
+                # 否则播放器会一直重试（真机上表现为「视频一直转圈」）。
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.send_header("Cache-Control", "no-store")
+                self._safe_headers()
+                self.end_headers()
+                return
+            start, end = span
+            status = 206
+
+        length = end - start + 1
+        self.send_response(status)
         self.send_header("Content-Type", mime)
-        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Length", str(length))
         self.send_header("Content-Disposition", disp)
+        self.send_header("Accept-Ranges", "bytes")
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         self.send_header("Cache-Control", "no-store")
         self._safe_headers()
         self.end_headers()
-        self.wfile.write(data)
+
+        # 分块往出写：整份 read_bytes 在几百兆的视频上会把内存打穿，
+        # 而且是「一个人点开就卡全机」——SSE 线程、对话线程都跟着抖。
+        try:
+            with p.open("rb") as fh:
+                fh.seek(start)
+                left = length
+                while left > 0:
+                    buf = fh.read(min(CHUNK, left))
+                    if not buf:
+                        break
+                    self.wfile.write(buf)
+                    left -= len(buf)
+        except (OSError, ValueError):     # silent-ok: 手机断开/划走属正常，写不动就停
+            return
 
     # ── POST ─────────────────────────────────────────────────
 

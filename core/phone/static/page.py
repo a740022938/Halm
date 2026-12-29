@@ -792,7 +792,9 @@ function makeReason() {
 }
 function fileUrl(tok) {
   if (!tok) return "";
-  return `/file/${encodeURIComponent(tok)}?token=` + encodeURIComponent(TOKEN);
+  // 正常路径是 cookie 鉴权（换票后 TOKEN 为空，链接不带参数）；
+  // 只有「拿入场券直连、还没换票」那一瞬才会带 ?token=。
+  return `/file/${encodeURIComponent(tok)}` + (TOKEN ? "?token=" + encodeURIComponent(TOKEN) : "");
 }
 function renderImages(toks) {
   if (!toks || !toks.length) return;
@@ -2194,7 +2196,7 @@ async function loadState() {
   setBusy(!!s.busy);
 }
 function connect() {
-  const es = new EventSource("/events?token=" + encodeURIComponent(TOKEN));
+  const es = new EventSource("/events" + (TOKEN ? "?token=" + encodeURIComponent(TOKEN) : ""));
   es.onopen = () => { dot.classList.remove("off"); if (!busy) statEl.textContent = "已连接"; };
   es.onmessage = (e) => {
     try { handle(JSON.parse(e.data)); } catch (_) {}

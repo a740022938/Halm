@@ -4,6 +4,7 @@
 结果是服务端直接断开连接、手机只显「重连中…」，用户既不知道是哪条会话的锅，也不知道下一步干嘛。
 这里钉住三件事：读不到说人话、坏文件说人话、手机端接口回 400 而不是断连。
 """
+import http.cookiejar
 import json
 import shutil
 import sys
@@ -93,7 +94,12 @@ def main():
 
         # ── 3. 页面：失败后按磁盘重画列表 ──────────────────────
         print("3. 页面：失败口令改成 toast + 重拉清单")
-        html = urllib.request.urlopen(
+        # 换票之后地址落在不带参数的 `/`：必须带 cookie 罐子跟一遍 302，
+        # 否则跟到 `/` 时手里没票，直接 401（S7b-4 之后这是唯一正常入口）。
+        jar = http.cookiejar.CookieJar()
+        opener = urllib.request.build_opener(
+            urllib.request.HTTPCookieProcessor(jar))
+        html = opener.open(
             base + "/?token=" + urllib.parse.quote(token), timeout=8
         ).read().decode("utf-8")
         for mark in ("function refreshSessions", "/api/sessions", "这条会话打不开"):

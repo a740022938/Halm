@@ -14,6 +14,7 @@ import sys
 import time
 import urllib.error
 import urllib.parse
+import http.cookiejar
 import urllib.request
 from pathlib import Path
 
@@ -38,6 +39,16 @@ def _get(base, path, token=""):
     if token:
         url += ("&" if "?" in path else "?") + "token=" + urllib.parse.quote(token)
     return urllib.request.urlopen(url, timeout=20)
+
+
+def _open_page(base, token):
+    """像手机浏览器那样走一遍：带票进首页 → 跟着 302 → cookie 落进罐子。
+
+    S7b-4 之后 `/?token=` 只是**入场券**：直接 urlopen 会跟到不带票的 `/` 然后 401。
+    """
+    jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    return opener.open(base + "/?token=" + urllib.parse.quote(token), timeout=8)
 
 
 def _post(base, path, body, token):
@@ -235,7 +246,8 @@ def main():
 
         # ── 5. 页面钩子 ──────────────────────────────────
         print("5. 页面：关闭按钮 / 会话搜索 / 起没起好")
-        html = _get(base, "/", token).read().decode("utf-8")
+        # 首页走真实入口：票换 cookie 再 302 到干净的 `/`（S7b-4）
+        html = _open_page(base, token).read().decode("utf-8")
         for mark in ("ai-close", "closeLauncher", "/api/launcher/close", "canClose"):
             check(f"首页含 {mark}", mark in html, mark)
         for mark in ('id="sessSearch"', "sessGroup", "dayStart"):
