@@ -7,7 +7,8 @@
 代码块自带语言标签和「复制」，靠 href="copy:N" 由本文件接住。
 """
 from PySide6.QtCore import QRect, Qt, QEvent, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QFont, QFontMetrics, QPixmap
+from PySide6.QtGui import (QDesktopServices, QFont, QFontMetrics, QPixmap,
+                           QTextCursor)
 from PySide6.QtWidgets import (
     QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
     QSizePolicy, QSlider, QTextBrowser, QVBoxLayout, QWidget,
@@ -17,6 +18,7 @@ from core import artifacts, attach
 from core.markdown import render
 from ui.theme import theme
 from ui.widgets import tts
+from ui.widgets.flash import FLASH_MS, flash_copied
 from ui.widgets.timeline import Timeline
 
 # 音频要能内联播。QtMultimedia 在少数环境缺后端（import 就炸），
@@ -221,6 +223,10 @@ class BotMessage(QTextBrowser):
         self._colors = theme.colors()
         self._codes = []
         self._collapsed = False
+        # 右键菜单里那颗「复制」走的是 Qt 自己的槽，绕不过我们的 flash，
+        # 于是从剪贴板这一头接住：剪贴板变了、而这会儿选中的正是这段字，
+        # 就说明是它被复制走了（见 _after_copy）。
+        QApplication.clipboard().dataChanged.connect(self._after_copy)
 
     def set_md(self, md: str, colors: dict, cursor: bool = False,
                collapsed: bool = None) -> None:
@@ -250,10 +256,35 @@ class BotMessage(QTextBrowser):
             i = int(s[5:])
             if 0 <= i < len(self._codes):
                 QApplication.clipboard().setText(self._codes[i])
+                flash_copied(self)          # 复制完让字闪一下：整段代码并不在选区里
         elif s.startswith("expand:"):
             self.set_md(self._md, self._colors, collapsed=False)
         elif s.startswith("http"):
             QDesktopServices.openUrl(url)
+
+    def _after_copy(self) -> None:
+        """剪贴板变了：如果变的是「我这段选区」，就算这次复制成功了。"""
+        cur = self.textCursor()
+        if not cur.hasSelection():
+            return
+        sel = cur.selectedText()            # 选区按 \u2029 分段，换行是 \n
+        clip = QApplication.clipboard().text()
+        if clip and clip in (sel, sel.replace("\u2029", "\n")):
+            flash_copied(self)
+
+    def flash_whole(self) -> None:
+        """整条被复制：临时全选一下，让「拿走了什么」看得见，300ms 后还原选区。
+
+        只闪「字」不闪底——底是选中语义，借来当提示会让下次真选中变得含糊。
+        """
+        keep = QTextCursor(self.textCursor())
+        self.selectAll()
+        flash_copied(self)
+
+        def _restore() -> None:
+            self.setTextCursor(keep)
+
+        QTimer.singleShot(FLASH_MS, _restore)
 
 
 class ReasoningBox(QWidget):
@@ -499,7 +530,7 @@ class BotRow(QWidget):
             h.addWidget(b)
             return b
 
-        act("复制", lambda: QApplication.clipboard().setText(self.body._md),
+        act("复制", self._copy_md,
             "复制这条回复的原文")
         self._speak_btn = None
         if tts.available():
@@ -513,6 +544,15 @@ class BotRow(QWidget):
         h.addStretch(1)
         v.addWidget(bar)
         self._bar = bar
+
+    def _copy_md(self) -> None:
+        """整条复制：先落剪贴板，再让正文整段闪一下。
+
+        整条复制的时候并没有选区，光改 selection-color 会「闪了个寂寞」，
+        所以先临时全选把这一整条的边界亮出来，300ms 后把选区还原。
+        """
+        QApplication.clipboard().setText(self.body._md)
+        self.body.flash_whole()
 
     def _toggle_speak(self) -> None:
         """朗读 / 再点一次打断。念完由 tts 回调把高亮撤掉。"""

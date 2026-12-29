@@ -30,8 +30,9 @@ def ok(cond, msg):
 
 
 UI = ROOT / "ui"
-PKGS = {"shell": 24, "views": 6, "widgets": 13, "dialogs": 5, "theme": 1}
+PKGS = {"shell": 24, "views": 6, "widgets": 14, "dialogs": 5, "theme": 1}
 # S7l-1：shell +2（adapter 门面、panels 注册表）、widgets +1（placeholder 占位卡）。
+# 之后：widgets +1（flash —— 复制成功的字闪，见 ui/widgets/flash.py）。
 # 数字只许「因为明确加了一页/一层」才动，并在提交说明里写清加了哪一个——
 # 它挡的是「模块凭空消失」，不是挡新增。
 

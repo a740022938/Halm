@@ -252,6 +252,11 @@ QTextBrowser {{ background:{c['panel']}; color:{c['fg']};
    以前没这一条，深色下拖选一段字和背景同色——选了哪段全靠感觉。 */
 QTextBrowser, QTextEdit, QPlainTextEdit, QLineEdit
     {{ selection-background-color:{c['sel_bg']}; selection-color:{c['sel_fg']}; }}
+/* 复制成功：被复制的字从白闪成成功色，300ms 后由 ui/widgets/flash.py 撤掉。
+   底不动——蓝底是「选中」的语义，不借来当提示，否则下次真选中就分不清了。 */
+QTextBrowser[flash="true"], QTextEdit[flash="true"],
+QPlainTextEdit[flash="true"], QLineEdit[flash="true"]
+    {{ selection-color:{c['ok']}; }}
 QScrollArea#chatArea, QWidget#chatHost {{ background:{c['bg']}; border:none; }}
 /* 你说的那句话：整颗气泡，不切边。圆角给到 16——12 那档看着像「标签」，不像「我说的话」 */
 QLabel#userText {{ background:{c['user_bg']}; color:{c['fg']};
