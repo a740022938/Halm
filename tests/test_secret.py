@@ -115,7 +115,7 @@ try:
     s.add_user("帮我看看配置")
     s.add_assistant(f"你的 key 是 {REAL or FAKE}，模型 deepseek-flash")
     p = store.save(s)
-    raw = p.read_text(encoding="utf-8")
+    raw = (p / "transcript.jsonl").read_text(encoding="utf-8")
     chk("会话落盘里没有明文 key", (REAL or FAKE) not in raw, raw[:120])
     chk("会话落盘里正文还在（不是把整段删了）", "deepseek-flash" in raw, raw[:120])
     back = store.load(s.id)

@@ -27,7 +27,7 @@ def main():
     a.add_user("帮我看看 D:\\agent-work 里有什么文件，顺便统计行数")
     a.add_assistant("目录里有两个文件。")
     p = store.save(a)
-    check("会话落盘", p.is_file(), str(p.name))
+    check("会话落盘（目录）", p.is_dir() and (p / "transcript.jsonl").is_file(), p.name)
     check("标题取自首条提问", a.title.startswith("帮我看看"), a.title)
 
     b = Session()

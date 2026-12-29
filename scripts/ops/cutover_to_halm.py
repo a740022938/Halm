@@ -173,6 +173,16 @@ def main() -> int:
         do_copy_file(MOTHER / f, ROOT / f)
     done.append("运行态已继承")
 
+    say(f"[{stamp}] 会话格式对齐（S7e：母项目带来的是单文件 JSON，顺手转成会话目录）")
+    try:
+        from core.infra import store
+        moved = store.migrate_all(archive=True)
+        say(f"    · 转了 {len(moved)} 条旧格式会话" + (f" → {store.archive_dir()}" if moved else ""))
+    except Exception as e:                       # noqa: BLE001
+        # 迁移失败不挡切主：懒迁移会在下次打开会话时接手，这里只把情况说出来
+        say(f"    · 没迁成（{e}）；打开会话时会懒迁，或手工跑 scripts/ops/migrate_sessions.py")
+    done.append("会话格式已对齐（旧档冷备）")
+
     say(f"[{stamp}] 快捷方式")
     do_lnk()
     done.append("快捷方式指向新树")

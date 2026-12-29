@@ -41,3 +41,9 @@ work/
 # 随本机跑得快、跟仓库走就变大肥仓（yt-dlp 22MB + ffmpeg 158MB）。
 # 新机器上首次用到时由 core/dlengine.py 现装；升级走设置页那颗按钮。
 engines/
+
+# 运行态冷备（S7e 迁移旧会话）：不进库，留盘 30 天
+/var/archive/
+
+# 临时回归日志（var/tmp）：本机留证据用，不进库
+/var/tmp/

@@ -61,7 +61,7 @@ def main() -> int:
 
     print("— 落盘带摘要 —")
     p = store.save(s)
-    chk("会话文件存下来了", p.is_file())
+    chk("会话目录存下来了", p.is_dir())
     meta = [m for m in store.list_meta() if m["id"] == s.id][0]
     chk("list_meta 带 gist", bool(meta.get("gist")), str(meta))
     chk("重新载入摘要还在", store.load(s.id).gist == meta["gist"])
