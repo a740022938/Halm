@@ -139,6 +139,31 @@ def main():
     check("那个进程真退了", kid.poll() is not None, str(kid.poll()))
     kids.append(kid)
 
+    # ── 3e. 账上记的进程死了，但端口上还有人在听 ─────────────
+    # 现场踩过：记账抓的是启动器那层（cmd/ping/tasklist），不是真正干活的 llama-server；
+    # 那些壳进程退了，账就「全是死的」，可模型还在端口上跑。这种时候得再按端口找一遍。
+    print("3e. 记账进程全死但端口在听：仍按端口关掉，别说「已经不在跑了」")
+    port2 = 8794
+    # 账上塞一条死记录（pid 不存在）——模拟「记了壳、壳已退、引擎还活着」的现场
+    cfg["launcher_pids"] = {launchers.launch_key(str(bat)): [
+        {"pid": 999999, "name": "conhost.exe"}]}
+    kid2 = subprocess.Popen([sys.executable, "-c",
+                             "import socket,time;"
+                             f"s=socket.socket();s.setsockopt(socket.SOL_SOCKET,"
+                             f"socket.SO_REUSEADDR,1);s.bind(('127.0.0.1',{port2}));"
+                             "s.listen(5);time.sleep(120)"])
+    time.sleep(1.5)
+    ok, msg = launchers.close(cfg, str(bat), probe=f"http://127.0.0.1:{port2}/v1")
+    check("账死了仍按端口关掉", ok and str(port2) in msg, msg)
+    time.sleep(0.8)
+    check("端口上的进程真退了", kid2.poll() is not None, str(kid2.poll()))
+    kids.append(kid2)
+    # 没端口可关、账又全是死的，才照实说「已经不在跑了」（账死 + 端口空 = 真的没在跑）
+    cfg["launcher_pids"] = {launchers.launch_key(str(bat)): [
+        {"pid": 999999, "name": "conhost.exe"}]}
+    ok, msg = launchers.close(cfg, str(bat), probe="http://127.0.0.1:8791/v1")
+    check("账死 + 端口空 → 照实说已经不在跑", ok and "已经不在跑了" in msg, msg)
+
     # ── 3d. 杀完给几拍宽限 ───────────────────────────────
     # 现场踩过：taskkill 已经把进程干掉了，但进程表晚一拍才更新，立刻复查就报
     # 「端口 8686 上还有 1 个没关掉（可能要管理员权限）」——明明端口已经空了。

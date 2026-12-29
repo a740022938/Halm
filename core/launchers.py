@@ -373,9 +373,10 @@ def close(cfg: dict, path: str, probe: str = "", table=None) -> tuple[bool, str]
     只关自己记过的：从桌面手动开的、别的程序开的，一律不碰——宁可说
     「这儿关不了」，也不乱杀一个不知道是谁的进程。
 
-    例外只有一条，而且是有据可查的：这条配了本机探活地址、账上却没有记录时，
-    按那个**端口**去找监听者。端口是谁占着，netstat 说得清，不会杀错人；
-    端口空着就说明它本来没在跑，照实说，别让人以为「关失败了」。
+    例外只有两条，而且都有据可查：这条配了本机探活地址、账上却没有记录时，或账上
+    记的进程**都死了**时（记账抓的是启动器那层，不是真正干活的引擎），都按那个
+    **端口**去找监听者。端口是谁占着，netstat 说得清，不会杀错人；端口空着就说明
+    它本来没在跑，照实说，别让人以为「关失败了」。
     """
     look = table or _proc_table
     key = launch_key(path)
@@ -411,6 +412,26 @@ def close(cfg: dict, path: str, probe: str = "", table=None) -> tuple[bool, str]
             continue                      # pid 被复用了，别动这个陌生人
         alive.append(pid)
     if not alive:
+        # 账上的进程都死了。但引擎往往不是记账抓到的那个进程——记账抓的是启动器
+        # 那层（bat 的 cmd / ping / tasklist），真正干活的 llama-server 在端口上；
+        # 那些壳进程退了、账就「全是死的」，可模型还在跑。所以配了探活端口就再按
+        # 端口找一遍，有就关掉，别张口说「已经不在跑了」。
+        port = probe_port(probe)
+        pids = _port_pid(port) if port else []
+        if pids:
+            names = sorted({look().get(p, "") for p in pids} - {""})
+            for pid in pids:
+                try:
+                    subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
+                                   capture_output=True, timeout=10)
+                except (OSError, subprocess.SubprocessError) as e:
+                    print(f"[launcher] 按端口关 {pid} 没成：{e}", file=sys.stderr)
+            left = _wait_gone(look, pids)
+            if left:
+                return False, f"端口 {port} 上还有 {len(left)} 个没关掉（可能要管理员权限）"
+            m.pop(key, None)
+            clear_fire(path)
+            return True, f"账上的进程都不在了，按端口 {port} 关掉了：{'、'.join(names) or '已退出'}"
         m.pop(key, None)
         clear_fire(path)
         return True, "它已经不在跑了（记录清掉了）"
