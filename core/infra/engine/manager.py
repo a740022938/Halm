@@ -153,6 +153,52 @@ class EngineManager:
             removed.append(v["dir"])
         return removed
 
+    def size_of(self, name) -> int:
+        """这一台在盘上占多少字节（版本目录 + 下载暂存，指针与参数算 0）。"""
+        d = self.engine_dir(name)
+        if not d.is_dir():
+            return 0
+        total = 0
+        for p in d.rglob("*"):
+            try:
+                if p.is_file():
+                    total += p.stat().st_size
+            except OSError:            # silent-ok: 并发删掉的文件当作 0，别让算大小把卸载卡住
+                continue
+        return total
+
+    def uninstall(self, name, keep_params: bool = True) -> dict:
+        """整台卸载：版本目录 + 下载暂存 + 激活指针一起清掉，腾出磁盘。
+
+        **调用方负责先停进程**——这一层不碰进程（见文件头）。Windows 上进程还握着
+        exe/dll 时删不掉，所以删完要复查一遍，把没删掉的名字报回去，让人知道是
+        「文件在占用」而不是「卸载没生效」。
+
+        `keep_params=True`：调过的参数（上下文、GPU 层数…）留在 `params.json` 里，
+        重装同一台之后不用再调一遍。要连参数一起清就给 False。
+        """
+        d = self.engine_dir(name)
+        if not d.is_dir():
+            return {"gone": False, "freed": 0, "left": [], "dry": True}
+        params = self.load_params(name) if keep_params else {}
+        freed = self.size_of(name)
+        for child in list(d.iterdir()):
+            if child.name == PARAMS_FILE and keep_params:
+                continue              # 参数要留：跳过它，别的照删
+            try:
+                if child.is_dir():
+                    shutil.rmtree(child, ignore_errors=True)
+                else:
+                    child.unlink()
+            except OSError:            # silent-ok: 单只文件删不掉会在下面 left 里点名，不用抛
+                pass
+        left = []
+        if d.is_dir():
+            left = sorted(p.name for p in d.iterdir() if p.name != PARAMS_FILE)
+        if params and d.is_dir():
+            self.save_params(name, params)
+        return {"gone": not left, "freed": freed, "left": left, "dry": False}
+
     # ---------- 小工具 ----------
 
     @staticmethod

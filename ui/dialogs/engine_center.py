@@ -134,6 +134,36 @@ class _Restart(QThread):
             self.done.emit(self.name, False, str(e))
 
 
+class _Uninstall(QThread):
+    """整台卸载：版本目录 + 下载暂存 + 激活指针一起删，腾出磁盘。
+
+    参数（`params.json`）默认留着——重装同一台之后不用再调一遍。删盘要几百毫秒到几秒
+    （一版 785MB），所以放后台；进程由调用方先停（文件被握着删不掉）。
+    """
+
+    done = Signal(str, bool, str, int)      # name, ok, detail, freed
+
+    def __init__(self, manager, name: str, parent=None):
+        super().__init__(parent)
+        self.mgr = manager
+        self.name = name
+
+    def run(self) -> None:
+        try:
+            got = self.mgr.uninstall(self.name)
+        except Exception as e:              # noqa: BLE001
+            self.done.emit(self.name, False, str(e), 0)
+            return
+        freed = int(got.get("freed") or 0)
+        left = list(got.get("left") or [])
+        if left:
+            self.done.emit(self.name, False,
+                           "有文件删不掉（可能还被别的程序用着）：" + "、".join(left[:4]),
+                           freed)
+            return
+        self.done.emit(self.name, True, "", freed)
+
+
 class _AfterInstall(QThread):
     """装完之后的三件事：**切过去 → 清旧版 → 若在跑就重启**（S7m-2c-6）。
 
@@ -370,6 +400,7 @@ class EngineCenter(QDialog):
                 "switch": lambda d_, n=name: self._switch(n, d_),
                 "delete": lambda d_, n=name: self._delete(n, d_),
                 "install": lambda n=name: self._install(n),
+                "uninstall": lambda n=name: self._uninstall(n),
             })
             card.set_release(self._releases.get(name))
             st, detail = self._states.get(name, ("down", ""))
@@ -591,6 +622,45 @@ class EngineCenter(QDialog):
         self._rebuild()
         self._say(f"删掉 {ver_dir}。" if gone else f"{ver_dir} 本来就不在了。")
 
+    def _uninstall(self, name: str) -> None:
+        """整台卸载：确认 → 在跑先停 → 后台删盘。重装就是再点「安装」。"""
+        e = self.reg.get(name)
+        if e is None:
+            self._say(f"没有名叫 {name} 的引擎")
+            return
+        brief = next((d for d in self._briefs() if d["name"] == name), {})
+        n_ver = len(brief.get("versions") or [])
+        if not n_ver:
+            self._say(f"「{name}」现在没装任何版本，没东西可卸。")
+            return
+        used = ov.fmt_size(int(brief.get("used") or 0))
+        running = self.host.alive(name)
+        ask = QMessageBox.question(
+            self, f"卸载「{e.manifest.label or name}」？",
+            f"{n_ver} 版引擎会从磁盘删掉，腾出约 {used}（不可恢复）。"
+            f"{'　它现在在跑，会先停掉。' if running else ''}\n\n"
+            f"调过的参数留着，重装之后不用再调一遍。清单（json）不动，随时能装回来。")
+        if ask != QMessageBox.StandardButton.Yes:
+            return
+        if running:
+            self.host.stop(name)
+            self._say(f"「{name}」先停了，正在删…")
+        self._un = _Uninstall(self.mgr, name, self)
+        self._un.done.connect(self._on_uninstalled)
+        self._un.start()
+        if not running:
+            self._say(f"正在卸载「{name}」（{used}）…")
+
+    def _on_uninstalled(self, name: str, ok: bool, detail: str, freed: int) -> None:
+        if self._closing:
+            return
+        self._rebuild()
+        if not ok:
+            self._say(f"「{name}」没卸干净：{detail}")
+            return
+        self._say(f"「{name}」已卸载，腾出 {ov.fmt_size(freed)}。"
+                  f"想装回来，点这张卡上的「安装」。")
+
     def _selfcheck(self) -> None:
         """环境自检：把「起不来最常见的那几件事」一次说清，别让人自己猜。"""
         lines = []
@@ -756,7 +826,7 @@ class EngineCenter(QDialog):
         p = self._probe
         if p is not None and p.isRunning():
             p.wait(ms)
-        for t in (self._chk, self._dl, self._after):
+        for t in (self._chk, self._dl, self._after, getattr(self, "_un", None)):
             if t is not None and t.isRunning():
                 if hasattr(t, "stop"):
                     t.stop.set()                 # 让它自己收尾，别硬 kill

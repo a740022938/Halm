@@ -248,6 +248,34 @@ rst2.run()
 chk("重启线程：失败把原因带回来",
     got4.get("ok") is False and "缺 dll" in (got4.get("detail") or ""), str(got4))
 
+print("\n— 卸载线程（2c-8）—")
+from ui.dialogs.engine_center import _Uninstall                  # noqa: E402
+
+umgr = EngineManager(root=tmp / "uninst")
+udir = umgr.engine_dir("demo")
+(udir / "b13900-cuda-12.4").mkdir(parents=True, exist_ok=True)
+(udir / "b13900-cuda-12.4" / "demo.exe").write_bytes(b"x" * 512)
+(udir / "downloads").mkdir(parents=True, exist_ok=True)
+(udir / "downloads" / "p.part").write_bytes(b"y" * 1024)
+umgr.activate("demo", "b13900", "cuda-12.4", "demo.exe")
+umgr.save_params("demo", {"ctx": 4096})
+
+un = _Uninstall(umgr, "demo")
+got5 = {}
+un.done.connect(lambda n, ok, d, f: got5.update(name=n, ok=ok, detail=d, freed=f))
+un.run()
+chk("卸载线程：成功回执", got5.get("ok") is True, str(got5))
+chk("卸载线程：腾出多少字节也带回来", got5.get("freed", 0) > 1024, got5.get("freed"))
+chk("卸载线程：版本真没了", umgr.versions("demo") == [], umgr.versions("demo"))
+chk("卸载线程：参数还在", umgr.load_params("demo") == {"ctx": 4096}, umgr.load_params("demo"))
+
+un2 = _Uninstall(object(), "demo")           # 让 manager 抛错，看回执
+got6 = {}
+un2.done.connect(lambda n, ok, d, f: got6.update(ok=ok, detail=d))
+un2.run()
+chk("卸载线程：manager 抛错时回执失败并带原因",
+    got6.get("ok") is False and got6.get("detail"), str(got6))
+
 print("\n— 参数页 —")
 page = ParamsDialog(full, reg.get("demo").manifest.params, {"ctx": 8192})
 chk("标题带引擎名", page.windowTitle() == "调整参数 · 演示引擎", page.windowTitle())

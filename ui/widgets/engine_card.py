@@ -141,6 +141,8 @@ class EngineCard(kit.Card):
         menu = QMenu(more)
         menu.addAction("打开引擎目录").triggered.connect(lambda: self._call("open_dir"))
         menu.addAction("打开它的清单").triggered.connect(self._open_manifest)
+        menu.addSeparator()
+        menu.addAction("卸载这台…").triggered.connect(lambda: self._call("uninstall"))
         more.clicked.connect(
             lambda: menu.exec(more.mapToGlobal(more.rect().bottomLeft())))
         head.add(more)

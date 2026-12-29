@@ -6,7 +6,8 @@
     3. 写坏了要指名道姓地拒：缺 tag/variant、缺 binary；
     4. versions 只认 `<tag>-<variant>` 目录，downloads 不算，按 mtime 新→旧；
     5. remove_version 删非激活版、拒删当前激活版；
-    6. prune 只留最近 N 版，当前激活版永远保留；指针损坏按「没激活」处理。
+    6. prune 只留最近 N 版，当前激活版永远保留；指针损坏按「没激活」处理；
+    7. uninstall 整台卸干净（版本 + 下载暂存 + 指针），调过的参数默认留下，`keep_params=False` 连参数一起清；没装过的不报错。
 """
 import json
 import os
@@ -119,6 +120,37 @@ chk("指针写坏按没激活处理", mgr.current(NAME) is None)
 (tmp / "llama" / "engine.json").unlink()
 chk("没指针也是没激活", mgr.current(NAME) is None and mgr.current_version(NAME) is None)
 
+# ---------- 8. 整台卸载 / 可重装（2c-8） ----------
+# 造一版 + 一份下载暂存 + 存过的参数，卸载后：版本没了、暂存没了、参数还在
+mgr.activate(NAME, "b13735", "cuda-12.4", BIN)
+mgr.save_params(NAME, {"ctx": 8192, "ngl": 60})
+dl = tmp / "llama" / "downloads"
+dl.mkdir(parents=True, exist_ok=True)
+(dl / "big.part").write_bytes(b"z" * 2048)
+size_before = mgr.size_of(NAME)
+chk("卸载前算得出占用", size_before > 2048, size_before)
+chk("卸载前有一版", len(mgr.versions(NAME)) == 1, mgr.versions(NAME))
+
+got = mgr.uninstall(NAME)
+chk("卸载：报删干净了", got["gone"] is True and got["left"] == [], str(got))
+chk("卸载：版本目录没了", mgr.versions(NAME) == [], mgr.versions(NAME))
+chk("卸载：下载暂存也清了", not dl.exists())
+chk("卸载：激活指针没了", mgr.current(NAME) is None, mgr.current(NAME))
+chk("卸载：腾出的等于原占用", got["freed"] == size_before, (got["freed"], size_before))
+chk("卸载：调过的参数留着（重装不用再调）", mgr.load_params(NAME) == {"ctx": 8192, "ngl": 60},
+    mgr.load_params(NAME))
+
+# 没装过的那台：不报错、不动盘
+got2 = mgr.uninstall("never-installed")
+chk("卸没装过的：什么都没干也不报错", got2["dry"] is True and got2["freed"] == 0, str(got2))
+
+# 连参数一起清（keep_params=False）
+mgr.save_params(NAME, {"ctx": 4096})
+got3 = mgr.uninstall(NAME, keep_params=False)
+chk("连参数一起清", got3["gone"] is True and mgr.load_params(NAME) == {}, mgr.load_params(NAME))
+
 ok = all(checks)
 print(f"\n引擎管理器测试 {sum(checks)}/{len(checks)}:", "通过" if ok else "失败")
 sys.exit(0 if ok else 1)
+
+
