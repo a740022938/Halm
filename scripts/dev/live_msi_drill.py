@@ -23,7 +23,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from core import install as inst          # noqa: E402
@@ -88,13 +88,13 @@ def find_msi_builder():
         import msilib  # noqa: F401
         return [sys.executable]
     except Exception:                                   # noqa: BLE001
-        pass
+        pass  # silent-ok: 当前解释器没有 msilib 是预期情况，下面会去找 py -3.12
     for cand in (["py", "-3.12"], ["py", "-3.11"], ["py", "-3.10"]):
         try:
             r = subprocess.run(cand + ["-c", "import msilib"],
                                capture_output=True, timeout=30)
         except Exception:                               # noqa: BLE001
-            continue
+            continue  # silent-ok: 某个 py 启动器不存在/超时，换下一个候选，由末尾 return None 表达
         if r.returncode == 0:
             return cand
     return None

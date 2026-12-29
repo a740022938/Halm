@@ -13,9 +13,9 @@
 这类，它静默返回 False，上层当成「没事」继续走，事后无人知晓。
 
 用法：
-    venv\\Scripts\\python.exe scripts\\audit_silent.py            # 清单 + 风险分组
-    venv\\Scripts\\python.exe scripts\\audit_silent.py --risk     # 只看高风险那条
-    venv\\Scripts\\python.exe scripts\\audit_silent.py --md       # 出 Markdown 清单
+    venv\\Scripts\\python.exe scripts\\ops\\audit_silent.py            # 清单 + 风险分组
+    venv\\Scripts\\python.exe scripts\\ops\\audit_silent.py --risk     # 只看高风险那条
+    venv\\Scripts\\python.exe scripts\\ops\\audit_silent.py --md       # 出 Markdown 清单
 
 **已判定为合理静默**的写法：在那行 `except` 后面加 `# silent-ok: 理由`。
 理由是必填的——审计认的是「有人想过这件事」，不是「悄悄免检」。带标记的不进

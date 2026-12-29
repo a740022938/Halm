@@ -1,8 +1,8 @@
 """渲染一张界面快照到 shot.png（或 shot-dark.png / shot-light.png）。
 
-    venv\\Scripts\\python.exe scripts\\shot_ui.py            # 跟系统配色
-    venv\\Scripts\\python.exe scripts\\shot_ui.py --dark     # 强制深色
-    venv\\Scripts\\python.exe scripts\\shot_ui.py --light    # 强制浅色
+    venv\\Scripts\\python.exe scripts\\shots\\shot_ui.py            # 跟系统配色
+    venv\\Scripts\\python.exe scripts\\shots\\shot_ui.py --dark     # 强制深色
+    venv\\Scripts\\python.exe scripts\\shots\\shot_ui.py --light    # 强制浅色
 
 想拍成"有活儿在跑"的样子，就造一轮完整的回答：思考块 + 内联时间线 + 正文 +
 计量行，右边「进度」摆三步计划。时间线里**点开一步**，连「完整入参 + 返回」

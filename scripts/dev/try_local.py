@@ -9,7 +9,8 @@ import json
 import sys
 import time
 
-sys.path.insert(0, ".")
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 
 import urllib.request                                        # noqa: E402
 
@@ -17,6 +18,7 @@ from PIL import Image, ImageDraw                             # noqa: E402
 
 from core.infra import config
 from core.client import LLMClient                            # noqa: E402
+from pathlib import Path
 
 # 服务端真实 id
 with urllib.request.urlopen("http://127.0.0.1:8686/v1/models", timeout=5) as r:

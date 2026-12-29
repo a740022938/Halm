@@ -11,7 +11,7 @@ D:\agent-work\edit-chain-<时间戳>，跑完留着复查，脚本不自动删�
 ask/审批/授权直连下自动放行；每轮带看门狗，超时主动 stop。
 
 跑法（当前档 deepseek-flash，不碰 v4-pro）：
-    .\venv\Scripts\python.exe -X utf8 scripts\try_edit_chain_live.py
+    .\venv\Scripts\python.exe -X utf8 scripts/dev/try_edit_chain_live.py
 
 判据口径（沿用长程验收经验）：
   · 落盘以扫盘为准，ARTIFACT 事件卡数只作观察项；

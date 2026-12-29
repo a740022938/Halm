@@ -3,10 +3,12 @@ import copy
 import json
 import sys
 
-sys.path.insert(0, ".")
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 
 from core.infra import config
 from core.client import LLMClient                        # noqa: E402
+from pathlib import Path
 
 cfg = config.load()
 cfg["provider"] = "deepseek"                             # active() 靠这个键选家

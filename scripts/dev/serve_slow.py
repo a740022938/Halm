@@ -4,7 +4,7 @@
 这个服务把速度压到 2MB/s，20MB 的文件要下 10 秒，够看清每一次刷新。
 
 跑法：
-    python scripts/serve_slow.py 8799 20     # 端口 8799，造 20MB
+    python scripts/dev/serve_slow.py 8799 20     # 端口 8799，造 20MB
 
 支持 Range（要验续传），也支持 HEAD（下载器先探大小）。
 只用来验证，别拿它当正经服务。

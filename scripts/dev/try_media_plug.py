@@ -1,6 +1,6 @@
 """真机验收：多媒体工具箱插头。
 
-跑法：venv\\Scripts\\python.exe scripts\\try_media_plug.py
+跑法：venv\\Scripts\\python.exe scripts\\dev\\try_media_plug.py
 
 验两件事：
 1. 起程序那套加载流程后，mcp:media 的工具真进了工具表（数量 + 必填项对不对）

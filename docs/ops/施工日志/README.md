@@ -27,7 +27,7 @@
 | S7c-4 | `ui/` 拆 shell / views / widgets / dialogs / theme（29 件搬迁 · 114 条引用 · 新增形状护栏） | 已完成（167/167 全绿） | 12-29 09:40 | 12-29 11:10 | [S7c-4-界面五件套](S7c-4-界面五件套.md) |
 | S7c-5 | `core/phone/` 三拆（server / remote / static + netutil）· 新增手机形状护栏与源码路径活性护栏 | 已完成（169/169 全绿） | 12-29 11:20 | 12-29 12:05 | [S7c-5-手机层三拆](S7c-5-手机层三拆.md) |
 | S7c-6 | `mcp/manifests/` 侧车声明（5 份）+ 内核 `builtin_specs()` 改读 manifest、FALLBACK 兜底 | 已完成（170/170 全绿） | 12-29 12:20 | 12-29 13:05 | [S7c-6-插头侧车manifest](S7c-6-插头侧车manifest.md) |
-| S7c-7 | `scripts/` 按 dev / bench / shots / ops 归位 | 未开始 | | | |
+| S7c-7 | `scripts/` 四域**复核**归位：锚点一律 `parents[2]`（修 6 处指错 + 15 处 `insert(".")`）· 63 文件跑法路径校准 · `tests/` 三支手动脚本搬 `dev/` · `regress -Smoke` 路径修正 · 新增脚本形状护栏 10 项 | 已完成（176/176 全绿） | 12-29 19:10 | 12-29 20:05 | [S7c-7-scripts四域复核归位](S7c-7-scripts四域复核归位.md) |
 | S7c–S7n | 单一编排入口 → 引擎抽象（以 `docs/architecture/架构方案-v1.3-定稿-2026-12-29.md` §8 为准） | 未开始 | | | 逐段另立日志 |
 
 ## 使用规范

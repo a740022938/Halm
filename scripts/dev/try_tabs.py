@@ -7,13 +7,15 @@ import os
 import sys
 import time
 
-sys.path.insert(0, ".")
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 
 from core.infra import config
 import core.mcp as mcp                                     # noqa: E402
 import core.tools as tools                                 # noqa: E402
 from core.agent import Agent                               # noqa: E402
 from core.session import Session                           # noqa: E402
+from pathlib import Path
 
 d = config.data_dir()
 (d / "tabs-a.html").write_text("""<!doctype html><meta charset=utf-8><title>仓库A</title>

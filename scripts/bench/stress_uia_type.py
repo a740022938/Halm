@@ -7,8 +7,8 @@
 账本写 data/uia-type-stress.log，一行一轮，末尾对账。
 
 跑法（在项目根）：
-    venv\\Scripts\\python.exe scripts\\stress_uia_type.py
-    set N=40 & venv\\Scripts\\python.exe scripts\\stress_uia_type.py      # 改次数
+    venv\\Scripts\\python.exe scripts\\bench\\stress_uia_type.py
+    set N=40 & venv\\Scripts\\python.exe scripts\\bench\\stress_uia_type.py      # 改次数
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from core import desktop, uia                          # noqa: E402

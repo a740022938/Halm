@@ -5,7 +5,7 @@ Agent/Client 链路：模型正常动手，但验收判据故意不命中，回�
 把任务拦成 BLOCKED、发 GUARD 事件、摘要落拦截原因、发结束事件，而不是无限回炉烧额度。
 
 跑法：
-    .\venv\Scripts\python.exe -X utf8 scripts\try_cloud_guard_live.py
+    .\venv\Scripts\python.exe -X utf8 scripts/dev/try_cloud_guard_live.py
 
 口径：
   · 隔离会话/日志/自治账到临时目录跑完即清；产物落 D:\agent-work\cloud-guard-<时间戳>，留查。

@@ -5,7 +5,7 @@
 urllib + Range 请求就够，断了重跑会接着下，不会从头再来。
 
 跑法：
-    python scripts/dl_gguf.py <url> <目标路径>
+    python scripts/dev/dl_gguf.py <url> <目标路径>
 """
 from __future__ import annotations
 

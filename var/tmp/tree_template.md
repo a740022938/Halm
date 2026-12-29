@@ -14,9 +14,9 @@
 | 已对齐的新层 | `core/infra/`（L1，8 py）+ `core/agent/`（L3，9 py）+ `core/tools/_framework/`（7 py）+ `core/tools/<8 域>`（40 模块）+ `ui/`（五件套 46 py）+ `core/phone/`（server / remote / tokens / static + netutil）+ `mcp/manifests/`（5 份 json） |
 | 还散在 `core/` 根下的扁平模块 | 61 个 `.py`（agent 八件已归位） |
 | 工具注册数 | 85（静态 `@tool(` 定义数同为 85） |
-| 回归 | 175 脚本全绿（3 个环境噪声按机器状态跳过） |
+| 回归 | 176 脚本全绿（173 实跑 + 3 个环境噪声按机器状态跳过） |
 
-目标树 = **组装根 + 5 层（L1–L5）+ 用户插件位**。当前完成度 **6/6**——`core/infra/`（L1）、`core/agent/`（L3）、`core/tools/`（L2 全线：机制层 + 8 个能力域）、`ui/`（L4 五件套）、`core/phone/`（L4：server / remote / tokens / static）、`mcp/` manifest（S7c-6）已落地。剩下 `scripts/` 复核（S7c-7）这一刀收尾。后面每一刀见 §5。
+目标树 = **组装根 + 5 层（L1–L5）+ 用户插件位**。当前完成度 **7/7**——`core/infra/`（L1）、`core/agent/`（L3）、`core/tools/`（L2 全线：机制层 + 8 个能力域）、`ui/`（L4 五件套）、`core/phone/`（L4：server / remote / tokens / static）、`mcp/` manifest（S7c-6）已落地。S7c-7 的 `scripts/` 四域复核归位已收，S7c 到此 7/7 全收。后面每一刀见 §5。
 
 ---
 
@@ -60,8 +60,8 @@ D:\Halm\                       ← 组装根（唯一可执行入口）
 │
 ├── mcp/                        ← MCP 服务：manifests/<name>.json 一人一份声明 + 各 server 代码
 ├── tools/                      ← 用户插件位（不进框架，随时增删）
-├── tests/                      ← 回归（175 脚本，不许删）
-├── scripts/                    ← dev / bench / shots / ops
+├── tests/                      ← 回归（176 脚本，不许删）
+├── scripts/                    ← 手动脚本四域（97 支）：dev / bench / shots / ops
 ├── docs/                       ← architecture / guides / ops / archive / personas
 ├── assets/                     ← icons / brand / shots
 ├── config/                     ← defaults.json / config.json / archive
@@ -93,7 +93,7 @@ D:\Halm\                       ← 组装根（唯一可执行入口）
 | `ui/shell` + `ui/views` | ✅ 根下只剩 `__init__.py`；五件套 22 / 6 / 12 / 5 / 1，`window/`、`panels/` 已删 | **已完成**（S7c-4） |
 | `core/phone/` | ✅ 落位：`server.py` / `remote.py` / `tokens.py` / `static/page.py`，`netutil.py` 留根共用 | **已完成**（S7c-5 + S7b-4） |
 | `mcp/manifests/<name>.json` | ✅ 5 份声明（browser / disk / beer / demo / freedl），`mcpcfg.builtin_specs()` 读 manifest、缺一台退回 FALLBACK；`media` 与 `sites` 显式豁免 | **已完成**（S7c-6） |
-| `scripts/{dev,bench,shots,ops}` | 已按类分好 | 基本对齐，待复核（S7c-7） |
+| `scripts/{dev,bench,shots,ops}` | 已按类分好 + 锚点/跑法复核（S7c-7） | 对齐 |
 | `core/runtime/` | 能力现在分散在 `engine.py`（已进 infra）/ `jobs.py` / `flows.py` / `execenv.py` | 设计期，S7d 再动 |
 
 ---
@@ -121,13 +121,13 @@ __PHONE__
 | S7c-4 ✅ | `ui/` 拆 shell/views/widgets/dialogs/theme | 中（29 件搬迁 / 114 条引用） | 167/167 + 形状护栏 24 项 |
 | S7c-5 ✅ | `core/phone/` 三拆（server / remote / static） | 低（1 件搬迁 / 4 处引用） | 169/169 + 手机形状护栏 11 项 |
 | S7c-6 ✅ | `mcp/manifests/<name>.json`（5 份声明 + 内核改读 manifest） | 低（零搬码） | 170/170 + manifest 护栏 102 项 |
-| S7c-7 | `scripts/` 复核归位 | 低 | 启动器/脚本路径测试全绿 |
+| S7c-7 | `scripts/` 复核归位（锚点 parents[2] · 跑法校准 · 护栏 10 项） | 低 | 已完成（176/176 全绿） |
 
 **每刀三条硬规矩**
 
 1. 一律 `git mv`，保留历史；批量改引用走 **AST**，禁止正则（正则会把 `from core import a, b, c` 整行误判）。
 2. 批量写盘一律 `read_bytes / write_bytes`，**不碰换行符**。本项目 LF/CRLF 混用，Python 默认文本写盘会把 LF 写成 CRLF，直接制造整文件假 diff。
-3. 提交前 `git diff --stat` 必须与预期量级吻合；回归必须全绿才算过（当前 175 脚本）。
+3. 提交前 `git diff --stat` 必须与预期量级吻合；回归必须全绿才算过（当前 176 脚本）。
 
 ---
 

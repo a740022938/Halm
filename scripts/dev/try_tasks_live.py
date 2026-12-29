@@ -9,7 +9,7 @@
 
 会真的开记事本、打字、按 Ctrl+A/C、读剪贴板，跑完把记事本关掉。
 
-跑法：venv\\Scripts\\python.exe scripts\\try_tasks_live.py
+跑法：venv\\Scripts\\python.exe scripts\\dev\\try_tasks_live.py
 """
 import sys
 import time

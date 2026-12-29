@@ -1,6 +1,6 @@
 """真机验收：多媒体产物从工具回执一路走到对话流里的卡。
 
-跑法：venv\\Scripts\\python.exe scripts\\try_media_card.py
+跑法：venv\\Scripts\\python.exe scripts\\dev\\try_media_card.py
 
 验的是**真链路**，不是摆件：
   真 MCP 插头 → 真跑裁边框 → _exec_one → 卡记账 → ChatView 里真有那张卡

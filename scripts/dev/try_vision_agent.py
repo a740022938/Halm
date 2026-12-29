@@ -7,7 +7,8 @@ import io
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 
 from PIL import Image, ImageDraw                           # noqa: E402
 
@@ -15,6 +16,7 @@ from core import attach
 from core.infra import config
 from core.agent import Agent                                # noqa: E402
 from core.session import Session                            # noqa: E402
+from pathlib import Path
 
 # 画的不是普通数字，是"两个圆圈 + 一个三角"，逼它真看图
 img = Image.new("RGB", (320, 160), "white")

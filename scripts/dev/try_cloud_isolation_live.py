@@ -13,7 +13,7 @@ r"""云端（deepseek-flash）验收隔离专项压测：本轮独立子目录 +
 D:\agent-work\cloud-iso-<时间戳> 供查。ask/审批/授权自动放行；单轮看门狗 240s。
 
 跑法：
-    .\venv\Scripts\python.exe -X utf8 scripts\try_cloud_isolation_live.py
+    .\venv\Scripts\python.exe -X utf8 scripts/dev/try_cloud_isolation_live.py
 """
 from __future__ import annotations
 

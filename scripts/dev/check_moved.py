@@ -16,7 +16,7 @@
 用法：
 
     # 老样子长这样：把 HEAD~1 的 agent.py 拆成「新 agent.py + agent_prompt.py」
-    venv\\Scripts\\python.exe scripts\\check_moved.py --rev HEAD~1 `
+    venv\\Scripts\\python.exe scripts\\dev\\check_moved.py --rev HEAD~1 `
         --old core/agent.py --new core/agent.py --new core/agent_prompt.py `
         --reexport core/agent.py:Agent,jobs_brief,wire_message,images_text,_groups_for,_ui_args
 

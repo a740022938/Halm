@@ -3,7 +3,7 @@ import json
 import os
 import shutil
 
-P = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+P = os.path.join(str(ROOT),
                  "config", "config.json")
 
 with open(P, encoding="utf-8") as f:

@@ -3,7 +3,7 @@
 造一个白底黑大字的小窗，存一份「坐标故意写错」的流程，跑给你看报告长什么样。
 不碰你的记事本、不乱点别的地方——全程只在这个自造窗口上。
 
-跑法：venv\\Scripts\\python.exe scripts\try_heal_live.py
+跑法：venv\\Scripts\\python.exe scripts/dev/try_heal_live.py
 """
 import sys
 import time

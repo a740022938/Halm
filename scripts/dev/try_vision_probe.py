@@ -6,7 +6,7 @@
 两轮各自独立发图，不依赖后端多轮记忆。不走自治 Runtime，不挂工具。
 
 跑法：
-    .\\venv\\Scripts\\python.exe -X utf8 scripts\\try_vision_probe.py
+    .\\venv\\Scripts\\python.exe -X utf8 scripts\\dev\\try_vision_probe.py
 """
 from __future__ import annotations
 
@@ -15,12 +15,14 @@ import io
 import sys
 import time
 
-sys.path.insert(0, ".")
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 
 from PIL import Image, ImageDraw, ImageFont, ImageFilter  # noqa: E402
 
 from core.infra import config
 from core.client import LLMClient                     # noqa: E402
+from pathlib import Path
 
 FONT = "C:/Windows/Fonts/arial.ttf"
 DIGITS = "3916"

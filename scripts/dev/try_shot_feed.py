@@ -8,13 +8,15 @@ import string
 import sys
 import time
 
-sys.path.insert(0, ".")
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 
 from core.infra import config
 import core.mcp as mcp                                     # noqa: E402
 import core.tools as tools                                 # noqa: E402
 from core.agent import Agent                               # noqa: E402
 from core.session import Session                           # noqa: E402
+from pathlib import Path
 
 # 随机页面：模型绝无可能"记得"它的样子，答对只能是真看见了图
 code = "".join(random.choice(string.ascii_uppercase + string.digits) for _ in range(6))

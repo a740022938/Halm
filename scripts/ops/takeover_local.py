@@ -2,10 +2,12 @@
 import copy
 import sys
 
-sys.path.insert(0, ".")
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 
 from core import discover
 from core.infra import config
+from pathlib import Path
 
 cfg = config.load()
 prov = cfg["providers"]["local"]

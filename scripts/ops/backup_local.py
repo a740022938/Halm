@@ -6,8 +6,8 @@
   halm-<时间戳>-files.zip   工作区代码快照（含未提交改动，排除 venv/data/runtime）
 
 用法：
-  venv\\Scripts\\python.exe scripts\\backup_local.py
-  venv\\Scripts\\python.exe scripts\\backup_local.py --out D:\\备份\\halm
+  venv\\Scripts\\python.exe scripts\\ops\\backup_local.py
+  venv\\Scripts\\python.exe scripts\\ops\\backup_local.py --out D:\\备份\\halm
 
 恢复：
   git clone <bundle 文件> <目录>        # 拉回完整历史和分支

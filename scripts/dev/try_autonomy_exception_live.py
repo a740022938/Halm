@@ -5,7 +5,7 @@ r"""自治长程任务异常链路回归：断连 / 护栏触顶 / 产物被删 
 对齐 Runtime 实际碰到的接口。
 
 跑法：
-    .\venv\Scripts\python.exe -X utf8 scripts\try_autonomy_exception_live.py
+    .\venv\Scripts\python.exe -X utf8 scripts/dev/try_autonomy_exception_live.py
 
 口径：
   · 数据目录 / 自治账 / 项目卡改道临时夹，跑完清；证据 report.json 落

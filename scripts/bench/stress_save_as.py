@@ -7,8 +7,8 @@
 每轮都换一个文件名，避免撞上「确认另存为」的覆盖提示。
 
 跑法（项目根）：
-    venv\\Scripts\\python.exe scripts\\stress_save_as.py
-    set N=5 & venv\\Scripts\\python.exe scripts\\stress_save_as.py
+    venv\\Scripts\\python.exe scripts\\bench\\stress_save_as.py
+    set N=5 & venv\\Scripts\\python.exe scripts\\bench\\stress_save_as.py
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from core import desktop, flows                    # noqa: E402

@@ -3,7 +3,8 @@ import io
 import sys
 import time
 
-sys.path.insert(0, ".")
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 
 from PIL import Image, ImageDraw                             # noqa: E402
 
@@ -12,6 +13,7 @@ from core.infra import config
 import core.tools as tools                                  # noqa: E402
 from core.agent import Agent                                 # noqa: E402
 from core.session import Session                             # noqa: E402
+from pathlib import Path
 
 img = Image.new("RGB", (320, 140), "white")
 d = ImageDraw.Draw(img)

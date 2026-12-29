@@ -4,7 +4,7 @@
 「测试全绿、进程退出却 0xC0000005」的问题（以前真踩过：界面里初始化 OCR 引擎，
 之后退出必崩）。这类毛病只有「真窗口 + 真模型 + 正常退出」这条路看得见。
 
-    .\\venv\\Scripts\\python.exe -X utf8 scripts\\try_smoke_live.py
+    .\\venv\\Scripts\\python.exe -X utf8 scripts\\dev\\try_smoke_live.py
 
 它自己再起一个子进程跑界面，父进程只看子进程的**退出码**——
 崩溃发生在解释器收尾阶段时，只有外部进程看得见。

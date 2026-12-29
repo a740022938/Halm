@@ -4,10 +4,12 @@ import json
 import shutil
 import sys
 
-sys.path.insert(0, ".")
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 
 from core import discover
 from core.infra import config
+from pathlib import Path
 
 P = "config/config.json"
 cfg = config.load()

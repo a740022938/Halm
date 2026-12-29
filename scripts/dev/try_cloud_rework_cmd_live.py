@@ -9,7 +9,7 @@ D:\agent-work\cloud-rework-cmd-<时间戳>，留查不自动删。ask/审批/授
 单轮看门狗 240s，max_steps=12，回炉上限沿用护栏默认 5。
 
 跑法：
-    .\venv\Scripts\python.exe -X utf8 scripts\try_cloud_rework_cmd_live.py
+    .\venv\Scripts\python.exe -X utf8 scripts/dev/try_cloud_rework_cmd_live.py
 
 口径：
   · 回炉是否触发是观察项；终态 DONE、sum.txt 总和正确、nums.txt 未改、无异常为硬判据。

@@ -403,11 +403,11 @@ $smokeName = $null
 if ($Smoke) {
     Write-Host ""
     Write-Host "— 真机冒烟（真窗口 + 真模型 + 看退出码）—" -ForegroundColor Cyan
-    $smokePy = Join-Path $root "scripts\try_smoke_live.py"
+    $smokePy = Join-Path $root "scripts\dev\try_smoke_live.py"
     $smokeOut = & $py -X utf8 $smokePy 2>&1
     $smokeCode = $LASTEXITCODE
     $smokeTail = (@($smokeOut) | Where-Object { "$_".Trim() } | Select-Object -Last 1)
-    $smokeName = "scripts\try_smoke_live.py"
+    $smokeName = "scripts\dev\try_smoke_live.py"
     if ($smokeCode -ne 0) {
         $bad += $smokeName
         Write-Host ("  FAIL  {0}  {1}" -f $smokeName, $smokeTail) -ForegroundColor Red

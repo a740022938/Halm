@@ -5,7 +5,7 @@ r"""云端（deepseek-flash）自治长程闭环压测：一条多文件多步�
 D:\agent-work\cloud-longrun-<时间戳>，跑完留查不自动删。
 
 跑法：
-    .\venv\Scripts\python.exe -X utf8 scripts\try_cloud_longrun_live.py
+    .\venv\Scripts\python.exe -X utf8 scripts/dev/try_cloud_longrun_live.py
 
 口径：
   · 服务商强制 deepseek（云端 flash）；离线则跳过退 0，不回落本地。

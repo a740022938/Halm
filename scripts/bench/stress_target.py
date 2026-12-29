@@ -8,7 +8,7 @@
   HIT   被打中（详情是累计次数）
   MOVE  自己搬家（详情是 第几次搬家 x,y 宽x高）
 
-用法：venv\\Scripts\\python.exe scripts\\stress_target.py
+用法：venv\\Scripts\\python.exe scripts\\bench\\stress_target.py
 """
 import random
 import sys
@@ -18,7 +18,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 LOG = ROOT / "data" / "stress-move.log"
 
 HOP_EVERY = 5          # 每被打中几次就搬一次家

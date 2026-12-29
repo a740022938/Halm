@@ -4,12 +4,14 @@ import copy
 import io
 import sys
 
-sys.path.insert(0, ".")
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
 
 from PIL import Image, ImageDraw                             # noqa: E402
 
 from core.infra import config
 from core.client import LLMClient, ModelError                 # noqa: E402
+from pathlib import Path
 
 # 画一张只有数字的图，答对才算真看见（猜不出来）
 img = Image.new("RGB", (240, 120), "white")

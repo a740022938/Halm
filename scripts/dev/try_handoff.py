@@ -4,7 +4,7 @@
 （路径越界），看它是不是换 shell 真读到，而不是原样重试或者直接报"做不到"。
 
 判定只看硬证据：最后答案里有没有文件真内容。
-跑法：venv\\Scripts\\python.exe scripts\\try_handoff.py
+跑法：venv\\Scripts\\python.exe scripts\\dev\\try_handoff.py
 """
 import sys
 import time

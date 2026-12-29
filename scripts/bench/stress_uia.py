@@ -7,7 +7,7 @@
 顺便测第二件事：COM 是线程本地资源，Scheduler 在自己的线程里第一次用控件树，
 必须能自己初始化并活下来（跨线程 50 次不崩）。
 
-跑法：venv\\Scripts\\python.exe scripts\\stress_uia.py
+跑法：venv\\Scripts\\python.exe scripts\\bench\\stress_uia.py
 账本：data\\uia-stress.log（每次一行） / data\\uia-fg.log（前台采样）
 """
 from __future__ import annotations

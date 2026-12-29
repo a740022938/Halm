@@ -4,7 +4,7 @@
 目标窗口是单独一个进程起的「看图测试台」，被点中会往文件里记一笔——
 所以「中没中」看的是文件，不是模型自己怎么说。
 
-跑法：venv\\Scripts\\python.exe scripts\\try_see_live.py
+跑法：venv\\Scripts\\python.exe scripts\\dev\\try_see_live.py
 """
 import subprocess
 import sys

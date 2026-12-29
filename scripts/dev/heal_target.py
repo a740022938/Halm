@@ -10,7 +10,7 @@
 
 如果流程报「全成」而账本只有 MISS，就说明它在瞎报成功。
 
-用法：venv\\Scripts\\python.exe scripts\\heal_target.py
+用法：venv\\Scripts\\python.exe scripts\\dev\\heal_target.py
 """
 import random
 import sys
@@ -19,7 +19,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 LOG = ROOT / "data" / "heal-target.log"
 
 BW, BH = 200, 80          # 按钮大小

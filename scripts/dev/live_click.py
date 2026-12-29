@@ -1,8 +1,8 @@
 """在活着的界面上点一下再截图，给验收留证。
 
 用法：
-  python scripts\\live_click.py 930 105 live-2.png            # 点 Halm 的图上坐标
-  python scripts\\live_click.py 930 105 live-2.png 看跑到哪了  # 换窗口
+  python scripts\\dev\\live_click.py 930 105 live-2.png            # 点 Halm 的图上坐标
+  python scripts\\dev\\live_click.py 930 105 live-2.png 看跑到哪了  # 换窗口
 必须同一个进程里先 screen_shot 定原点，再 mouse_act——分两次调用坐标会错位。
 """
 import json
