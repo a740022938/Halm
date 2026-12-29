@@ -564,15 +564,21 @@ QTextBrowser#reasonBody {{ background:transparent; border:none;
                            border-left:2px solid {c['hr']}; border-radius:0;
                            padding:2px 10px; color:{c['muted']}; font-size:12px; }}
 
-/* 工具时间线：跟着回答往下走的一串步骤，默认收成一行 */
-QPushButton#stepHead {{ background:transparent; border:none; color:{c['muted']};
-                        font-size:12px; padding:2px 0; text-align:left; }}
-QPushButton#stepHead:hover {{ color:{c['accent']}; }}
-QPushButton#stepHead[state="run"] {{ color:{c['warn']}; }}
-QPushButton#stepHead[state="done"] {{ color:{c['ok']}; }}
+/* 工具时间线：跟着回答往下走的一串步骤，默认收成一行胶囊。
+   左边那 22px 是给折叠头自绘的状态点留的位（QSS 画不了圆点）。 */
+QPushButton#stepHead {{ background:{c['card_bg']}; border:1px solid {c['border']};
+                        border-radius:8px; color:{c['muted']}; font-size:12px;
+                        padding:6px 10px; text-align:left; }}
+QPushButton#stepHead:hover {{ background:{c['ghost_bg']}; border-color:{c['card_border']};
+                              color:{c['fg']}; }}
+QPushButton#stepHead[state="run"] {{ color:{c['ghost_fg']}; }}
+QPushButton#stepHead[state="done"] {{ color:{c['ghost_fg']}; }}
 QPushButton#stepHead[state="fail"] {{ color:{c['err']}; }}
 QLabel#stepHead {{ background:transparent; font-size:12px; padding:2px 0; }}
-QLabel#stepLine {{ background:transparent; padding:1px 0; }}
+QLabel#stepLine {{ background:transparent; padding:2px 0; font-size:12px; }}
+/* 一步一行：悬停给整行一点底色，提示「这一行能点开看详情」 */
+QWidget#stepRow {{ background:transparent; border-radius:6px; }}
+QWidget#stepRow:hover {{ background:{c['ghost_bg']}; }}
 
 /* 顶上那一条：灯 + 模型 + 本轮进度 + 停止。
    原来是一块带框的面板（panel 底 + 描边 + 8px 圆角 + 38px 高），横在窗顶像第二个

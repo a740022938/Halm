@@ -17,7 +17,7 @@ import time
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import (QBrush, QColor, QLinearGradient, QPainter,
                            QPainterPath, QPen)
-from PySide6.QtWidgets import (QLabel, QPushButton,
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QPushButton,
                                QVBoxLayout, QWidget)
 
 from core import toolnames
@@ -27,6 +27,10 @@ from ui.widgets.tool_detail import ToolDetail, brief
 
 def _esc(s) -> str:
     return html.escape(str(s or ""))
+
+
+DOT_X = 9.0          # 折叠头那颗状态点的左边缘：跟导轨那一列的节奏对齐
+DOT_TEXT_DX = 22     # 文字从点右边起笔
 
 
 class ShimmerHead(QPushButton):
@@ -47,9 +51,15 @@ class ShimmerHead(QPushButton):
         super().__init__(*args, **kwargs)
         self._phase = -0.15              # 起点在文字左边外面一点，不空等
         self._running = False
+        self._open = False               # 开合箭头朝哪边，由 Timeline 告诉它
         self._anim = QTimer(self)
         self._anim.setInterval(33)       # 30fps：再高看不出差别，还白烧 CPU
         self._anim.timeout.connect(self._advance)
+
+    def set_open_state(self, on: bool) -> None:
+        if on != self._open:
+            self._open = bool(on)
+            self.update()
 
     def set_running(self, on: bool) -> None:
         on = bool(on)
@@ -72,12 +82,22 @@ class ShimmerHead(QPushButton):
         self.update()
 
     def paintEvent(self, event) -> None:
-        # 背景是 transparent + 无边框（见 #stepHead 的 QSS），样式表那边
-        # 没有东西要画。不调 drawControl：它内部设的裁剪不会还原，
-        # 后面 fillPath 画出来会被裁掉——踩过一次，症状是"代码全对但屏幕没反应"。
+        # 底是胶囊（自绘，不调 drawControl：它内部设的裁剪不会还原，
+        # 后面 fillPath 画出来会被裁掉——踩过一次，症状是"代码全对但屏幕没反应"）。
         p = QPainter(self)
+        self._draw_bg(p)
         self._draw_text(p)
         p.end()
+
+    def _draw_bg(self, p: QPainter) -> None:
+        """胶囊底：卡面 + 细描边 + 悬停亮一档。QSS 画的背景在这儿用不上，
+        因为 paintEvent 整个接管了，所以底色得自己来。"""
+        c = theme.colors()
+        p.setRenderHint(QPainter.Antialiasing, True)
+        r = self.rect().adjusted(0, 0, -1, -1)
+        p.setPen(QPen(QColor(c.get("card_border" if self.underMouse() else "border")), 1))
+        p.setBrush(QColor(c.get("ghost_bg") if self.underMouse() else c.get("card_bg")))
+        p.drawRoundedRect(r, 8, 8)
 
     def _base_color(self) -> QColor:
         """本色字：必须和 QSS 的规则完全一样，否则自绘这一遍颜色不对。
@@ -100,8 +120,28 @@ class ShimmerHead(QPushButton):
         rect = self.contentsRect()
         flags = int(Qt.AlignLeft | Qt.AlignVCenter)
 
+        # 状态点画在折叠头自己身上：QSS 画不了圆点，而这颗点是「这轮跑成什么样」
+        # 的第一眼信息，不能只靠字色说。文字整体右移，给点让位。
+        c = theme.colors()
+        st = self.property("state") or "run"
+        dot = {"run": c.get("warn"), "done": c.get("ok"),
+               "fail": c.get("err")}.get(st) or c.get("muted")
+        p.setRenderHint(QPainter.Antialiasing, True)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(dot))
+        cy = self.height() / 2.0
+        p.drawEllipse(int(DOT_X), int(cy - 3), 6, 6)
+
+        rect = rect.translated(DOT_TEXT_DX, 0)
+        p.setRenderHint(QPainter.Antialiasing, False)
+
         p.setPen(QPen(self._base_color()))
         p.drawText(rect, flags, text)
+        # 开合箭头钉在行尾：跟着文字跑的话，字数一变它就跟着乱窜，
+        # 而它表达的是「这整行能点开」，属于行尾的固定装饰。
+        p.setPen(QPen(QColor(c.get("muted"))))
+        p.drawText(self.contentsRect(), int(Qt.AlignRight | Qt.AlignVCenter),
+                   "　▾" if self._open else "　▸")
         if not self._running:
             return
 
@@ -134,6 +174,60 @@ class ShimmerHead(QPushButton):
         self.update()
 
 
+class Rail(QWidget):
+    """步骤左侧那一列：一根竖线 + 一颗状态点。
+
+    **为什么不把点写在文字里。** 点写在富文本里就是「一个字符」，宽度、行高、
+    与下一行的连接线全都不受控——而时间线要的恰恰是「这些点串在一条线上」。
+    所以这一列自己画：竖线取 `border` 色，点在正中，颜色只表示状态
+    （琥珀=在跑、绿=成了、红=失败）。首末两行只画半截线，免得线头悬在半空。
+    """
+
+    W = 18          # 这一列的宽：线 1px + 点左右各留 7px
+    R = 3.4         # 点半径
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedWidth(self.W)
+        self._state = "run"
+        self._first = True
+        self._last = True
+        self._dot_y = None          # 由行告诉它点头在哪（摊开详情后不能落进详情中间）
+
+    def set_state(self, state: str) -> None:
+        self._state = state
+        self.update()
+
+    def set_dot_y(self, y: float) -> None:
+        if y and y != self._dot_y:
+            self._dot_y = float(y)
+            self.update()
+
+    def set_ends(self, first: bool, last: bool) -> None:
+        self._first, self._last = bool(first), bool(last)
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        c = theme.colors()
+        col = {"run": c.get("warn"), "ok": c.get("ok"),
+               "err": c.get("err")}.get(self._state) or c.get("muted")
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        x = self.W / 2.0
+        y = self._dot_y if self._dot_y is not None else self.height() / 2.0
+        # 竖线：默认整根，首行砍上半截、末行砍下半截（都从点那儿砍）
+        p.setPen(QPen(QColor(c.get("card_border") or c.get("border")), 1))
+        top = y if self._first else 0.0
+        bot = y if self._last else float(self.height())
+        if bot - top >= 1:
+            p.drawLine(int(x), int(top), int(x), int(bot))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(col))
+        p.drawEllipse(int(x - self.R), int(y - self.R),
+                      int(self.R * 2), int(self.R * 2))
+        p.end()
+
+
 class StepLine(QWidget):
     """一步：一行摘要（圆点 + 中文名 + 英文 id + 参数 + 耗时），点开是完整入参与返回。
 
@@ -147,6 +241,7 @@ class StepLine(QWidget):
 
     def __init__(self, name: str, args: dict = None, parent=None):
         super().__init__(parent)
+        self.setObjectName("stepRow")
         self.setCursor(Qt.PointingHandCursor)
         self._name = name
         self._cn = toolnames.zh(name) or name
@@ -157,9 +252,18 @@ class StepLine(QWidget):
         self._cost = 0.0
         self._open = False
 
-        v = QVBoxLayout(self)
-        v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(1)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(6)
+
+        # 左边那一列是导轨（竖线 + 状态点），右边才是字。
+        self.rail = Rail(self)
+        h.addWidget(self.rail)
+
+        col = QVBoxLayout()
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(1)
+        h.addLayout(col, 1)
 
         self.head = QLabel("")
         self.head.setObjectName("stepLine")
@@ -168,11 +272,11 @@ class StepLine(QWidget):
         self.head.setTextInteractionFlags(Qt.TextSelectableByMouse)
         if self._full:
             self.head.setToolTip(f"{name}\n{self._full}")
-        v.addWidget(self.head)
+        col.addWidget(self.head)
 
         self.detail = ToolDetail(name, args or {})
         self.detail.setVisible(False)
-        v.addWidget(self.detail)
+        col.addWidget(self.detail)
 
         self._paint()
 
@@ -181,28 +285,40 @@ class StepLine(QWidget):
         col = {"run": c.get("warn"), "ok": c.get("ok"),
                "err": c.get("err")}.get(self._state) or c.get("muted")
         cost = "…" if self._state == "run" else f"{self._cost:.1f}s"
-        out = (f'<span style="color:{col}">●</span>&nbsp;&nbsp;'
-               f'<b>{_esc(self._cn)}</b>&nbsp;&nbsp;'
+        # 点在导轨上（见 Rail），文字里不再放「●」：点要跟下一行串在同一条线上。
+        # 失败那一步把耗时染红——红=出事了，这一行得让人一眼挑出来。
+        out = (f'<b>{_esc(self._cn)}</b>&nbsp;&nbsp;'
                f'<span style="color:{c.get("muted")};font-size:11px">'
                f'{_esc(self._name)}</span>')
         if self._brief:
             out += (f'&nbsp;&nbsp;<span style="color:{c.get("args")};'
                     f'font-size:11px">{_esc(self._brief)}</span>')
-        out += (f'<span style="color:{c.get("muted")};font-size:11px">'
+        ccol = col if self._state == "err" else c.get("muted")
+        out += (f'<span style="color:{ccol};font-size:11px">'
                 f'&nbsp;&nbsp;{cost}</span>')
         # 收起的箭头放行尾：扫一眼就知道这一行还能点
         out += (f'<span style="color:{c.get("muted")};font-size:10px">'
                 f'&nbsp;&nbsp;{"▾" if self._open else "▸"}</span>')
         self.head.setText(out)
+        self.rail.set_state(self._state)
 
     def mousePressEvent(self, event) -> None:
         self.set_open(not self._open)
         super().mousePressEvent(event)
 
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        # 点头跟着第一行文字走：详情一摊开，整行变高，点要是还居中就会跑到详情中间去
+        self.rail.set_dot_y(self.head.geometry().center().y())
+
     def set_open(self, on: bool) -> None:
         self._open = bool(on)
         self.detail.setVisible(self._open)
         self._paint()
+        QTimer.singleShot(0, self._recenter)
+
+    def _recenter(self) -> None:
+        self.rail.set_dot_y(self.head.geometry().center().y())
 
     def finish(self, ok: bool, elapsed: float = 0.0, output: str = "") -> None:
         """收工。`output=None` 是一个特殊取值 = 这条返回没存（历史回放），详情会直说。"""
@@ -269,7 +385,13 @@ class Timeline(QWidget):
         self._lines[call_id] = line
         self._order.append(call_id)
         self._done = False
+        self._relink()                  # 新的末尾会把上一行的下半截线收起来
         self.set_open(True)              # 跑的时候摊开，让人看见它在动
+
+    def _relink(self) -> None:
+        """导轨首末：第一行不画上半截线、最后一行不画下半截线。"""
+        for i, k in enumerate(self._order):
+            self._lines[k].rail.set_ends(i == 0, i == len(self._order) - 1)
 
     def finish(self, call_id: str, ok: bool, elapsed: float = 0.0, output: str = "") -> None:
         line = self._lines.get(call_id)
@@ -318,6 +440,7 @@ class Timeline(QWidget):
     def set_open(self, on: bool) -> None:
         self._open = bool(on)
         self.body.setVisible(self._open)
+        self.head.set_open_state(self._open)
         self._head_text()
 
     # ---------- 外观 ----------
@@ -339,8 +462,7 @@ class Timeline(QWidget):
             self.head.style().polish(self.head)
         word = "用过" if self._done else "正在跑"
         tail = f" · {bad} 步失败" if bad else ""
-        self.head.setText(f"{word} {n} 个工具 · {span:.1f}s{tail}"
-                          f"　{'▾' if self._open else '▸'}")
+        self.head.setText(f"{word} {n} 个工具 · {span:.1f}s{tail}")
         if self._done:
             self._clock.stop()
         elif not self._clock.isActive():

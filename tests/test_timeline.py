@@ -24,6 +24,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")      # 不弹窗
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from PySide6.QtCore import Qt                                 # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel            # noqa: E402
 
 from core import toolnames                                    # noqa: E402
@@ -124,6 +125,30 @@ def main() -> int:
     tl._open = True
     tl.toggle()
     ok(not tl._open and not tl.body.isVisible(), "能手动收起")
+
+    print("— 导轨（左那一列点）—")
+
+    tl3 = Timeline()
+    tl3.add_call("read_file", {"path": "a"}, "e1")
+    tl3.add_call("read_file", {"path": "b"}, "e2")
+    l1, l2 = tl3._lines["e1"], tl3._lines["e2"]
+    ok(l1.rail._first and not l1.rail._last, "首行导轨只画下半截线")
+    ok(l2.rail._last and not l2.rail._first, "末行导轨只画上半截线")
+    ok(l1.head.text().count("●") == 0, "点画在导轨上，不再塞进文字里")
+    tl3.finish("e1", False, 1.0)
+    ok(l1.rail._state == "err" and l2.rail._state == "run", "导轨那点跟着行状态变色")
+    l1.set_open(True)
+    tl3.setAttribute(Qt.WA_DontShowOnScreen, True)
+    tl3.show()
+    tl3.resize(600, 240)
+    app.processEvents()
+    ok(l1.rail._dot_y is not None
+       and abs(l1.rail._dot_y - l1.head.geometry().center().y()) <= 2,
+       f"摊开详情后点仍钉在行首（点 y={l1.rail._dot_y}，行首中心 y="
+       f"{l1.head.geometry().center().y()}）")
+    tl3.hide()
+    ok(not tl3.head.text().endswith("▾") and not tl3.head.text().endswith("▸"),
+       "开合箭头不在文字里：钉在行尾自己画")
 
     print("— 落到这条回答上 —")
 
