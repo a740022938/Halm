@@ -68,7 +68,8 @@
 | S7m-2c-2 | 引擎管理器：`manager.py`（激活指针/切版/回滚/删旧版，server_path 由 tag-variant+binary 推导）+ `runtime.py`（manifest+指针 → supervisor Service，起用真实 server_path 留句柄、health 探活、stop 握句柄关） | 已完成（test_engine_manager 20/20、test_engine_runtime 10/10 含真起真停冒烟；目标子集 9 支全绿） | 12-30 04:40 | 05:00 | [S7m-2c-2-引擎管理器](S7m-2c-2-引擎管理器.md) |
 | S7m-2c-3 | 引擎页：一台引擎一张卡（灯 + 胶囊 + 计时 + 起停、元信息 grid、参数摘要、版本抽屉），参数照清单 `params` 段长表单落 `engines/<name>/params.json`；`params.py`/`overview.py` 两个新内核件；页面上下两段（自管引擎 / 外部启动器）；顺手修「每 2s 重扫整个引擎目录算大小」的 IO 坑 | 已完成（test_engine_params 54 项、test_engine_center 38 项；目标子集 11 支全绿 17s；全量 **203 支全绿 447s**） | 12-30 05:05 | 05:45 | [S7m-2c-3-引擎页](S7m-2c-3-引擎页.md) |
 | S7m-2c-4a | 发布源：manifest 加 `release` 段（repo/tag_re/资产模板/variant/镜像）+ `release.py`（问上游最新版 → 排镜像 → 多资产**合并**装一版）；真机问出 llama b13806（748MB 两包）与 sd master-1352-400a530（985MB 两包）；踩到「llama 的 build 全标 prerelease，按预发布筛就一个不剩」与「sd 资产名用 tag 尾段」两个真坑 | 已完成（test_engine_release 45 项；目标子集 12 支全绿 31s） | 12-30 05:50 | 06:40 | [S7m-2c-4a-发布源](S7m-2c-4a-发布源.md) |
-| S7m-2c-4b…S7m-2n | 引擎管理后续：界面接上装/升级（新版本行 + 进度条 + 限流保护）+ registry 合并展示 + 模型下载页 + 迁移 start-model.ps1/presets.json 两个真实预设 + EngineProcess 接 supervisor + `fire_tracked` 弃 pid-diff 改握句柄；再 S7n Mixin 迁 views / S8 稳定期 | 未开始 | | | 逐段另立日志 |
+| S7m-2c-4b | 界面接上装/升级：卡上多一条「上游」（tag + 大小 + 有新版本/已是这版/已装过），点「安装」后台下完解好、3px 条 + 百分比 + 速度看得见，装完只装不切；顶部加「检查更新」；开页只问一次上游（GitHub 60 次/小时，不跟 2s 心跳）；`overview.describe()` 带出 `release` 才真正接上这条线 | 已完成（test_engine_center 38→61 项；目标子集 12 支全绿 30s；全量 **204 支全绿 451s**；真件深浅两张含「下载 61%」形态） | 12-30 06:50 | 07:20 | [S7m-2c-4b-界面接上装与升级](S7m-2c-4b-界面接上装与升级.md) |
+| S7m-2c-5…S7m-2n | 引擎管理后续：registry 合并展示 + 模型下载页 + 迁移 start-model.ps1/presets.json 两个真实预设 + EngineProcess 接 supervisor + `fire_tracked` 弃 pid-diff 改握句柄；再 S7n Mixin 迁 views / S8 稳定期 | 未开始 | | | 逐段另立日志 |
 | 下载页 | 壳内视图聚合 FreeDL：FreeDL 继续当外挂下载引擎，壳里加一页聚合任务列表/进度/历史/统一入口——「在壳里管、底层仍是 FreeDL」，不 re-implement；排期在 S7m 引擎线收口之后 | 待排期 | | | 独立立日志 |
 ## 使用规范
 

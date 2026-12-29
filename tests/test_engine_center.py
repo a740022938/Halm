@@ -25,7 +25,7 @@ app = QApplication([])
 
 from core.infra.engine import params as pm                     # noqa: E402
 from core.infra.engine.manager import EngineManager            # noqa: E402
-from ui.dialogs.engine_center import EngineCenter              # noqa: E402
+from ui.dialogs.engine_center import EngineCenter, _CheckReleases  # noqa: E402
 from ui.dialogs.engine_params import ParamsDialog              # noqa: E402
 from ui.widgets.engine_card import EngineCard, hms, model_arg, summary  # noqa: E402
 from ui.widgets.launch_bar import LauncherBar                  # noqa: E402
@@ -110,6 +110,59 @@ c2.set_state("down")
 chk("停了：计时清掉、按钮回「启动」",
     c2.uptime.text() == "" and c2.go.text() == "启动")
 
+print("\n— 升级段：问上游 / 下 / 装完 —")
+calls = []
+rel_brief = dict(bare, release={"repo": "x/y", "tag_re": "^b\\d+$", "variant": "cuda-12.4"})
+c3 = EngineCard(rel_brief, ctl={"install": lambda: calls.append("install")})
+chk("没配发布源：整段不占地方", c1.up.isHidden() and c1.up_bar.isHidden())
+chk("配了发布源：先站着「正在问上游」",
+    not c3.up.isHidden() and c3.up_text.text() == "正在问上游…", c3.up_text.text())
+chk("还没问回来，安装按不动", not c3.up_btn.isEnabled())
+
+c3.set_release({"tag": "b13806", "total": 748 * 1024 * 1024, "newer": True})
+chk("问回来了：报 tag 与大小",
+    "b13806" in c3.up_text.text() and "748" in c3.up_text.text(), c3.up_text.text())
+chk("有新版本：提示 + 安装可按", c3.up_hint.text() == "有新版本" and c3.up_btn.isEnabled())
+c3.up_btn.click()
+chk("点「安装」把话说给页面", calls == ["install"], calls)
+
+c3.set_release({"tag": "b13806", "total": 748 * 1024 * 1024, "newer": False})
+chk("已是最新：按钮改「已是这版」且按不动",
+    c3.up_hint.text() == "已是最新" and not c3.up_btn.isEnabled(), c3.up_btn.text())
+
+c3.set_release({"tag": "b13806", "total": 1, "newer": True, "have_it": True})
+chk("磁盘上已有这版：说「已装过」不让人再下一次",
+    c3.up_hint.text() == "已装过这版" and not c3.up_btn.isEnabled(), c3.up_hint.text())
+
+c3.set_release({"error": "API 限流"})
+chk("问不到：报原因并给「重试」",
+    c3.up_text.text() == "问不到" and c3.up_btn.text() == "重试" and c3.up_btn.isEnabled())
+
+c3.set_release({"tag": "b13806", "total": 1000, "newer": True})
+c3.set_progress(620, 1000, 3 * 1024 * 1024, "llama-b13806.zip")
+chk("下载中：条子走到 62%", abs(c3.up_bar.value() - 0.62) < 0.01, c3.up_bar.value())
+chk("下载中：条子显出来、按钮锁住",
+    not c3.up_bar.isHidden() and not c3.up_btn.isEnabled())
+chk("下载中：文案报百分比与速度",
+    "62%" in c3.up_text.text() and "MB/s" in c3.up_hint.text(),
+    c3.up_text.text() + " | " + c3.up_hint.text())
+
+c3.set_install_done("b13806")
+chk("装完：条子收起、按钮「已装」按不动",
+    c3.up_bar.isHidden() and c3.up_btn.text() == "已装" and not c3.up_btn.isEnabled())
+chk("装完：告诉人去切换版本", "切换版本" in c3.up_hint.text(), c3.up_hint.text())
+
+c3.set_install_failed("磁盘满了")
+chk("装失败：条子收起、给「重试」",
+    c3.up_bar.isHidden() and c3.up_btn.text() == "重试" and c3.up_btn.isEnabled())
+chk("装失败：失败原因写在卡上", "磁盘满了" in c3.up_hint.text(), c3.up_hint.text())
+
+c3.brief = dict(rel_brief)
+c3.set_release({"tag": "b13807", "total": 700 * 1024 * 1024, "newer": True})
+c3._draw()
+chk("重画之后上游那一段还在（不回到「正在问」）",
+    "b13807" in c3.up_text.text() and c3.up_btn.isEnabled(), c3.up_text.text())
+
 print("\n— 参数页 —")
 page = ParamsDialog(full, reg.get("demo").manifest.params, {"ctx": 8192})
 chk("标题带引擎名", page.windowTitle() == "调整参数 · 演示引擎", page.windowTitle())
@@ -135,6 +188,28 @@ chk("指标卡第一张报在跑/已装", "/" in ec.stat_cards[0].num.text(),
     ec.stat_cards[0].num.text())
 chk("外部启动器那半段还在", isinstance(ec.bar, LauncherBar))
 chk("探活只探装上的那几台", isinstance(ec._urls, dict))
+
+print("\n— 整页：把上游接到卡上（打桩，不碰外网）—")
+from core.infra.engine import release as rlx                     # noqa: E402
+_real_latest = rlx.latest
+rlx.latest = lambda rel, timeout=12.0, allow_pre=True: {
+    "tag": "b99999", "assets": [], "total": 100 << 20}
+rows = [(n, ec.reg.get(n).manifest.release, ec.reg.get(n).manifest.binary)
+        for n in ec.reg.names() if ec.reg.get(n).manifest.release is not None]
+chk("两份清单都配了发布源", len(rows) == 2, len(rows))
+got = {}
+asker = _CheckReleases(rows, mgr)
+asker.done.connect(got.update)
+asker.run()                       # 同步跑：不 exec 事件循环也能收到 done
+chk("检测线程把两台都问回来", sorted(got) == ["llama-server", "sd-server"], sorted(got))
+chk("问回来的记着 tag 与总大小", got["llama-server"]["tag"] == "b99999")
+chk("没装过这版就判成「有新版本」", got["llama-server"]["newer"] is True)
+ec._on_releases(got)
+card_l = ec.cards["llama-server"]
+chk("整页把上游摆到卡上", "b99999" in card_l.up_text.text(), card_l.up_text.text())
+chk("卡上那颗「安装」能按了", card_l.up_btn.isEnabled())
+rlx.latest = _real_latest
+
 ec.shutdown()
 chk("shutdown 之后 timer 停了", not ec._timer.isActive() and not ec._tick.isActive())
 ec.close()

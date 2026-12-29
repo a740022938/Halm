@@ -71,6 +71,7 @@ def describe(engine, manager) -> dict:
            "health": mf.health, "note": mf.note, "deps": list(mf.deps),
            "params": [p.brief() for p in mf.params],
            "args": list(mf.args),
+           "release": mf.release.brief() if mf.release else None,
            "current": None, "versions": [], "installed": False,
            "server_path": "", "server_ok": False, "used": 0, "used_text": "0 B"}
 

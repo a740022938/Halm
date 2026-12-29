@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -28,6 +29,7 @@ from PySide6.QtWidgets import (QDialog, QFrame, QLabel, QMessageBox,
 from core import launchers, tokens
 from core.infra import config, engine
 from core.infra.engine import overview as ov
+from core.infra.engine import release as rl
 from ui.widgets import kit
 from ui.widgets.engine_card import EngineCard, hms
 from ui.widgets.launch_bar import LauncherBar
@@ -58,6 +60,61 @@ class _Probe(QThread):
         self.done.emit(out)
 
 
+class _CheckReleases(QThread):
+    """问一遍上游「每台的最新是哪版」。GitHub 未认证只有 60 次/小时，
+    所以只在开页时问一次、或用户手动点「检查更新」——别跟着探活的 2s 心跳跑。"""
+
+    done = Signal(dict)
+
+    def __init__(self, rows: list, manager, parent=None):
+        super().__init__(parent)
+        self.rows = list(rows or ())        # [(name, Release, binary)]
+        self.mgr = manager
+
+    def run(self) -> None:
+        out = {}
+        for name, rel, _binary in self.rows:
+            try:
+                info = rl.latest(rel, timeout=10.0)
+                cur = self.mgr.current_version(name)
+                info["newer"] = rl.newer(info["tag"], cur[0] if cur else None)
+                want = rel.version_dir_name(info["tag"])
+                info["have_it"] = any(v["dir"] == want for v in self.mgr.versions(name))
+            except Exception as e:          # silent-ok: 问不到就记账，卡上显示「问不到 + 重试」
+                info = {"error": str(e)}
+            out[name] = info
+        self.done.emit(out)
+
+
+class _Install(QThread):
+    """装一版。下载与解压都在这个线程里，界面只收进度。"""
+
+    progress = Signal(str, int, int, float, str)     # name, done, total, speed, asset
+    done = Signal(str, bool, str, str)               # name, ok, detail, tag
+
+    def __init__(self, rel, manager, name: str, info: dict, binary: str, parent=None):
+        super().__init__(parent)
+        self.rel = rel
+        self.mgr = manager
+        self.name = name
+        self.info = dict(info or {})
+        self.binary = binary
+        self.stop = threading.Event()
+
+    def run(self) -> None:
+        try:
+            got = rl.install(self.rel, self.mgr, self.name, self.info,
+                             binary=self.binary, on_progress=self._tick,
+                             stop_event=self.stop)
+            self.done.emit(self.name, True, "", str(got.get("tag") or ""))
+        except Exception as e:              # silent-ok: 装失败由界面显性告知，这里只上报
+            self.done.emit(self.name, False, str(e), "")
+
+    def _tick(self, done, total, speed, asset="") -> None:
+        self.progress.emit(self.name, int(done or 0), int(total or 0),
+                           float(speed or 0), str(asset or ""))
+
+
 class EngineCenter(QDialog):
     """引擎中心。`cfg` 是设置里那份（读 models_dir / launchers）。"""
 
@@ -78,6 +135,9 @@ class EngineCenter(QDialog):
         self.cards: dict = {}
         self._items: list = []          # 上次重建的总览：探活与指标都读它，别每 2s 重扫磁盘
         self._urls: dict = {}           # name -> 探活地址（只收装上版本的那几台）
+        self._releases: dict = {}       # name -> 上游问回来的那一份（含 error/have_it）
+        self._chk = None                # 问上游的线程
+        self._dl = None                 # 正在装的那一台
         self._probe = None
         self._closing = False
 
@@ -91,6 +151,8 @@ class EngineCenter(QDialog):
         self._tick = QTimer(self)
         self._tick.timeout.connect(self._paint_uptime)
         self._tick.start(TICK_MS)
+        # 上游只问一次（开页时）；之后靠顶部那颗「检查更新」手动问，别刷 API 限额
+        QTimer.singleShot(0, self._check_releases)
 
     # ---------- 画 ----------
 
@@ -103,6 +165,9 @@ class EngineCenter(QDialog):
         top = kit.Band(spacing=8)
         top.add(self._title())
         top.stretch()
+        self.update_btn = kit.button("检查更新", "ghost")
+        self.update_btn.clicked.connect(self._check_releases)
+        top.add(self.update_btn)
         self.check_btn = kit.button("环境自检", "ghost")
         self.check_btn.clicked.connect(self._selfcheck)
         top.add(self.check_btn)
@@ -163,8 +228,8 @@ class EngineCenter(QDialog):
         root.addWidget(self.scroll, 1)
 
         foot = kit.Band(spacing=8)
-        self.say = self._muted("")
-        foot.add(self.say)
+        self.say = self._muted("", wrap=False)
+        foot.add(self.say, 1)               # 让它吃掉整条剩余宽度：不然一句人话被折成两行
         foot.stretch()
         close = kit.button("关闭", "ghost")
         close.clicked.connect(self.accept)
@@ -227,7 +292,9 @@ class EngineCenter(QDialog):
                 "open_dir": lambda n=name: self._open_dir(n),
                 "switch": lambda d_, n=name: self._switch(n, d_),
                 "delete": lambda d_, n=name: self._delete(n, d_),
+                "install": lambda n=name: self._install(n),
             })
+            card.set_release(self._releases.get(name))
             st, detail = self._states.get(name, ("down", ""))
             card.set_state(st, detail, self._uptime(name))
             self.cards[name] = card
@@ -438,6 +505,99 @@ class EngineCenter(QDialog):
             lines.extend("　" + m for m in msgs)
         QMessageBox.information(self, "环境自检", "\n".join(lines))
 
+    # ---------- 上游与安装（S7m-2c-4b） ----------
+
+    def _check_releases(self) -> None:
+        if self._closing:
+            return
+        if self._chk is not None and self._chk.isRunning():
+            return
+        rows = []
+        for e in self.reg.all():
+            rel = e.manifest.release
+            if rel is not None:
+                rows.append((e.name, rel, e.manifest.binary))
+        if not rows:
+            self._say("两份清单都没配发布源：引擎包只能手工放进 engines/ 里。")
+            return
+        for name, _rel, _b in rows:
+            card = self.cards.get(name)
+            if card is not None:
+                card.set_release(None)          # 先回到「正在问…」
+        self._chk = _CheckReleases(rows, self.mgr, self)
+        self._chk.done.connect(self._on_releases)
+        self._chk.start()
+        self._say("正在问上游…（GitHub 每小时限量，别连点）")
+
+    def _on_releases(self, res: dict) -> None:
+        if self._closing:
+            return
+        n_new = 0
+        for name, info in (res or {}).items():
+            if isinstance(info, dict) and not info.get("error") and info.get("newer"):
+                n_new += 1
+            self._releases[name] = info
+            card = self.cards.get(name)
+            if card is not None:
+                card.set_release(info)
+        self._say(f"{n_new} 台有新版本，点「安装」就下。" if n_new
+                  else "上游问回来了：都是最新的。")
+
+    def _install(self, name: str) -> None:
+        e = self.reg.get(name)
+        if e is None or e.manifest.release is None:
+            self._say(f"「{name}」的清单里没写 release：只能手工放包")
+            return
+        info = self._releases.get(name) or {}
+        if info.get("error") or not info.get("tag"):
+            self._releases.pop(name, None)
+            card = self.cards.get(name)
+            if card is not None:
+                card.set_release({"error": "", "tag": ""})
+            self._check_releases()              # 「重试」＝再问一次
+            return
+        if info.get("have_it"):
+            self._say(f"「{name}」{info['tag']} 已经在磁盘上了：点「切换版本…」切过去。")
+            return
+        if self._dl is not None and self._dl.isRunning():
+            self._say("上一台还在装，等它下完再点。")
+            return
+        self._dl = _Install(e.manifest.release, self.mgr, name, info, e.manifest.binary, self)
+        self._dl.progress.connect(self._on_dl_progress)
+        self._dl.done.connect(self._on_installed)
+        card = self.cards.get(name)
+        if card is not None:
+            card.set_progress(0, int(info.get("total") or 1), 0, "")
+        self._dl.start()
+        self._say(f"开始装「{name}」{info['tag']}：共 {ov.fmt_size(info.get('total'))}，"
+                  f"从镜像下（原生太慢）。装完不会自动切过去。")
+
+    def _on_dl_progress(self, name, done, total, speed, asset) -> None:
+        if self._closing:
+            return
+        card = self.cards.get(name)
+        if card is not None:
+            card.set_progress(done, total, speed, asset)
+
+    def _on_installed(self, name, ok, detail, tag) -> None:
+        if self._closing:
+            return
+        card = self.cards.get(name)
+        if not ok:
+            if card is not None:
+                card.set_install_failed(detail)
+            self._say(f"「{name}」没装成：{detail}")
+            return
+        old = dict(self._releases.get(name) or {})
+        old.update({"tag": tag, "newer": False, "have_it": True})
+        old.pop("error", None)
+        self._releases[name] = old
+        if card is not None:
+            card.set_install_done(tag)
+        self._rebuild()
+        self._say(f"「{name}」{tag} 装好了（占 {ov.fmt_size(old.get('total'))}）。"
+                  f"{'它正在跑，先「停止」再「切换版本…」才换成这一版。' if self._states.get(name, ('down', ''))[0] == 'ok' else '点「切换版本…」切过去就能用。'}")
+
     # ---------- 收工 ----------
 
     def shutdown(self, ms: int = 3000) -> None:
@@ -449,6 +609,11 @@ class EngineCenter(QDialog):
         p = self._probe
         if p is not None and p.isRunning():
             p.wait(ms)
+        for t in (self._chk, self._dl):
+            if t is not None and t.isRunning():
+                if isinstance(t, _Install):
+                    t.stop.set()                 # 让它自己收尾，别硬 kill
+                t.wait(ms)
         if getattr(self, "bar", None) is not None:
             self.bar.shutdown()
         for proc in list(self._procs.values()):

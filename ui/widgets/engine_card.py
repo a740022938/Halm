@@ -90,6 +90,7 @@ class EngineCard(kit.Card):
         self.brief = dict(brief or {})
         self.ctl = dict(ctl or {})
         self._uptime = ""
+        self._rel_info = None            # 上游问回来的那一份：重画后要能放回去
         self._draw()
 
     # ---------- 画 ----------
@@ -196,6 +197,25 @@ class EngineCard(kit.Card):
         line.add(self.ver_btn)
         self.add(line)
 
+        # —— 升级段：上游是哪个版本、要装的话进度在哪（没配发布源就整段不出现） ——
+        self.up = kit.Band(spacing=8)
+        self.up_kv = _kv("上游")
+        self.up.add(self.up_kv)
+        self.up_text = _val("正在问…")
+        self.up.add(self.up_text)
+        self.up.stretch()
+        self.up_hint = QLabel("")
+        self.up_hint.setObjectName("muted")
+        self.up.add(self.up_hint)
+        self.up_btn = kit.button("安装", "primary")
+        self.up_btn.setEnabled(False)
+        self.up.add(self.up_btn)
+        self.add(self.up)
+        self.up_bar = kit.Progress(0)
+        self.up_bar.setVisible(False)
+        self.add(self.up_bar)
+        self.set_release(self._rel_info)      # 重画之后把「上游那一段」放回原样
+
         # —— 版本抽屉（默认藏着） ——
         self.drawer = QWidget()
         self.drawer.setObjectName("kitPlain")
@@ -286,6 +306,7 @@ class EngineCard(kit.Card):
         self.go.clicked.connect(self._on_go)
         self.params_btn.clicked.connect(lambda: self._call("params"))
         self.ver_btn.clicked.connect(self._toggle_drawer)
+        self.up_btn.clicked.connect(self._on_up)
 
     def _on_go(self) -> None:
         """在跑就停、停着就起——同一颗按钮，按现在的状态说话。"""
@@ -299,6 +320,10 @@ class EngineCard(kit.Card):
         self.drawer.setVisible(show)
         self.ver_btn.setText("收起版本" if show else "切换版本…")
         self._call("versions", show)
+
+    def _on_up(self) -> None:
+        """「安装 / 重试」都走这里：装由页面去下，卡只负责说「开始了」。"""
+        self._call("install")
 
     def _open_manifest(self) -> None:
         p = str(self.brief.get("manifest_path") or "")
@@ -352,6 +377,81 @@ class EngineCard(kit.Card):
         elif self._state != state:
             self._uptime = ""
         self._draw_state(state, detail)
+
+    # ---------- 升级（S7m-2c-4b） ----------
+
+    def set_release(self, info: dict = None) -> None:
+        """上游问回来了：`{tag, total, newer, error?}`。没配发布源整段不出现。"""
+        if info is not None:
+            self._rel_info = info
+        if not self.brief.get("release"):
+            self.up.setVisible(False)
+            self.up_bar.setVisible(False)
+            return
+        self.up.setVisible(True)
+        self.up_kv.setText("上游")
+        if info is None:
+            self.up_text.setText("正在问上游…")
+            self.up_hint.setText("")
+            self.up_btn.setText("安装")
+            self.up_btn.setEnabled(False)
+            return
+        if info.get("error"):
+            self.up_text.setText("问不到")
+            self.up_hint.setText(str(info["error"])[:48])
+            self.up_btn.setText("重试")
+            self.up_btn.setEnabled(True)
+            return
+        tag = str(info.get("tag") or "—")
+        self.up_text.setText(f"{tag} · {ov.fmt_size(info.get('total'))}")
+        self.up_bar.setVisible(False)
+        if info.get("have_it"):
+            self.up_hint.setText("已装过这版")
+            self.up_btn.setText("已装")
+            self.up_btn.setEnabled(False)
+        elif info.get("newer"):
+            self.up_hint.setText("有新版本")
+            self.up_btn.setText("安装")
+            self.up_btn.setEnabled(True)
+        else:
+            self.up_hint.setText("已是最新")
+            self.up_btn.setText("已是这版")
+            self.up_btn.setEnabled(False)
+
+    def set_progress(self, done: int, total: int, speed: float = 0, name: str = "") -> None:
+        """正在下：条子走动，文案只报百分比与速度（精确读数在 tooltip 里）。"""
+        total = int(total or 0)
+        done = int(done or 0)
+        self.up_bar.setVisible(True)
+        self.up_kv.setText("下载")
+        self.up_bar.set_value((done / total) if total else 0.0)
+        pct = int(done * 100 / total) if total else 0
+        bits = [f"{pct}%"]
+        if speed:
+            bits.append(f"{ov.fmt_size(speed)}/s")
+        if name:
+            bits.append(name)
+        self.up_text.setText(f"{pct}%")
+        self.up_hint.setText(" · ".join(bits[1:]) if len(bits) > 1 else "")
+        self.up_bar.setToolTip(f"{ov.fmt_size(done)} / {ov.fmt_size(total)}")
+        self.up_btn.setText("安装中")
+        self.up_btn.setEnabled(False)
+
+    def set_install_done(self, tag: str) -> None:
+        self.up_bar.setVisible(False)
+        self.up_kv.setText("上游")
+        self.up_bar.set_value(1.0)
+        self.up_text.setText(f"已装 {tag}")
+        self.up_hint.setText("点「切换版本…」切过去")
+        self.up_btn.setText("已装")
+        self.up_btn.setEnabled(False)
+
+    def set_install_failed(self, detail: str) -> None:
+        self.up_bar.setVisible(False)
+        self.up_kv.setText("上游")
+        self.up_hint.setText(str(detail)[:60])
+        self.up_btn.setText("重试")
+        self.up_btn.setEnabled(True)
 
 
 def _date(mtime) -> str:
