@@ -124,3 +124,65 @@ def brief(root: Path = None) -> list:
     """给界面/提示词用的一行行能力表（顺序按域名字典序）。"""
     doms, _ = load(root)
     return [doms[k].brief() for k in sorted(doms)]
+
+
+def _one_line(text: str, limit: int = 56) -> str:
+    """工具说明的第一句，压缩成一行。
+
+    能力页一行只放一句话：卡里的说明是「让人认出来这是哪个工具」，
+    不是文档。断在第一个句号/分号，超长再硬截——两行以上会把卡片撑高，
+    一屏就看不到几个工具了。
+    """
+    s = " ".join(str(text or "").split())
+    # 只断句号/分号，不断逗号：逗号断出来的半句常常是「者 git 仓库…」这种残片，
+    # 卡上读起来像说明被谁咬了一口。
+    for mark in ("。", "；", ";", "！", "!"):
+        head = s.split(mark)[0]
+        if 0 < len(head) < len(s):
+            s = head
+            break
+    s = s.rstrip("。；;！!，,")
+    return s if len(s) <= limit else s[:limit - 1] + "…"
+
+
+def catalog(root: Path = None) -> dict:
+    """给「能力页」的全量表：每个域 + 它下面每个工具。
+
+    **域按目录算，不按 group 算**（同 `loader.domain_of` 的理由）：group 是
+    给人看的细标签（job / memory / av / doc…），一个域里可以有好几个。
+    界面上「这个域能干什么」必须和「它装在哪个目录」是同一份事实。
+
+    只读 `REGISTRY`，不 import 任何工具模块、不碰 Qt：无界面也能跑。
+    """
+    from core.tools._framework.loader import domain_of
+    from core.tools._framework.registry import REGISTRY
+
+    doms, errors = load(root)
+    buckets = {name: [] for name in doms}
+    extra = []
+    rank = {"read": 0, "write": 1, "exec": 2}
+    by_mode = {"read": 0, "write": 0, "exec": 0}
+    plugins = 0
+    for t in REGISTRY.values():
+        name = domain_of(t)
+        item = {"name": t.name, "mode": t.mode, "danger": bool(getattr(t, "danger", False)),
+                "group": t.group, "desc": _one_line(t.description)}
+        by_mode[t.mode] = by_mode.get(t.mode, 0) + 1
+        if str(t.group).startswith("mcp:"):
+            plugins += 1
+        if name in buckets:
+            buckets[name].append(item)
+        else:
+            extra.append(dict(item, domain=name))
+
+    out = []
+    for name in sorted(doms):
+        d = doms[name]
+        tools = sorted(buckets[name], key=lambda x: (rank.get(x["mode"], 9), x["name"]))
+        out.append({"name": name, "label": d.label, "desc": d.desc,
+                    "caps": list(d.caps), "count": len(tools), "tools": tools})
+
+    return {"domains": out, "errors": list(errors),
+            "unfiled": sorted(extra, key=lambda x: x["name"]),
+            "total": sum(len(v) for v in buckets.values()) + len(extra),
+            "by_mode": by_mode, "plugins": plugins}

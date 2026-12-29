@@ -547,7 +547,7 @@ class StatCard(QFrame):
 
 # ---------------------------------------------------------------- 按钮
 
-VARIANTS = ("primary", "ghost", "quiet", "danger")
+VARIANTS = ("primary", "ghost", "quiet", "danger", "tab")
 
 
 def button(text: str, variant: str = "ghost", parent=None) -> QPushButton:
@@ -556,7 +556,10 @@ def button(text: str, variant: str = "ghost", parent=None) -> QPushButton:
     - `primary`：这一屏唯一的主操作（保存、批准）。一屏只许一颗；
     - `ghost`：常规操作（取消、打开）。默认长相；
     - `quiet`：低到几乎看不见（「更多」「全部 >」），hover 才亮；
-    - `danger`：会删东西的（清空会话、卸载）。
+    - `danger`：会删东西的（清空会话、卸载）；
+    - `tab`：窄栏里并排几颗短字入口（侧栏底部那排）。左右内距几乎为零，
+      只靠间距分开——ghost 的 14px 左右内距在 44px 的格子里会把「自治」
+      两个字挤成半个。
     """
     b = QPushButton(text, parent)
     b.setProperty("kitVariant", variant if variant in VARIANTS else "ghost")

@@ -215,6 +215,18 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         self.observer.raise_()
         self.observer.activateWindow()
 
+    # ---------- 能力页 ----------
+
+    def _capability(self) -> None:
+        """开能力页。每次现装一份数据：工具开关在设置里刚改过，这一页就该是新的。
+
+        做成模态：它是一份清点表，看完就关，不留在后台占一块屏幕。
+        """
+        from ui.views.capability import open_capability
+        dlg = open_capability(self)
+        self._cap_dlg = dlg                  # 顶上窗口要跟着主窗口走，得留住引用
+        dlg.exec()
+
     # ---------- 配置 ----------
 
     def _window_size(self):
@@ -348,6 +360,7 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         self.sidebar.session_export.connect(self._export_session)
         self.sidebar.search_changed.connect(self._search_sessions)
         self.sidebar.autonomous_new.connect(self._start_autonomous)
+        self.sidebar.capability.connect(self._capability)
         return self.sidebar
 
     def _build_center(self) -> QWidget:

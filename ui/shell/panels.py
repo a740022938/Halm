@@ -109,6 +109,18 @@ def _mk(cls_path: str):
     return build
 
 
+def _capability_page(parent=None):
+    """能力页：造出来顺手装一遍数据，别造一个空壳给人看。
+
+    （`_mk` 不能直接用：`CapabilityPage(load, parent)` 的第一个位置是数据源，
+    被当成 parent 传进去就会把窗口当函数调。）
+    """
+    from ui.views.capability import CapabilityPage
+    page = CapabilityPage(parent=parent)
+    page.reload()
+    return page
+
+
 def builtin() -> PanelRegistry:
     """登记现有面板 + 还没做的面板。幂等：重复调用只是覆盖同 id 的那几条。"""
     specs = [
@@ -121,10 +133,10 @@ def builtin() -> PanelRegistry:
                   factory=_mk("ui.views.autonomous:AutonomousPanel")),
         PanelSpec("info", "信息", "ℹ", where="right", order=40,
                   factory=_mk("ui.views.info:InfoPanel")),
-        # —— 已经能算出来、但还没有界面的两页（S7j 把数备齐了）——
-        PanelSpec("capability", "能力", "🧩", where="right", status=PLANNED, order=50,
-                  note="按 8 个能力域铺 85 个工具的卡片墙；数据已就绪"
-                       "（ui/shell/adapter.py 的 capabilities()），等 S7l 后续把页面接上。"),
+        # —— 能力页：S7o-14 接上了。它不在右栏里挤着，是一扇独立的清点窗
+        #    （左：能力域 / 中：工具 / 右：接入状态），where 写 window 就是这个意思。
+        PanelSpec("capability", "能力", "🧩", where="window", order=50,
+                  factory=_capability_page),
         PanelSpec("observe", "运行观测", "📈", where="right", status=PLANNED, order=60,
                   note="最近几轮指标、慢在哪一步、错误码一键翻全链路；"
                        "数据已就绪（adapter 的 metrics()/summary()/find(code)）。"),

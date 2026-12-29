@@ -105,5 +105,20 @@ class Kernels:
         from core import tools
         return tools.capability_brief()
 
+    def capability_catalog(self) -> dict:
+        """能力页的全量表：域 → 工具，外加当前的权限档与危险开关。
+
+        权限档不在这里「算」，只把进程里那份快照读出来——
+        界面显示的必须是**实际生效**的那份（`perm()`），不是配置里的意图。
+        """
+        from core.tools._framework import domains
+        from core.tools._framework.registry import perm
+
+        data = domains.catalog()
+        p = perm()
+        data["perm"] = {"label": p.label(), "access": p.access}
+        data["shell"] = bool(p.shell_allowed)
+        return data
+
 
 KERNELS = Kernels()

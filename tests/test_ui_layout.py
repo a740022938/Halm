@@ -30,7 +30,8 @@ def ok(cond, msg):
 
 
 UI = ROOT / "ui"
-PKGS = {"shell": 24, "views": 6, "widgets": 15, "dialogs": 6, "theme": 2}
+PKGS = {"shell": 24, "views": 7, "widgets": 15, "dialogs": 6, "theme": 2}
+# S7o-14：views +1（capability —— 能力页：8 个域 / 85 个工具的只读清点页）。
 # S7l-1：shell +2（adapter 门面、panels 注册表）、widgets +1（placeholder 占位卡）。
 # 之后：widgets +1（flash —— 复制成功的字闪）、theme +1（motion 动效基座）；
 # S7o-2：widgets +1（kit —— 卡片/表单行/开关/数字框/空态/胶囊/统计卡/按钮变体）。

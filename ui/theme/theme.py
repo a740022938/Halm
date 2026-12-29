@@ -204,6 +204,10 @@ QPushButton#jobAct[armed="true"] {{ color:{c['err']}; border-color:{c['err']};
                                    font-weight:600; }}                          /* 「确定删?」第二次问，红一次 */
 QLabel#toolZh {{ color:{c['muted']}; font-size:11px; padding-top:1px; }}
 /* 工具设置页：左边分类、右边卡片，每张卡一个拨动开关 */
+QLabel#capDomainName {{ font-size:12px; padding:1px 0; }}
+QLabel#capDomainNum {{ color:{c['muted']}; font-size:11px; }}
+QLabel#capWarn {{ color:{c['err']}; font-size:11px; }}
+QWidget#capHolder {{ background:transparent; }}
 QListWidget#groupNav {{ background:transparent; border:none; outline:none; }}
 QListWidget#groupNav::item {{ padding:6px 8px; border-radius:6px; color:{c['fg']}; }}
 QListWidget#groupNav::item:hover {{ background:{c['ghost_bg']}; }}
@@ -733,6 +737,10 @@ QPushButton[kitVariant="quiet"] {{ background:transparent; color:{c['muted']};
                                   font-size:12px; }}
 QPushButton[kitVariant="quiet"]:hover {{ background:{c['ghost_bg']}; color:{c['accent']}; }}
 QPushButton[kitVariant="quiet"]:disabled {{ color:{c['dot_idle']}; }}
+QPushButton[kitVariant="tab"] {{ background:{c['ghost_bg']}; color:{c['ghost_fg']};
+    border:none; border-radius:6px; padding:5px 2px; font-size:12px; }}
+QPushButton[kitVariant="tab"]:hover {{ background:{c['ghost_hover']}; color:{c['fg']}; }}
+QPushButton[kitVariant="tab"]:disabled {{ color:{c['muted']}; }}
 QPushButton[kitVariant="danger"] {{ background:{c['ghost_bg']}; color:{c['err_btn']};
                                    border:1px solid {c['border']}; border-radius:6px;
                                    padding:7px 14px; font-size:13px; }}

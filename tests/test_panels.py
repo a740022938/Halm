@@ -66,8 +66,8 @@ first = P.REGISTRY.ids()
 P.builtin()
 chk("builtin 幂等", P.REGISTRY.ids() == first, str(first))
 chk("六页都在", set(first) == {"plan", "jobs", "autonomous", "info", "capability", "observe"})
-chk("四页可真造、两页占位",
-    len(P.REGISTRY.all(status=P.READY)) == 4 and len(P.REGISTRY.planned()) == 2,
+chk("五页可真造、一页占位",
+    len(P.REGISTRY.all(status=P.READY)) == 5 and len(P.REGISTRY.planned()) == 1,
     str([(s.id, s.status) for s in P.REGISTRY.all()]))
 chk("占位页都写了说明", all(s.note.strip() for s in P.REGISTRY.planned()))
 
@@ -75,11 +75,14 @@ chk("占位页都写了说明", all(s.note.strip() for s in P.REGISTRY.planned()
 plan = P.REGISTRY.make("plan")
 chk("ready 造出真控件", plan is not None and plan.__class__.__name__ == "PlanPanel",
     plan.__class__.__name__)
-card = P.REGISTRY.make("capability")
-chk("planned 造出占位卡", isinstance(card, PlaceholderCard), card.__class__.__name__)
+cap = P.REGISTRY.make("capability")
+chk("能力页造出真控件（S7o-14 接上了）",
+    cap.__class__.__name__ == "CapabilityPage", cap.__class__.__name__)
+obs = P.REGISTRY.make("observe")
+chk("planned 造出占位卡", isinstance(obs, PlaceholderCard), obs.__class__.__name__)
 chk("占位卡写着「规划中」与说明",
-    "规划中" in [c.text() for c in card.findChildren(type(card.note))] or card.text() != "",
-    card.text()[:40])
+    "规划中" in [c.text() for c in obs.findChildren(type(obs.note))] or obs.text() != "",
+    obs.text()[:40])
 try:
     P.REGISTRY.make("不存在")
     raised = False

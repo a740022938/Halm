@@ -68,6 +68,7 @@ class Sidebar(QFrame):
     new_session = Signal()
     settings = Signal()
     mcp_manage = Signal()
+    capability = Signal()
     session_selected = Signal(str)
     session_delete = Signal(str)
     session_export = Signal(str)
@@ -157,20 +158,24 @@ class Sidebar(QFrame):
         self.add_btn.clicked.connect(lambda: self.new_session.emit())
         v.addWidget(self.add_btn)
 
-        # 底部三个入口挤成一行：它们都是「低频，但必须一眼找得到」。
+        # 底部四个入口挤成一行：它们都是「低频，但必须一眼找得到」。
         # 竖着摞四颗的时候，最下面那颗「设置」永远在窗口边缘，像被挤出去的。
         tabs = kit.Band(spacing=6)
-        self.auto_btn = kit.button("自治", "ghost")
+        self.auto_btn = kit.button("自治", "tab")
         self.auto_btn.setToolTip("开一个独立长任务会话：自动规划→动手→客观验收→不过回炉，"
                                  "直到验收通过或触护栏停下")
         self.auto_btn.clicked.connect(lambda: self.autonomous_new.emit())
-        self.mcp_btn = kit.button("插件", "ghost")
+        self.cap_btn = kit.button("能力", "tab")
+        self.cap_btn.setToolTip("这台客户端现在能干什么：8 个能力域、各域工具、哪些要放行")
+        self.cap_btn.clicked.connect(lambda: self.capability.emit())
+        self.mcp_btn = kit.button("插件", "tab")
         self.mcp_btn.setToolTip("第三方插件应用：打开设置里那一页，装/卸/探工具/配权限")
         self.mcp_btn.clicked.connect(lambda: self.mcp_manage.emit())
-        self.set_btn = kit.button("设置", "ghost")
+        self.set_btn = kit.button("设置", "tab")
         self.set_btn.clicked.connect(lambda: self.settings.emit())
-        for b in (self.auto_btn, self.mcp_btn, self.set_btn):
+        for b in (self.auto_btn, self.cap_btn, self.mcp_btn, self.set_btn):
             b.setMinimumHeight(28)
+            b.setMinimumWidth(0)
             tabs.add(b, 1)
         v.addWidget(tabs)
 
