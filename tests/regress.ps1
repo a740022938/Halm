@@ -394,6 +394,17 @@ foreach ($f in $files) {
 
     if ($failed) {
         $bad += $f.Name
+        # 红要留得住证据：终端里只打最后一行，事后想查「到底哪条断言红了」就没了。
+        # 全量跑时红过几支是靠上下文猜出来的（13g 那次 test_engine_presets 就查不到），
+        # 所以把整段输出落到 var\tmp 下，跑完还在。
+        # 落仓库的 var\tmp 而不是系统 TEMP：脚本收尾会把 TEMP 下本次新增的东西清掉，
+        # 放那儿等于白写。
+        $dumpDir = Join-Path (Split-Path -Parent $PSScriptRoot) "var\tmp"
+        if (-not (Test-Path -LiteralPath $dumpDir)) { New-Item -ItemType Directory -Path $dumpDir -Force | Out-Null }
+        $dumpName = "regress-fail-" + [IO.Path]::GetFileNameWithoutExtension($f.Name) + ".txt"
+        $dump = Join-Path $dumpDir $dumpName
+        try { [IO.File]::WriteAllText($dump, $txt, (New-Object Text.UTF8Encoding $false)) } catch { }
+        $tail = $tail + "（全文 var\tmp\" + $dumpName + "）"
         Write-Host ("  FAIL  {0}  {1}" -f $f.Name, $tail) -ForegroundColor Red
     } else {
         Write-Host ("  ok    {0}  {1}" -f $f.Name, $tail) -ForegroundColor DarkGray

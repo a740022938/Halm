@@ -199,7 +199,7 @@ def main():
 
         # ---- 6. 登记 ----
         print("6. 登记")
-        check("工具数是 87", len(registry.REGISTRY) == 87, len(registry.REGISTRY))
+        check("工具登记上了（内置 85 起步，tools 下的用户工具另算）", len(registry.REGISTRY) >= 85, len(registry.REGISTRY))
         from core.toolnames import ZH
         check("中文名叫动手", ZH.get("desk_step") == "动手", ZH.get("desk_step"))
         t = registry.REGISTRY["desk_step"]
