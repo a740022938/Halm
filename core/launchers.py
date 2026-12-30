@@ -139,41 +139,67 @@ def remove(cfg: dict, path: str) -> bool:
 
 # ---------- 起 ----------
 
-def fire(path: str) -> tuple[bool, str]:
-    """把这条启动器跑起来。成功只说明「交出去了」，不说明它起没起来。
+# 能握住句柄的那几类：怎么起、起起来那个进程叫什么
+_PS = ("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File")
 
-    这是**唯一**碰进程的地方，而且碰完就撒手：不保存 Popen 句柄，
-    于是没有任何人能从这里把它杀掉——这正是第八十四刀要的边界。
+
+def _spawn(path: str):
+    """起它。能直接握到进程就返回 Popen，交给系统打开的（.lnk/.vbs）返回 None。
+
+    `.exe` / `.bat` / `.ps1` 这三类我们自己 CreateProcess，pid 当场就知道——
+    这比「起之前起之后各拍一次进程表做差」准得多（那种做法会把同一时刻别处
+    起的进程也算进来）。`--host` 那类参数在 ps1 里，壳现在也认得了。
     """
     p = str(path or "").strip().strip('"')
     if not p:
-        return False, "没填路径"
+        return False, "没填路径", None
     if not os.path.exists(p):
-        return False, f"找不到：{p}"
+        return False, f"找不到：{p}", None
     low = p.lower()
     cwd = os.path.dirname(p) or None
+    common = dict(cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL, creationflags=_DETACHED)
     try:
         if low.endswith(".lnk"):
-            # 快捷方式自带工作目录和起始参数，交给资源管理器最准
             if _startfile is None:
-                return False, "这个系统没有 startfile"
-            _startfile(p)
-        elif os.name == "nt" and low.endswith((".bat", ".cmd")):
-            subprocess.Popen(["cmd", "/c", p], cwd=cwd,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, creationflags=_DETACHED)
-        elif low.endswith(".exe"):
-            subprocess.Popen([p], cwd=cwd,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, creationflags=_DETACHED)
-        else:
-            # .vbs / .py / 其它：让系统按关联打开，别自己猜解释器
-            if _startfile is None:
-                return False, "这个系统没有 startfile"
-            _startfile(p)
+                return False, "这个系统没有 startfile", None
+            _startfile(p)                  # 快捷方式自带工作目录，交给资源管理器最准
+            return True, "已交给它自己起（不等它、也不杀它）", None
+        if os.name == "nt" and low.endswith((".bat", ".cmd")):
+            return True, "已交给它自己起（不等它、也不杀它）", subprocess.Popen(["cmd", "/c", p], **common)
+        if low.endswith(".exe"):
+            return True, "已交给它自己起（不等它、也不杀它）", subprocess.Popen([p], **common)
+        if os.name == "nt" and low.endswith(".ps1"):
+            return True, "已交给它自己起（不等它、也不杀它）", \
+                subprocess.Popen([*_PS, p], **common)
+        if _startfile is None:
+            return False, "这个系统没有 startfile", None
+        _startfile(p)                      # .vbs / 其它：按系统关联打开
     except OSError as e:                          # noqa: BLE001 起不来就把原因说清楚
-        return False, f"起不来：{e}"
-    return True, "已交给它自己起（不等它、也不杀它）"
+        return False, f"起不来：{e}", None
+    return True, "已交给它自己起（不等它、也不杀它）", None
+
+
+def fire(path: str) -> tuple[bool, str]:
+    """把这条启动器跑起来。成功只说明「交出去了」，不说明它起没起来。
+
+    能握句柄的（exe/bat/ps1）握一下就把句柄丢掉；交给系统打开的（lnk/vbs）本来
+    就没有句柄。要记账就走去 `fire_tracked`。
+    """
+    ok, msg, _proc = _spawn(path)
+    return ok, msg
+
+
+def _proc_name(path: str, proc) -> str:
+    """记账用的进程名：自己起的按启动器类型给，别去猜。"""
+    low = str(path or "").lower()
+    if proc is None:
+        return ""
+    if low.endswith((".bat", ".cmd")):
+        return "cmd.exe"
+    if low.endswith(".ps1"):
+        return "powershell.exe"
+    return os.path.basename(str(path).strip().strip('"'))
 
 
 # ---------- 起 / 关：记住自己起的那些进程 ----------
@@ -237,34 +263,46 @@ def _recorded(cfg: dict, path: str) -> list:
 
 def fire_tracked(cfg: dict, path: str, settle: float = 1.5,
                  table=None) -> tuple[bool, str, list]:
-    """同 `fire()`，顺手记下这次新冒出来的进程，好让「关闭」有的放矢。
+    """同 `fire()`，顺手记下这次起的进程，好让「关闭」有的放矢。
 
-    为什么用「起之前 / 起之后」做差：`.lnk` 和 `.vbs` 交给系统打开，我们拿不到
-    句柄；但进程表上多出来的那几个就是它。差集会混进「同一时刻别处起的进程」，
-    所以只有在用户确实点了「关闭」时才会用到这份记录，误杀面有限。
+    **能握句柄就握**（exe / bat / ps1）：`Popen` 起来那一刻 pid 就是确定的，
+    不等、也不做进程表差分，账上只有它一个。交给系统打开的（`.lnk` / `.vbs`）
+    拿不到句柄，才退回老办法——起之前起之后各拍一次进程表，差出来的那几个。
+    那种差集会混进「同一时刻别处起的进程」，所以只有真点「关闭」时才用到，
+    而且关的时候还要对得上进程名（见 `close`）。
     """
-    look = table or _proc_table
-    before = look()
-    ok, msg = fire(path)
+    ok, msg, proc = _spawn(path)
     if not ok:
         return False, msg, []
     note_fire(path)                    # 从现在起这段窗口里，探到 down 也算「正在起」
-    if settle:
-        time.sleep(settle)             # 给它把真正干活的子进程拉起来的时间
-    after = look()
-    new = sorted(pid for pid in after if pid not in before)
-    if not new and settle:
-        time.sleep(1.2)                # 有些启动器是先起个壳、再拉主进程
-        after = look()
+    if proc is not None and proc.pid:
+        new = [int(proc.pid)]
+        got = [(new[0], _proc_name(path, proc))]
+    else:
+        want = settle or 1.5
+        before = (table or _proc_table)()
+        time.sleep(want)               # 给它把真正干活的子进程拉起来的时间
+        after = (table or _proc_table)()
         new = sorted(pid for pid in after if pid not in before)
-    if new:
+        if not new:
+            time.sleep(1.2)            # 有些启动器是先起个壳、再拉主进程
+            after = (table or _proc_table)()
+            new = sorted(pid for pid in after if pid not in before)
+        got = [(p, after.get(p, "")) for p in new]
+    if got:
         m = cfg.get(PID_KEY)
         if not isinstance(m, dict):
             m = {}
             cfg[PID_KEY] = m
         # 连进程名一起记：关的时候对得上名字才杀，防 pid 被系统复用后误杀别人
-        m[launch_key(path)] = [{"pid": p, "name": after.get(p, "")} for p in new]
+        m[launch_key(path)] = [{"pid": p, "name": n} for p, n in got]
     return True, msg, new
+
+
+def spawned_pid(cfg: dict, path: str) -> int:
+    """账上那一条的 pid（没有就 0）。给界面显示「它挂在哪个进程上」。"""
+    got = recorded_pids(cfg, path)
+    return got[0] if got else 0
 
 
 # ---------- 刚起过的那段窗口：别把「正在起」说成「没起」 ----------

@@ -121,9 +121,11 @@ chk("仓库里两份声明都读得进", builtin.names() == ["llama-server", "sd
     str(builtin.names()))
 chk("仓库声明没有错账", builtin.errors() == [], str(builtin.errors()))
 sd = builtin.get("sd-server")
-chk("sd-server 声明了它等谁先起", "llama-server" in sd.manifest.deps, str(sd.manifest.deps))
-chk("仓库声明的顺序能排出来", builtin.order() == ["llama-server", "sd-server"],
-    str(builtin.order()))
+# 2c-10 真装真跑之后改的事实：sd.cpp 出图自己就够了（400a530 实测起→请求→出图全程
+# 不需要 llama-server 在旁边），所以 deps 从 [] 走，不再挂「等大模型先起」这条假依赖。
+chk("sd-server 不声明假依赖（出图自己就够）", sd.manifest.deps == (), str(sd.manifest.deps))
+chk("仓库声明的顺序能排出来（没有依赖也要按名字排稳）",
+    builtin.order() == ["llama-server", "sd-server"], str(builtin.order()))
 chk("老 API 还在（health/is_local_url/managed）",
     callable(engine.health) and callable(engine.is_local_url) and callable(engine.managed))
 chk("本机地址判定没变", engine.is_local_url("http://127.0.0.1:8686/v1") is True

@@ -30,7 +30,7 @@ def ok(cond, msg):
 
 
 UI = ROOT / "ui"
-PKGS = {"shell": 24, "views": 8, "widgets": 16, "dialogs": 11, "theme": 2}
+PKGS = {"shell": 24, "views": 8, "widgets": 16, "dialogs": 12, "theme": 2}
 # S7o-14：views +1（capability —— 能力页：8 个域 / 85 个工具的只读清点页）。
 # S7o-15：dialogs +1（auto_new —— 新建自治任务：示例 + 三步说明 + 边界提示）。
 # S7o-16：dialogs +2（auto_pick —— 未完成任务选择 + 恢复核对；confirm —— 通用确认框）。

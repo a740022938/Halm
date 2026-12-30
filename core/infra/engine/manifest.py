@@ -52,6 +52,46 @@ def _expand(text: str, root: Path, models: Path) -> str:
     return _PLACE.sub(lambda m: str(root if m.group(1) == "ROOT" else models), text)
 
 
+def _presets(raw, params, owner) -> dict:
+    """manifest 的 presets 段：同一台引擎的几套参数组合（S7m-2c-10）。
+
+    "presets": {
+      "qwen4u":   {"label": "Q4_K_M（看图）", "note": "26 tok/s · 显存 10.9G",
+                   "values": {"model": "…Q4_K_M…-00001-of-00002.gguf", "ctx": 65536}}
+    }
+
+    `values` 那层可以省掉，键值直接写在预设里也行。键必须是 params 里有的——
+    预设是拿来一键切换的，留个错的在里面比没有更糟，所以这里直接报错。
+    """
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ManifestError(f"{owner}：presets 必须是对象（key -> 预设）")
+    keys = {p.key: p for p in params or ()}
+    out = {}
+    for k, v in raw.items():
+        name = str(k or "").strip()
+        if not name or name.startswith("_"):
+            continue                    # _comment 之类，留给人看
+        if not isinstance(v, dict):
+            raise ManifestError(f"{owner}.presets.{name}：必须是对象")
+        vals = v.get("values")
+        if vals is None:
+            vals = {kk: vv for kk, vv in v.items()
+                    if kk not in ("label", "note", "values")}
+        if not isinstance(vals, dict):
+            raise ManifestError(f"{owner}.presets.{name}：values 必须是对象")
+        clean = {}
+        for kk, vv in vals.items():
+            p = keys.get(str(kk))
+            if p is None:
+                raise ManifestError(f"{owner}.presets.{name}：params 里没有 {kk!r}")
+            clean[p.key] = pm.coerce(p, vv)
+        out[name] = {"label": str(v.get("label") or name),
+                     "note": str(v.get("note") or ""), "values": clean}
+    return out
+
+
 @dataclass(frozen=True)
 class Manifest:
     name: str
@@ -70,6 +110,7 @@ class Manifest:
     stop: str = "kill"
     note: str = ""
     path: str = ""          # 这份 manifest 自己的路径（排障用）
+    presets: dict = field(default_factory=dict)   # 预设：{key: {"label","note","values"}}
 
     # ---------- 读 ----------
 
@@ -112,6 +153,7 @@ class Manifest:
         env = raw.get("env") or {}
         if not isinstance(env, dict):
             raise ManifestError(f"{name}：env 必须是对象")
+        presets = _presets(raw.get("presets"), params, name)
         return cls(
             name=name,
             label=str(raw.get("label") or name),
@@ -129,6 +171,7 @@ class Manifest:
             stop=stop,
             note=str(raw.get("note") or ""),
             path=str(path),
+            presets=presets,
         )
 
     # ---------- 问 ----------
@@ -155,7 +198,18 @@ class Manifest:
                 "stop": self.stop, "note": self.note, "managed": bool(self.exe),
                 "binary": self.binary,
                 "params": [p.brief() for p in self.params],
+                "presets": [{"key": k, "label": v["label"], "note": v["note"]}
+                            for k, v in self.presets.items()],
                 "release": self.release.brief() if self.release else None}
+
+    def preset(self, key: str) -> dict:
+        """某个预设展开后的整份值表（默认值打底、预设覆盖）。没有这个预设给空表。"""
+        got = (self.presets or {}).get(str(key or ""))
+        if not got:
+            return {}
+        vals = dict(pm.defaults(self.params))
+        vals.update(got["values"])
+        return pm.normalize(self.params, vals)
 
 
 def load(path, root=None, models=None) -> Manifest:

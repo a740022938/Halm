@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (QDialog, QFrame, QLabel, QMessageBox,
                                QScrollArea, QVBoxLayout, QWidget)
 
 from core import launchers, tokens
-from core.infra import config, engine
+from core.infra import config, engine, sources
 from core.infra.engine import overview as ov
 from core.infra.engine import release as rl
 from ui.widgets import kit
@@ -37,6 +37,24 @@ from ui.widgets.launch_bar import LauncherBar
 PROBE_MS = 2000          # 探活间隔：跟顶栏那盏灯一个节奏
 TICK_MS = 1000           # 计时刷新
 KEEP_VERSIONS = 2        # 装新版时留几版：当前版 + 上一版，再旧的自动清（一版小则 750MB）
+
+
+def match_preset(manifest, values: dict) -> str:
+    """现在这套值正好等于某一档预设吗？是就把它认出来（2c-10）。
+
+    `preset.txt` 只是「上次点了哪一档」，手改参数、或者从别处拷来的 params.json
+    都会让它对不上。值本身能对上就当那一档——不然卡片会一直写「自定义（手调过）」，
+    明明和 Q4_K_M 那套一模一样（真件上一眼就看出来了）。
+    """
+    from core.infra.engine import params as pm
+    ps = getattr(manifest, "presets", None) or {}
+    if not ps:
+        return ""
+    now = pm.normalize(manifest.params, values or {})
+    for k in ps:
+        if pm.normalize(manifest.params, manifest.preset(k)) == now:
+            return k
+    return ""
 
 
 class _Probe(QThread):
@@ -281,6 +299,9 @@ class EngineCenter(QDialog):
         self.dir_btn = kit.button("打开引擎目录", "ghost")
         self.dir_btn.clicked.connect(self._open_root)
         top.add(self.dir_btn)
+        self.dl_btn = kit.button("下载队列", "ghost")
+        self.dl_btn.clicked.connect(self._downloads)
+        top.add(self.dl_btn)
         root.addWidget(top)
         root.addWidget(self._muted(
             "下载、切版、回滚、起停都在这页；模型权重仍放 "
@@ -289,7 +310,7 @@ class EngineCenter(QDialog):
 
         self.stats = kit.Band(spacing=10)
         self.stat_cards = []
-        for cap in ("在跑 / 已装", "版本占用", "版本份数", "外部启动器"):
+        for cap in ("在跑 / 已装", "版本占用", "版本份数", "本机来源（引擎+外部）"):
             sc = kit.StatCard("—", cap)
             sc.setFixedHeight(84)
             self.stat_cards.append(sc)
@@ -316,12 +337,16 @@ class EngineCenter(QDialog):
         self.empty = self._muted("manifests 里一台引擎都没有：往 core/infra/engine/manifests/ 扔一份 json。")
         hv.addWidget(self.empty)
 
-        # —— 外部启动器：别人的进程，壳只替你点一下 ——
+        # —— 外部来源：别人的进程，壳只替你点一下 ——
+        #   和上面的卡片同在一张清单里：用户要的是「这台机器上跑模型的都有谁」，
+        #   而不是「自管的归一段、别人的归另一段」。
         self.launch_head = kit.Band(spacing=8)
-        self.launch_head.add(self._group("外部启动器"))
+        self.launch_head.add(self._group("外部来源 · 别人的进程"))
         self.launch_head.stretch()
         self.launch_head.add(self._muted("点了就交给系统跑，壳不握句柄", wrap=False))
         hv.addWidget(self.launch_head)
+        self.ext_note = self._muted("", wrap=False)
+        hv.addWidget(self.ext_note)
 
         self.bar = LauncherBar(self.cfg, self, on_switch=self.on_switch)
         hv.addWidget(self.bar)
@@ -375,7 +400,14 @@ class EngineCenter(QDialog):
         for d in items:
             d["values"] = self.mgr.load_params(d["name"])
             e = self.reg.get(d["name"])
-            d["manifest_path"] = getattr(e.manifest, "path", "") if e else ""
+            mf = e.manifest if e is not None else None
+            d["manifest_path"] = getattr(mf, "path", "") if mf else ""
+            # 预设（S7m-2c-10）：清单里有几档、现在在哪一档
+            d["presets"] = [{"key": k, "label": v["label"], "note": v["note"]}
+                            for k, v in ((getattr(mf, "presets", {}) or {}).items())]
+            d["preset"] = self.mgr.load_preset(d["name"]) if mf else ""
+            if mf and d["preset"] not in (getattr(mf, "presets", {}) or {}):
+                d["preset"] = match_preset(mf, d["values"]) or ""
         return items
 
     def _rebuild(self) -> None:
@@ -401,6 +433,7 @@ class EngineCenter(QDialog):
                 "delete": lambda d_, n=name: self._delete(n, d_),
                 "install": lambda n=name: self._install(n),
                 "uninstall": lambda n=name: self._uninstall(n),
+                "preset": lambda k, n=name: self._preset(n, k),
             })
             card.set_release(self._releases.get(name))
             st, detail = self._states.get(name, ("down", ""))
@@ -408,15 +441,26 @@ class EngineCenter(QDialog):
             self.cards[name] = card
             self.cards_box.addWidget(card)
         self.empty.setVisible(not items)
+        # 三类来源合成一份（S7m-2c-10）：统计与「还有谁在本机跑」都读它，别各数各的
+        self._src = sources.collect(self.reg, self.mgr, self.cfg)
+        _t = self._src.get("totals") or {}
+        extra = int(_t.get("providers") or 0)
+        self.ext_note.setText(
+            f"另有 {extra} 个其它本机端点（providers 里地址在本机、不归 local 管的）"
+            if extra else
+            "没有其它本机端点——想接别处起的服务，去设置里加一条 provider 或一个启动器。")
         self._paint_stats(items)
 
     def _paint_stats(self, items) -> None:
         t = ov.totals(items)
         running = sum(1 for n, (st, _) in self._states.items() if st == "ok")
-        self.stat_cards[0].set_value(f"{running} / {t['installed']}")
+        src = (getattr(self, "_src", None) or {}).get("totals") or {}
+        installed = src.get("installed", t["installed"])
+        self.stat_cards[0].set_value(f"{running} / {installed}")
         self.stat_cards[1].set_value(ov.fmt_size(t["used"]))
         self.stat_cards[2].set_value(str(t["versions"]))
-        self.stat_cards[3].set_value(str(len(launchers.entries(self.cfg))))
+        self.stat_cards[3].set_value(
+            str(src.get("sources", len(launchers.entries(self.cfg)))))
 
     def _uptime(self, name: str) -> str:
         s = self.host.uptime(name)
@@ -577,6 +621,44 @@ class EngineCenter(QDialog):
             os.startfile(str(self.mgr.root))     # noqa: S606 同上
         except OSError as e:
             self._say(f"打不开 {self.mgr.root}：{e}")
+
+    def _preset(self, name: str, key: str) -> None:
+        """换到某一档预设（S7m-2c-10）：存那一组值 + 记住是哪一档，不自动重启。
+
+        重启交给人点——本机 Q4_K_M 冷启动 60 秒，替人重启等于让人干等 60 秒
+        还不知道发生了什么。口径和「调整参数」完全一致。
+        """
+        e = self.reg.get(name)
+        if e is None or not (e.manifest.presets or {}).get(key):
+            self._say(f"「{name}」没有这一档预设：{key}")
+            return
+        vals = self.mgr.apply_preset(e.manifest, name, key)
+        if not vals:
+            self._say(f"这一档摊出来的值是空的，没动：{key}")
+            return
+        self._rebuild()
+        label = (e.manifest.presets[key].get("label") or key)
+        running = self._states.get(name, ("down", ""))[0] in ("ok", "loading")
+        self._say(f"「{name}」换到「{label}」了。"
+                  + ("要重启引擎才生效——点「停止」再「启动」。" if running
+                     else "下次启动就按这一档跑。"))
+
+    def _downloads(self) -> None:
+        """开下载队列（S7m-2c-10）。关掉这一页不打断下载：任务在有自己线程的那页上。"""
+        from ui.dialogs.engine_downloads import EngineDownloads
+        if getattr(self, "_dlg", None) is not None and self._dlg.isVisible():
+            self._dlg.raise_()
+            self._dlg.activateWindow()
+            return
+        self._dlg = EngineDownloads(self.cfg, self)
+        self._dlg.finished.connect(self._on_downloads_closed)
+        self._dlg.show()
+
+    def _on_downloads_closed(self, _code: int = 0) -> None:
+        dlg = getattr(self, "_dlg", None)
+        if dlg is not None:
+            dlg.shutdown()
+        self._dlg = None
 
     def _switch(self, name: str, ver_dir: str) -> None:
         tag, variant = ov.parse_dir(ver_dir)
@@ -857,6 +939,11 @@ class EngineCenter(QDialog):
                 t.wait(ms)
         if getattr(self, "bar", None) is not None:
             self.bar.shutdown()
+        # 下载队列那页有自己的线程：关这一页时给它一个收尾的机会（任务本身不会被杀）
+        dlg = getattr(self, "_dlg", None)
+        if dlg is not None:
+            dlg.shutdown()
+            self._dlg = None
         # 引擎不在这里关：句柄在 EngineHost（进程级），关页只关自己的线程。
         # 壳真退出时才由 MainWindow.closeEvent 调 host.shutdown()。
 

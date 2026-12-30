@@ -49,12 +49,14 @@ class Param:
     suffix: str = ""
     hint: str = ""
     options: tuple = ()         # ((value, label), ...)
+    skip_zero: bool = False     # 值为 0 时不拼这一项（`--n-cpu-moe 0` 会把稠密模型带崩）
 
     def brief(self) -> dict:
         return {"key": self.key, "label": self.label or self.key,
                 "type": self.type, "arg": self.arg, "default": self.default,
                 "min": self.minimum, "max": self.maximum, "step": self.step,
                 "suffix": self.suffix, "hint": self.hint,
+                "skip_zero": self.skip_zero,
                 "options": [{"value": v, "label": t} for v, t in self.options]}
 
     def is_open(self) -> bool:
@@ -142,7 +144,8 @@ def parse(raw, owner: str = "") -> tuple:
             minimum=None if it.get("min") is None else _num(it["min"], f"{owner}.{key}"),
             maximum=None if it.get("max") is None else _num(it["max"], f"{owner}.{key}"),
             step=None if it.get("step") is None else _num(it["step"], f"{owner}.{key}"),
-            suffix=str(it.get("suffix") or ""), hint=str(it.get("hint") or "")))
+            suffix=str(it.get("suffix") or ""), hint=str(it.get("hint") or ""),
+            skip_zero=bool(it.get("skip_zero"))))
     return tuple(out)
 
 
@@ -227,6 +230,10 @@ def build_args(params, values=None, base=()) -> list:
             out.extend(split_args(v))
             continue
         if v is None or v == "":
+            continue
+        if p.skip_zero and v in (0, 0.0):
+            # `--n-cpu-moe 0` 对稠密模型是直接崩（"MoE cache requires a MoE model"），
+            # 所以「0 就当没这一项」，不许把它拼进去。
             continue
         if p.arg:
             out.append(p.arg)

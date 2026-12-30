@@ -370,6 +370,65 @@ ec3.close()
 config.save, config.load = _real_save, _real_load
 
 print()
+# 预设那一行（2c-10）：清单写了 presets 才长出来；人选一档才回调，程序改不动账
+_pb = {"name": "demo", "label": "演示", "installed": True,
+       "params": [{"key": "ctx", "label": "上下文", "type": "int", "default": 4096}],
+       "values": {"ctx": 4096},
+       "presets": [{"key": "big", "label": "大档", "note": "26 tok/s"},
+                   {"key": "small", "label": "小档", "note": "33 tok/s"}],
+       "preset": "small"}
+_calls = []
+_card = EngineCard(_pb, {"preset": lambda k: _calls.append(k)}, None)
+chk("有 presets 才长这一行（对得上一档就不插「自定义」）",
+    _card.preset is not None and _card.preset.count() == 2,
+    None if _card.preset is None else _card.preset.count())
+chk("默认停在 brief 说的那一档", _card.preset.currentData() == "small", _card.preset.currentData())
+chk("右边写着这一档的实测数", _card.preset_note.text() == "33 tok/s", _card.preset_note.text())
+_card.preset.setCurrentIndex(1)
+chk("程序改下拉不算人选（不回调）", _calls == [], _calls)
+_card.preset.setCurrentIndex(0)          # 真人点第一项：Qt 先改 index 再发 activated
+_card.preset.activated.emit(0)
+chk("人点了才把 key 交回页面", _calls == ["big"], _calls)
+
+_pb2 = dict(_pb, preset="")
+_card2 = EngineCard(_pb2, {"preset": lambda k: _calls.append(k)}, None)
+chk("手调过（对不上任何一档）→ 第一项是自定义", _card2.preset.count() == 3
+    and _card2.preset.currentData() == "" and _card2.preset_note.text() == "",
+    _card2.preset.currentData())
+_card2.preset.setCurrentIndex(0)         # 「自定义」那一项
+_card2.preset.activated.emit(0)
+chk("选「自定义」不回调", _calls == ["big"], _calls)
+
+_pb3 = {k: v for k, v in _pb.items() if k != "presets"}
+_card3 = EngineCard(_pb3, {}, None)
+chk("清单没写 presets 就不长这一行", _card3.preset is None)
+
+_tpe = Path(tempfile.mkdtemp(prefix="ecpreset-"))
+_mgr4 = EngineManager(root=_tpe / "eng")
+_ec4 = EngineCenter({"models_dir": str(_tpe), "launchers": []}, None,
+                    on_switch=None, manager=_mgr4)
+_bs4 = {d["name"]: d for d in _ec4._briefs()}
+chk("页面把两档预设带进 brief",
+    [p["key"] for p in _bs4["llama-server"]["presets"]] == ["qwen4u", "qwen4iq2"],
+    [p["key"] for p in _bs4["llama-server"]["presets"]])
+chk("没选过时 preset 是空串", _bs4["llama-server"]["preset"] == "")
+chk("sd 那台没有预设段（清单没写）", _bs4["sd-server"]["presets"] == [])
+_mgr4.save_params("llama-server", {"ctx": 4096, "n_cpu_moe": 0})
+_ec4._preset("llama-server", "qwen4u")
+chk("换到 Q4_K_M：参数写进 params.json",
+    _mgr4.load_params("llama-server")["n_cpu_moe"] == 40
+    and _mgr4.load_params("llama-server")["moe_cache"] == 5632,
+    _mgr4.load_params("llama-server"))
+chk("换档记住了是哪一档", _mgr4.load_preset("llama-server") == "qwen4u")
+chk("停着的时候话术是「下次启动就按这一档跑」（不催人重启）",
+    "按这一档跑" in _ec4.say.text(), _ec4.say.text())
+_ec4._preset("llama-server", "不存在的档")
+chk("假档位只说话、不改盘", _mgr4.load_preset("llama-server") == "qwen4u"
+    and "没有这一档" in _ec4.say.text(), _ec4.say.text())
+_ec4.shutdown()
+_ec4.close()
+
+print()
 if not all(checks):
     print(f"有失败（{checks.count(False)} 个）")
     raise SystemExit(1)

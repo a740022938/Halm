@@ -110,7 +110,7 @@ print("\n— 真清单 —")
 reg = Registry().load(root=ROOT, models=ROOT / "models")
 chk("两份清单都读得进", reg.names() == ["llama-server", "sd-server"], reg.names())
 lm = reg.get("llama-server").manifest
-chk("llama 有 8 项可调（模型成了第一项）", len(lm.params) == 8, len(lm.params))
+chk("llama 有 14 项可调（模型第一、两家预设那套全在）", len(lm.params) == 14, len(lm.params))
 chk("首项就是模型，走 --model/-m 那一格",
     lm.params[0].key == "model" and lm.params[0].type == "model"
     and lm.params[0].arg == "-m", lm.params[0].brief())

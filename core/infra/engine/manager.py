@@ -22,6 +22,7 @@ from pathlib import Path
 
 DOWNLOAD_DIR = "downloads"     # 引擎目录下这个名是「续传暂存」，不是一版引擎
 PARAMS_FILE = "params.json"    # 这一台「调过的参数」；没有就用 manifest 里的默认
+PRESET_FILE = "preset.txt"     # 这一台现在用的是哪个预设（一行名字）
 
 
 class EngineManagerError(ValueError):
@@ -109,6 +110,37 @@ class EngineManager:
         """存调过的参数（原子写，别在起引擎前留半截文件）。"""
         self._write_atomic(self.params_path(name), dict(values or {}))
 
+    # ---------- 预设（S7m-2c-10） ----------
+
+    def preset_path(self, name) -> Path:
+        """这一台现在用的是哪个预设。单独一个文件，不塞进 params.json——
+        params.json 里全是参数值，塞个字符串进去会被 normalize 当脏值丢掉。"""
+        return self.engine_dir(name) / PRESET_FILE
+
+    def load_preset(self, name) -> str:
+        """上次选的预设名。没有/读坏了给空串（＝按 params.json 里存的那套跑）。"""
+        try:
+            return self.preset_path(name).read_text(encoding="utf-8").strip()
+        except OSError:
+            return ""           # silent-ok: 没选过预设就是常态
+
+    def save_preset(self, name, key: str) -> None:
+        """记下选的预设名；空串等于「不认任何预设」。"""
+        p = self.preset_path(name)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(str(key or ""), encoding="utf-8")
+        os.replace(tmp, p)
+
+    def apply_preset(self, manifest, name: str, key: str) -> dict:
+        """把某个预设摊成一份值表存下来，并记住是它。没有这个预设返回空表。"""
+        vals = manifest.preset(key)
+        if not vals:
+            return {}
+        self.save_params(name, vals)
+        self.save_preset(name, key)
+        return vals
+
     # ---------- 版本目录 ----------
 
     def versions(self, name) -> list:
@@ -183,8 +215,8 @@ class EngineManager:
         params = self.load_params(name) if keep_params else {}
         freed = self.size_of(name)
         for child in list(d.iterdir()):
-            if child.name == PARAMS_FILE and keep_params:
-                continue              # 参数要留：跳过它，别的照删
+            if child.name in (PARAMS_FILE, PRESET_FILE) and keep_params:
+                continue              # 参数与「用的哪个预设」要留：跳过，别的照删
             try:
                 if child.is_dir():
                     shutil.rmtree(child, ignore_errors=True)
@@ -194,11 +226,11 @@ class EngineManager:
                 pass
         left = []
         if d.is_dir():
-            left = sorted(p.name for p in d.iterdir() if p.name != PARAMS_FILE)
+            left = sorted(p.name for p in d.iterdir()
+                          if p.name not in (PARAMS_FILE, PRESET_FILE) or not keep_params)
         if params and d.is_dir():
             self.save_params(name, params)
         return {"gone": not left, "freed": freed, "left": left, "dry": False}
-
     # ---------- 小工具 ----------
 
     @staticmethod

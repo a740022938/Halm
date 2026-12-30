@@ -15,9 +15,10 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QGridLayout, QLabel, QMenu, QToolButton,
-                               QVBoxLayout, QWidget)
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QFontMetrics
+from PySide6.QtWidgets import (QComboBox, QGridLayout, QLabel, QMenu, QSizePolicy,
+                               QToolButton, QVBoxLayout, QWidget)
 
 from core.infra.engine import overview as ov
 from ui.widgets import kit
@@ -70,6 +71,23 @@ def model_arg(args) -> str:
     return ""
 
 
+def _brief_val(p: dict, v) -> str:
+    """摘要里一格值怎么显示：路径只留文件名。
+
+    `vae` / `llm` / `model` 存的是真路径，整条路写进摘要会把一行撑到卡片外
+    （2c-10 真件图上 sd 那台就是这样把右上的按钮挤没了）。卡片只负责「一眼认出
+    是哪个文件」，全路径去「调整参数」里看。
+    """
+    s = str(v)
+    if p.get("type") in ("model", "text") and ("\\" in s or "/" in s):
+        s = os.path.basename(s.replace("\\", "/"))
+    if p.get("type") in ("model", "text"):
+        # 模型/编码器这类文件名都很长且前缀就够认（minimax_h3_image… / qwen3vl_32b…）。
+        # 留 16 个字符：一眼认得出是哪一份，又不会把摘要撑出一行。
+        return s if len(s) <= 16 else s[:14] + "…"
+    return s if len(s) <= 34 else s[:31] + "…"
+
+
 def summary(params, values=None) -> str:
     """参数摘要一句话：「上下文 32768 · GPU 层数 99 · …」。"""
     vals = dict(values or {})
@@ -85,7 +103,7 @@ def summary(params, values=None) -> str:
             continue
         if v is None or v == "":
             continue
-        bits.append(f"{p.get('label') or p['key']} {v}")
+        bits.append(f"{p.get('label') or p['key']} {_brief_val(p, v)}")
     if not bits:
         return "没开放参数"
     head = " · ".join(bits[:_SUMMARY_MAX])
@@ -192,13 +210,38 @@ class EngineCard(kit.Card):
         g.setColumnStretch(7, 1)
         self.add(box)
 
+        # —— 预设：清单里写了几套实测最优，一键换档（S7m-2c-10） ——
+        #   只在 manifest 有 presets 段时出现；换档就是「存一组值」，不重启。
+        self.preset = None
+        if b.get("presets"):
+            pre = kit.Band(spacing=8)
+            pre.add(_kv("预设"))
+            self.preset = QComboBox()
+            self.preset.setMinimumWidth(280)
+            for it in b["presets"]:
+                self.preset.addItem(f"{it.get('label') or it.get('key')}", it.get("key"))
+            idx = self.preset.findData(b.get("preset") or "")
+            if idx < 0:
+                self.preset.insertItem(0, "自定义（手调过）", "")
+                idx = 0
+            self.preset.setCurrentIndex(idx)
+            pre.add(self.preset)
+            self.preset_note = QLabel(self._preset_note())
+            self.preset_note.setObjectName("muted")
+            pre.add(self.preset_note)
+            pre.stretch()
+            self.add(pre)
+
         # —— 参数摘要 + 两颗入口 ——
         self.add_divider()
         line = kit.Band(spacing=8)
         line.add(_kv("参数"))
-        pv = _val(summary(b.get("params"), self._values()))
+        self._sum_text = summary(b.get("params"), self._values())
+        pv = _val(self._sum_text)
         pv.setToolTip("这些值在 engines/%s/params.json 里；点「调整参数」改" % b.get("name"))
-        line.add(pv)
+        pv.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.sum_val = pv
+        line.add(pv, 1)
         line.stretch()
         self.params_btn = kit.button("调整参数" if b.get("params") else "没开放参数", "ghost")
         self.params_btn.setEnabled(bool(b.get("params")))
@@ -264,6 +307,28 @@ class EngineCard(kit.Card):
     def _values(self) -> dict:
         return dict(self.brief.get("values") or {})
 
+    def resizeEvent(self, e) -> None:           # noqa: N802
+        """宽度变了就把摘要重新省一遍——它右边还挂着两颗按钮，不能被它挤出去。
+
+        **延到下一轮事件循环算**：resizeEvent 里读到的是旧宽度，当场 elide 会把
+        摘要省成只剩一两项（真件图上就是这样）。`singleShot(0)` 之后布局已经把
+        新宽度发下来，再省才准。
+        """
+        super().resizeEvent(e)
+        QTimer.singleShot(0, self._fit_summary)
+
+    def _fit_summary(self) -> None:
+        pv = getattr(self, "sum_val", None)
+        if pv is None:
+            return
+        text = getattr(self, "_sum_text", "") or ""
+        # 按卡片宽度估可用宽度：左边「参数」标签 46 + 右边两颗按钮约 220 + 间隙。
+        # 别用 pv.width()——resizeEvent 那一刻布局还没把新宽度发下来，会读到旧值，
+        # 于是摘要被省成只剩两项（真件图上一眼看出来）。
+        room = max(140, self.width() - 240)
+        fm = QFontMetrics(pv.font())
+        pv.setText(fm.elidedText(text, Qt.ElideRight, room) if text else "")
+
     def _fill_drawer(self, box) -> None:
         b = self.brief
         rows = b.get("versions") or []
@@ -320,6 +385,22 @@ class EngineCard(kit.Card):
         self.params_btn.clicked.connect(lambda: self._call("params"))
         self.ver_btn.clicked.connect(self._toggle_drawer)
         self.up_btn.clicked.connect(self._on_up)
+        if self.preset is not None:
+            self.preset.activated.connect(self._on_preset)
+
+    def _on_preset(self, _idx: int) -> None:
+        """人选了另一档：把 key 交给页面（页面存值、必要时说一句要重启）。"""
+        key = self.preset.currentData() or ""
+        if not key:
+            return                      # 「自定义」不是一档，选它什么都不做
+        self._call("preset", key)
+
+    def _preset_note(self) -> str:
+        key = str(self.brief.get("preset") or "")
+        for it in self.brief.get("presets") or []:
+            if it.get("key") == key:
+                return str(it.get("note") or "")
+        return ""
 
     def _on_go(self) -> None:
         """在跑就停、停着就起——同一颗按钮，按现在的状态说话。"""
@@ -357,6 +438,8 @@ class EngineCard(kit.Card):
         if brief is not None:
             self.brief = dict(brief)
         state = self._state if keep_state else "down"
+        self._sum_text = summary(self.brief.get("params"), self._values())
+        QTimer.singleShot(0, self._fit_summary)
         self._draw_state(state, "")
 
     def _draw_state(self, state: str, detail: str) -> None:
@@ -383,6 +466,9 @@ class EngineCard(kit.Card):
             self.uptime.setText("")
             if detail:
                 self.probe.setText(detail)
+        # 状态刷新（探活每 2s 一次）时顺带把摘要按当前宽度省一遍：
+        # 这时布局早已稳定，elide 用的宽度才是对的。
+        self._fit_summary()
 
     def set_state(self, state: str, detail: str = "", uptime: str = "") -> None:
         """外部（探活线程 / 起停回调）告诉它现在什么状态。"""
