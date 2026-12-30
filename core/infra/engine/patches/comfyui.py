@@ -27,13 +27,19 @@
 from pathlib import Path
 import re
 
-MARK_GGUF = 'FLUX.2 / FLUX.3 的 sd.cpp 量化 gguf 不带 general.architecture'
+MARK_GGUF = 'sd.cpp 量化的 gguf 不带 general.architecture'
 MARK_SD = '只带语言部分的 Qwen3-VL'
 MARK_YAML = 'halm_ai_models:'
 MARK_MINIMAX = 'arch_str = "minimax"'
 MARK_TEXT = 'H3 的 Qwen3-VL-32B 编码器也是无 arch 的 gguf'
+MARK_VISUAL = 'sd.cpp 导出的视觉塔 patch_embed 把 out×in 折成了一维'
+MARK_PDD = 'sd.cpp 量化 H3 时把 config 元数据整个丢了'
+MARK_CONV3D = 'GGUF 只接了 Conv2d，H3 视觉塔的 Conv3d 落到普通 Module'
 
-GGUF_OLD = '''        compat = "sd.cpp" if arch_str is None else arch_str
+GGUF_OLD = '''    if arch_str in [None, "pig", "cow"]:
+        if is_text_model:
+            raise ValueError(f"This gguf file is incompatible with llama.cpp!\\nConsider using safetensors or a compatible gguf file\\n({path})")
+        compat = "sd.cpp" if arch_str is None else arch_str
         # import here to avoid changes to convert.py breaking regular models
         from .tools.convert import detect_arch
         try:
@@ -41,23 +47,39 @@ GGUF_OLD = '''        compat = "sd.cpp" if arch_str is None else arch_str
         except Exception as e:
             raise ValueError(f"This model is not currently supported - ({e})")'''
 
-GGUF_NEW = '''        compat = "sd.cpp" if arch_str is None else arch_str
+GGUF_NEW = '''    if arch_str in [None, "pig", "cow"]:
         names = set(val[0] for val in tensors)
-        # ''' + MARK_GGUF + '''，
-        # 但键名就是 ComfyUI 自己 comfy/ldm/flux3 的模块名，直接认领，
-        # 不必让 detect_arch 去猜（它的 arch_list 里没有这两个）。
-        if any(n.startswith(("content_mode_blocks.", "txt_mode_blocks.")) for n in names):
-            arch_str = "flux3"
-        elif any(n.startswith("double_blocks.") for n in names) and any(
-                n.startswith("single_blocks.") for n in names):
-            arch_str = "flux2"
+        if is_text_model:
+            # ''' + MARK_TEXT + '''，
+            # 但键名是完整的 Qwen3-VL（model.embed_tokens + model.layers.*），
+            # 按名字认成 qwen3vl 即可，不必让 llama.cpp 那条路判死。
+            if "model.embed_tokens.weight" in names and any(
+                    n.startswith("model.layers.") for n in names):
+                arch_str = "qwen3vl"
+            else:
+                raise ValueError(f"This gguf file is incompatible with llama.cpp!\\nConsider using safetensors or a compatible gguf file\\n({path})")
         else:
-            # import here to avoid changes to convert.py breaking regular models
-            from .tools.convert import detect_arch
-            try:
-                arch_str = detect_arch(names).arch
-            except Exception as e:
-                raise ValueError(f"This model is not currently supported - ({e})")'''
+            compat = "sd.cpp" if arch_str is None else arch_str
+            # ''' + MARK_GGUF + '''，
+            # 但键名就是 ComfyUI 自己对应模型的模块名，直接认领，
+            # 不必让 detect_arch 去猜（它的 arch_list 里没有这几个）。
+            # minimax 用 video_patch_proj / token_refiner + blocks 一起认，避免误伤别的家。
+            if any(n.startswith("video_patch_proj.") for n in names) or (
+                    any(n.startswith("token_refiner.") for n in names)
+                    and any(n.startswith("blocks.") for n in names)):
+                arch_str = "minimax"
+            elif any(n.startswith(("content_mode_blocks.", "txt_mode_blocks.")) for n in names):
+                arch_str = "flux3"
+            elif any(n.startswith("double_blocks.") for n in names) and any(
+                    n.startswith("single_blocks.") for n in names):
+                arch_str = "flux2"
+            else:
+                # import here to avoid changes to convert.py breaking regular models
+                from .tools.convert import detect_arch
+                try:
+                    arch_str = detect_arch(names).arch
+                except Exception as e:
+                    raise ValueError(f"This model is not currently supported - ({e})")'''
 
 SD_OLD = '''    if "model.visual.deepstack_merger_list.0.norm.weight" in sd:  # DeepStack is unique to Qwen3-VL
         return {2048: TEModel.QWEN3VL_2B, 2560: TEModel.QWEN3VL_4B}.get(sd["model.visual.merger.linear_fc2.weight"].shape[0], TEModel.QWEN3VL_8B)'''
@@ -98,17 +120,106 @@ def _gguf(home: Path, log) -> str:
     if f.is_file():
         s = f.read_text(encoding="utf-8")
         head = 'IMG_ARCH_LIST = {"flux", '
-        if head + '"flux2", "flux3", ' in s:
+        already = '"flux2", "flux3", "minimax", '
+        if '"minimax"' in s:
             pass
+        elif head + already in s:
+            pass
+        elif head + '"flux2", "flux3", ' in s:
+            # 早先那版只加了 flux2/flux3，这回补 minimax
+            s = s.replace(head + '"flux2", "flux3", ', head + already, 1)
+            f.write_text(s, encoding="utf-8")
+            log("  · GGUF 架构白名单：已补 minimax")
         elif head in s:
-            f.write_text(s.replace(head, head + '"flux2", "flux3", ', 1), encoding="utf-8")
-            log("  · GGUF 架构白名单：已加 flux2 / flux3")
+            s = s.replace(head, head + already, 1)
+            f.write_text(s, encoding="utf-8")
+            log("  · GGUF 架构白名单：已加 flux2 / flux3 / minimax")
     return _sub(f, GGUF_OLD, GGUF_NEW, MARK_GGUF, "GGUF 按键名认领架构", log)
 
 
 def _sd(home: Path, log) -> str:
     return _sub(home / "src/ComfyUI/comfy/sd.py", SD_OLD, SD_NEW, MARK_SD,
                 "Qwen3-VL 语言-only 也能认型号", log)
+
+
+VIS_OLD = '''def gguf_clip_loader(path):
+    sd, extra = gguf_sd_loader(path, is_text_model=True)
+    arch = extra.get("arch_str", None)'''
+
+VIS_NEW = '''def gguf_clip_loader(path):
+    sd, extra = gguf_sd_loader(path, is_text_model=True)
+    # ''' + MARK_VISUAL + '''，
+    # 而 ComfyUI 的 MiniMaxQwen3VL 要 (out, in, time, kh, kw)。
+    # 这个键是 BF16 的 GGMLTensor，字节视图 numel 是元素数的两倍，不能直接 reshape；
+    # 但 dequantize_tensor 收尾是 blocks.reshape(tensor_shape)，所以只改逻辑形状声明。
+    _w = sd.get("visual.patch_embed.proj.weight")
+    if _w is not None and _w.ndim == 4 and _w.shape[0] % 3 == 0:
+        _o, _i, _kh, _kw = _w.shape
+        _w.tensor_shape = torch.Size((_o // 3, 3, _i, _kh, _kw))
+    arch = extra.get("arch_str", None)'''
+
+
+def _visual(home: Path, log) -> str:
+    return _sub(home / "src/ComfyUI/custom_nodes/ComfyUI-GGUF/loader.py",
+                VIS_OLD, VIS_NEW, MARK_VISUAL, "H3 视觉塔 patch_embed 拆维", log)
+
+
+PDD_OLD = '''        kwargs = {}
+        valid_params = inspect.signature(comfy.sd.load_diffusion_model_state_dict).parameters
+        if "metadata" in valid_params:
+            kwargs["metadata"] = extra.get("metadata", {})'''
+
+PDD_NEW = '''        kwargs = {}
+        valid_params = inspect.signature(comfy.sd.load_diffusion_model_state_dict).parameters
+        if "metadata" in valid_params:
+            kwargs["metadata"] = extra.get("metadata", {})
+            # ''' + MARK_PDD + '''，而 H3 的 MiniMaxH3ImageModel
+            # 要 pdd_steps / pdd_sigmas 才建得起来。只在两个 H3 image 特征键都在、
+            # 且确实没有 config 时补一份：pdd_steps=6 由 final_layer.video_out
+            # 的 576 // (4*6) = 24 通道反推；pdd_sigmas 必须从 1 递减到 0
+            # （final_layer 的 _pdd_head 按 grid[k]-grid[k+1] 算权重，升序会全负→出全黑图），
+            # 七点均分（Image 不走 flow shift）。
+            if (not kwargs["metadata"].get("config")
+                    and "video_patch_proj.weight" in sd
+                    and "condition_proj.weight" in sd
+                    and "audio_patch_proj.weight" not in sd):
+                import json as _json
+                kwargs["metadata"]["config"] = _json.dumps({
+                    "transformer": {
+                        "pdd_steps": 6,
+                        "pdd_sigmas": [1 - k / 6 for k in range(7)],
+                    },
+                })'''
+
+
+def _pdd(home: Path, log) -> str:
+    return _sub(home / "src/ComfyUI/custom_nodes/ComfyUI-GGUF/nodes.py",
+                PDD_OLD, PDD_NEW, MARK_PDD, "H3 补 PDD 配置", log)
+
+
+CONV3D_OLD = '''    class Conv2d(GGMLLayer, comfy.ops.manual_cast.Conv2d):
+        def forward_ggml_cast_weights(self, input):
+            weight, bias = self.cast_bias_weight(input)
+            return self._conv_forward(input, weight, bias)'''
+
+CONV3D_NEW = '''    class Conv2d(GGMLLayer, comfy.ops.manual_cast.Conv2d):
+        def forward_ggml_cast_weights(self, input):
+            weight, bias = self.cast_bias_weight(input)
+            return self._conv_forward(input, weight, bias)
+
+    # ''' + MARK_CONV3D + '''，
+    # 于是走普通 Module 的 _load_from_state_dict → copy_ 拿到 GGMLTensor 的 uint8
+    # 字节视图，报 [3456,2,16,32] 对不上 [1152,3,2,16,16]。挂上 GGMLLayer 就走
+    # ggml_load_from_state_dict（直接赋 Parameter）+ dequant 按 tensor_shape 收尾。
+    class Conv3d(GGMLLayer, comfy.ops.manual_cast.Conv3d):
+        def forward_ggml_cast_weights(self, input):
+            weight, bias = self.cast_bias_weight(input)
+            return self._conv_forward(input, weight, bias)'''
+
+
+def _conv3d(home: Path, log) -> str:
+    return _sub(home / "src/ComfyUI/custom_nodes/ComfyUI-GGUF/ops.py",
+                CONV3D_OLD, CONV3D_NEW, MARK_CONV3D, "GGUF 补 Conv3d", log)
 
 
 def _yaml(home: Path, model_root: str, log) -> str:
@@ -170,6 +281,9 @@ def apply(home, model_root: str = "", log=None) -> dict:
     out = {
         "gguf": _gguf(home, log),
         "sd": _sd(home, log),
+        "visual": _visual(home, log),
+        "pdd": _pdd(home, log),
+        "conv3d": _conv3d(home, log),
         "yaml": _yaml(home, model_root, log),
     }
     return out

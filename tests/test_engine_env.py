@@ -208,8 +208,8 @@ def main():
     gg5.mkdir(parents=True)
     # 摆一份「上游原版」：补丁要能从这里打上去，不是只在已打过的文件上空转
     (src5 / "comfy" / "sd.py").write_text("HEAD = 1\n" + patchmod.SD_OLD + "\n", encoding="utf-8")
-    (gg5 / "loader.py").write_text('IMG_ARCH_LIST = {"flux", "sd1", "sdxl"}\n' + patchmod.GGUF_OLD + "\n",
-                                   encoding="utf-8")
+    (gg5 / "loader.py").write_text('IMG_ARCH_LIST = {"flux", "sd1", "sdxl"}\n' + patchmod.GGUF_OLD + "\n"
+                                   + patchmod.VIS_OLD + "\n", encoding="utf-8")
     rt_p = mf.parse_runtime({"kind": "venv", "python": "", "entry": "main.py", "pip": [],
                              "patches": "comfyui", "model_root": "D:/no-such-place"}, owner=name5)
     check("runtime 能带上 patches / model_root",
@@ -217,6 +217,9 @@ def main():
     stp = envm.install(mgr, name5, rt_p, log=lambda s: None)
     pp = stp.get("patches") or {}
     check("装完自动打了补丁", pp.get("gguf") == "已打上" and pp.get("sd") == "已打上", str(pp))
+    check("H3 视觉塔那处也真打上，缺文件的如实说",
+          pp.get("visual") == "已打上"
+          and pp.get("pdd") == "缺文件" and pp.get("conv3d") == "缺文件", str(pp))
     check("补丁真写进了源码",
           patchmod.MARK_SD in (src5 / "comfy" / "sd.py").read_text(encoding="utf-8"))
     check("架构白名单加了 flux3",
