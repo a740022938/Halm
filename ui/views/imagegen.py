@@ -27,6 +27,33 @@ from ui.widgets import kit
 PRESETS = (("512 方", 512, 512), ("768 方", 768, 768),
            ("768×432 横", 768, 432), ("432×768 竖", 432, 768))
 
+# 引擎有变化时总线上的事件名（发、收两端共用这一个串，别各写一遍）
+ENGINE_EVENT = "engine.changed"
+
+
+def _bus_subscribe(fn) -> int:
+    """引擎真有变化时叫我一声（S7m-2c-13q）。
+
+    总线拿不到就退化成「不订」：这页少一次自动刷新，总好过整页起不来——纯页面自测
+    时（没装配总线的测试脚本）就是这个场景。
+    """
+    try:
+        from core.runtime import BUS
+        return BUS.subscribe(fn)
+    except Exception:                               # silent-ok: 总线没装配时不许带崩出图页
+        return 0
+
+
+def _bus_unsubscribe(tok) -> None:
+    """关窗时把订阅摘掉。摘失败等于总线上留一根死线，不值得为它报错。"""
+    if not tok:
+        return
+    try:
+        from core.runtime import BUS
+        BUS.unsubscribe(tok)
+    except Exception:                               # silent-ok: 同上，关窗不该被退订拖住
+        return
+
 
 class _Worker(QThread):
     """一次出图。**必须离开 UI 线程**：首张要 170 秒，卡在主线程整个窗口就死了
@@ -182,8 +209,21 @@ class ImageGenPage(QWidget):
         self._tick.setInterval(1000)
         self._tick.timeout.connect(self._elapsed)
         self.refresh()
+        # 引擎那边装完/卸完/切了版，这页要跟着变（S7m-2c-13q）：别让「装好了」只留在
+        # 引擎中心那一页，人切回来还看着「还没装引擎包」——那正是打包版最容易被骂的一幕。
+        self._bus_tok = _bus_subscribe(self._on_engine)
 
     # ---------- 状态 ----------
+
+    def _on_engine(self, ev: dict = None) -> None:
+        """引擎装完 / 卸完 / 切版 → 重算「现在能不能出图」。
+
+        只认 `engine.changed`：总线同一个频道上还跑着对话流那些事件，全都重算一遍
+        等于给每轮对话加一次目录扫描。
+        """
+        if str((ev or {}).get("type") or "") != ENGINE_EVENT:
+            return
+        self.refresh()
 
     def refresh(self) -> None:
         st = imagegen.status()
@@ -319,6 +359,8 @@ class ImageGenPage(QWidget):
                                                  Qt.SmoothTransformation))
 
     def closeEvent(self, ev) -> None:                # noqa: N802
+        _bus_unsubscribe(getattr(self, "_bus_tok", 0))
+        self._bus_tok = 0
         if self._worker is not None:
             self._worker.wait(200)                   # 出图中就直接走：进程会被引擎宿主收尾
         super().closeEvent(ev)

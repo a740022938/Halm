@@ -174,8 +174,8 @@ class EngineCard(kit.Card):
             self.go.clicked.connect(lambda: self._call("env_install"))
         elif not self.ready:
             self.go.setEnabled(False)
-            self.go.setToolTip("还没装这一版：先把引擎包放进 "
-                               f"engines/{b.get('name')}/<tag>-<variant>/（S7m-2c-4 接下载）")
+            self.go.setToolTip("还没装这一版：点下面「上游」那行的「安装」，"
+                               f"壳自己下到 engines/{b.get('name')}/<tag>-<variant>/ 并切过去")
         head.add(self.go)
 
         more = kit.icon_button("⋯", "更多：打开目录 / 看这一台的说明")

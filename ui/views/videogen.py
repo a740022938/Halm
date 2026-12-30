@@ -35,6 +35,28 @@ from ui.widgets import kit
 
 PRESETS = (("512×320", 512, 320), ("640×384", 640, 384), ("768×448", 768, 448))
 
+# 引擎有变化时总线上的事件名（与出图页同一个串：发的人只有一个，收的有两处）
+ENGINE_EVENT = "engine.changed"
+
+
+def _bus_subscribe(fn) -> int:
+    """引擎真有变化时叫我一声（S7m-2c-13q）。拿不到总线就不订，别带崩这一页。"""
+    try:
+        from core.runtime import BUS
+        return BUS.subscribe(fn)
+    except Exception:                               # silent-ok: 纯页面自测时总线没装配
+        return 0
+
+
+def _bus_unsubscribe(tok) -> None:
+    if not tok:
+        return
+    try:
+        from core.runtime import BUS
+        BUS.unsubscribe(tok)
+    except Exception:                               # silent-ok: 退订失败不值得带崩关窗
+        return
+
 
 def find_ffmpeg() -> str:
     """壳里自带的那份 ffmpeg（freedl 引擎目录里）；找不到就返回空串。"""
@@ -254,8 +276,16 @@ class VideoGenPage(QWidget):
             self.fps.valueChanged.connect(self._upd_dur)
         self._upd_dur()
         self.refresh()
+        # 引擎装完/卸完/切版后这页跟着变（同出图页）：不然人装好了回来还看着红字
+        self._bus_tok = _bus_subscribe(self._on_engine)
 
     # ---------- 状态 ----------
+
+    def _on_engine(self, ev: dict = None) -> None:
+        """只认引擎那一种事件：对话流也在同一条总线上，全重算等于白扫模型目录。"""
+        if str((ev or {}).get("type") or "") != ENGINE_EVENT:
+            return
+        self.refresh()
 
     def refresh(self) -> None:
         st = videogen.status()
@@ -463,6 +493,8 @@ class VideoGenPage(QWidget):
                                                  Qt.SmoothTransformation))
 
     def closeEvent(self, ev) -> None:              # noqa: N802
+        _bus_unsubscribe(getattr(self, "_bus_tok", 0))
+        self._bus_tok = 0
         if self._worker is not None:
             self._worker.wait(200)                 # 出片中就直接走：进程会被引擎宿主收尾
         super().closeEvent(ev)

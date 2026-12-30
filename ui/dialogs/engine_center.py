@@ -39,6 +39,20 @@ PROBE_MS = 2000          # 探活间隔：跟顶栏那盏灯一个节奏
 TICK_MS = 1000           # 计时刷新
 KEEP_VERSIONS = 2        # 装新版时留几版：当前版 + 上一版，再旧的自动清（一版小则 750MB）
 
+# 引擎真变了（装好 / 卸完 / 切版）在总线上喊一声（S7m-2c-13q）。出图页、出视频页
+# 订阅它，于是「装完还得关掉重开才看见」这种蠢事不会发生——那条路在打包版里
+# 最招骂：装了半天，人切回去仍写着「还没装引擎包」。
+ENGINE_EVENT = "engine.changed"
+
+
+def _notify_changed(name: str, what: str) -> None:
+    """广播一条引擎变化。总线没装配（纯页面自测）就当没这回事，不许影响安装结果。"""
+    try:
+        from core.runtime import BUS
+        BUS.publish({"type": ENGINE_EVENT, "name": str(name or ""), "what": str(what or "")})
+    except Exception:                               # silent-ok: 广播失败不该把装好的结果变成失败
+        return
+
 
 def match_preset(manifest, values: dict) -> str:
     """现在这套值正好等于某一档预设吗？是就把它认出来（2c-10）。
@@ -795,6 +809,7 @@ class EngineCenter(QDialog):
         if not ok:
             self._say(f"「{name}」没卸干净：{detail}")
             return
+        _notify_changed(name, "uninstall")
         self._say(f"「{name}」已卸载，腾出 {ov.fmt_size(freed)}。"
                   f"想装回来，点这张卡上的「安装」。")
 
@@ -907,7 +922,7 @@ class EngineCenter(QDialog):
             card.set_progress(0, int(info.get("total") or 1), 0, "")
         self._dl.start()
         self._say(f"开始装「{name}」{info['tag']}：共 {ov.fmt_size(info.get('total'))}，"
-                  f"从镜像下（原生太慢）。装完不会自动切过去。")
+                  f"从镜像下（原生太慢）。装完自动切过去、顺手清掉更旧的版本。")
 
     def _on_dl_progress(self, name, done, total, speed, asset) -> None:
         if self._closing:
@@ -953,6 +968,7 @@ class EngineCenter(QDialog):
             self._say(f"「{name}」装好了但没切过去：{err or '指针没写成功'}")
             return
         self._rebuild()
+        _notify_changed(name, "install")
         bits = [f"「{name}」已切到 {res.get('tag')}"]
         dropped = res.get("dropped") or []
         if dropped:
