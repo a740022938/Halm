@@ -47,6 +47,10 @@ a = Analysis(
         # 冻结后就是 _internal/core/infra/engine/manifests。不带这一条，打包版
         # 引擎中心一台引擎都读不到，出图/对话全成「没有这台引擎」——实测踩过。
         (str(ROOT / "core" / "infra" / "engine" / "manifests"), "core/infra/engine/manifests"),
+        # 模型清单（S7m-2c-13r）：modelpack.py 用 `本文件同层 / model_packs.json` 找。
+        # 单独一个文件、不塞进 manifests/——registry 会把 manifests/*.json 全当引擎清单，
+        # 塞进去会多出一台叫 models 的假引擎。不带这一条，打包版「模型」那一段整段不出现。
+        (str(ROOT / "core" / "infra" / "engine" / "model_packs.json"), "core/infra/engine"),
         # core/tools 必须作为**真文件**落进 _internal：域声明用 AST 读
         # `<域>/__init__.py`，加载器用 glob 扫 `*.py`。PyInstaller 默认把模块压进
         # PYZ，磁盘上就没有这些文件，一启动就 FileNotFoundError（首轮真踩）。

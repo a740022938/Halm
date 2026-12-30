@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (QDialog, QFrame, QLabel, QMessageBox,
 from core import launchers, tokens
 from core.infra import config, engine, sources
 from core.infra.engine import overview as ov
+from core.infra.engine import modelpack as mp
 from core.infra.engine import ready as rdy
 from core.infra.engine import release as rl
 from ui.widgets import kit
@@ -147,6 +148,40 @@ class _Install(QThread):
     def _tick(self, done, total, speed, asset="") -> None:
         self.progress.emit(self.name, int(done or 0), int(total or 0),
                            float(speed or 0), str(asset or ""))
+
+
+class _ModelInstall(QThread):
+    """补齐某台引擎缺的模型（S7m-2c-13r）。一条一条下，进度按清单里的 size 加权。
+
+    和引擎包那条（`_Install`）分开走：一条装的是「引擎」，一条装的是「权重」，
+    落点、校验、重试的说法都不一样；挤进同一条线程，以后谁也说不清是哪个在跑。
+    """
+
+    # 注意 done/total 用 object 而不是 int：Qt 的 int 是 32 位，一台引擎要的模型加起来
+    # 28G（30,816,159,936 字节）当场 OverflowError、进度条一格都不动。字节数必须走
+    # Python 的整数（真踩过：13r 的自测第一遍就是这么红的）。
+    progress = Signal(str, object, object, float, str)   # name, done, total, speed, label
+    done = Signal(str, list)                          # name, [(ok, 文件名, 说明)]
+
+    def __init__(self, items, cfg, name: str, parent=None):
+        super().__init__(parent)
+        self.items = list(items or ())
+        self.cfg = dict(cfg or {})
+        self.name = name
+        self.stop = threading.Event()
+
+    def run(self) -> None:
+        def on_progress(done, total, speed, label=""):
+            self.progress.emit(self.name, int(done or 0), int(total or 0),
+                               float(speed or 0.0), str(label or ""))
+
+        try:
+            out = mp.install_many(self.items, self.cfg, on_progress=on_progress,
+                                  stop_event=self.stop)
+        except Exception as e:              # noqa: BLE001 下不动要说清是哪一条、为什么
+            out = [(False, it.get("name") or "", f"{type(e).__name__}: {e}")
+                   for it in self.items]
+        self.done.emit(self.name, out)
 
 
 class _Restart(QThread):
@@ -277,6 +312,7 @@ class EngineCenter(QDialog):
         self._releases: dict = {}       # name -> 上游问回来的那一份（含 error/have_it）
         self._chk = None                # 问上游的线程
         self._dl = None                 # 正在装的那一台
+        self._mdl = None                # 正在补模型的那一台（S7m-2c-13r）
         self._after = None              # 装完在后台切/清/重启
         self._probe = None
         self._closing = False
@@ -423,6 +459,9 @@ class EngineCenter(QDialog):
             d["preset"] = self.mgr.load_preset(d["name"]) if mf else ""
             if mf and d["preset"] not in (getattr(mf, "presets", {}) or {}):
                 d["preset"] = match_preset(mf, d["values"]) or ""
+            # 这台要的权重在不在位（S7m-2c-13r）。账本在 model_packs.json：清单里
+            # 没有这台引擎的条目时，卡上那一段整段不出现。
+            d["models"] = mp.status(d["name"], self.cfg)
         return items
 
     def _rebuild(self) -> None:
@@ -451,6 +490,7 @@ class EngineCenter(QDialog):
                 "preset": lambda k, n=name: self._preset(n, k),
                 "env_install": lambda n=name: self._env_install(n),
                 "open_src": lambda n=name: self._open_src(n),
+                "models_install": lambda n=name: self._models_install(n),
             })
             card.set_release(self._releases.get(name))
             st, detail = self._states.get(name, ("down", ""))
@@ -985,6 +1025,63 @@ class EngineCenter(QDialog):
         if res.get("restarted"):
             self._probe_now()
 
+    # ---------- 模型补齐（S7m-2c-13r） ----------
+
+    def _models_install(self, name: str) -> None:
+        """卡上「补齐」：把这台缺的那几个权重按清单下到 models_dir 里。
+
+        单开一条线程（`_ModelInstall`）而不是塞进下载队列那页：那一页是「我自己贴
+        直链」用的，任务要人自己加；这里是「清单里写死了哪一份」，点一下就该会自己跑。
+        下完广播 `engine.changed`，出图页 / 出视频页那边当场消掉红字。
+        """
+        if self._mdl is not None and self._mdl.isRunning():
+            self._say("上一台的模型还在下，等它下完再点。")
+            return
+        st = mp.status(name, self.cfg)
+        need = st.get("need") or []
+        if not need:
+            self._say(f"「{name}」要的模型都在位（{st.get('size_text')}）。")
+            self._rebuild()
+            return
+        total = sum(int(i.get("size") or 0) for i in need)
+        card = self.cards.get(name)
+        if card is not None:
+            card.set_models_progress(0, total, 0, "")
+        self._mdl = _ModelInstall(need, self.cfg, name, self)
+        self._mdl.progress.connect(self._on_models_progress)
+        self._mdl.done.connect(self._on_models_done)
+        self._mdl.start()
+        self._say(f"开始给「{name}」补 {len(need)} 个模型（{ov.fmt_size(total)}）："
+                  f"一条一条下，镜像优先，下完按大小与 sha256 校验。")
+
+    def _on_models_progress(self, name, done, total, speed, label) -> None:
+        if self._closing:
+            return
+        card = self.cards.get(name)
+        if card is not None:
+            card.set_models_progress(done, total, speed, label)
+
+    def _on_models_done(self, name, out) -> None:
+        if self._closing:
+            return
+        rows = list(out or ())
+        bad = [r for r in rows if not r[0]]
+        self._rebuild()                     # 重算在位/缺：卡片换了一张新的
+        card = self.cards.get(name)
+        if bad:
+            ok_n = len(rows) - len(bad)
+            if card is not None:
+                card.set_models_failed(f"{bad[0][2] or '下载失败'}")
+            self._say(f"「{name}」补模型：{ok_n} 个成了、{len(bad)} 个没成——"
+                      f"{bad[0][1]}：{bad[0][2]}。点「重试」再来一次，已下完的不会重下。")
+            return
+        _notify_changed(name, "models")     # 让出图页/出视频页当场重算
+        st = mp.status(name, self.cfg)
+        left = st.get("need") or []
+        self._say(f"「{name}」的模型补齐了（{len(rows)} 个，{st.get('size_text')}）。"
+                  + (f"清单里还有 {len(left)} 个没到位（{st.get('need_size_text')}）。"
+                     if left else "现在点「启动」就能出活。"))
+
     # ---------- 收工 ----------
 
     def shutdown(self, ms: int = 3000) -> None:
@@ -996,7 +1093,7 @@ class EngineCenter(QDialog):
         p = self._probe
         if p is not None and p.isRunning():
             p.wait(ms)
-        for t in (self._chk, self._dl, self._after, getattr(self, "_un", None)):
+        for t in (self._chk, self._dl, self._mdl, self._after, getattr(self, "_un", None)):
             if t is not None and t.isRunning():
                 if hasattr(t, "stop"):
                     t.stop.set()                 # 让它自己收尾，别硬 kill

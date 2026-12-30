@@ -307,6 +307,28 @@ class EngineCard(kit.Card):
         self.add(self.up_bar)
         self.set_release(self._rel_info)      # 重画之后把「上游那一段」放回原样
 
+        # —— 模型：这台要的权重在不在位，缺就地下（S7m-2c-13r） ——
+        #   引擎包装好、模型没下，是「装了却出不了图」最常见的那堵墙。账本在
+        #   core/infra/engine/model_packs.json，不写进 manifest：同一份权重可能被
+        #   两台引擎共用，写进清单会被抄两遍、改的时候漏一份。
+        self._models = None
+        self.mdl = kit.Band(spacing=8)
+        self.mdl_kv = _kv("模型")
+        self.mdl.add(self.mdl_kv)
+        self.mdl_text = _val("—")
+        self.mdl.add(self.mdl_text)
+        self.mdl.stretch()
+        self.mdl_hint = QLabel("")
+        self.mdl_hint.setObjectName("muted")
+        self.mdl.add(self.mdl_hint)
+        self.mdl_btn = kit.button("补齐", "primary")
+        self.mdl.add(self.mdl_btn)
+        self.add(self.mdl)
+        self.mdl_bar = kit.Progress(0)
+        self.mdl_bar.setVisible(False)
+        self.add(self.mdl_bar)
+        self.set_models(b.get("models"))
+
         # —— 版本抽屉（默认藏着） ——
         self.drawer = QWidget()
         self.drawer.setObjectName("kitPlain")
@@ -428,6 +450,7 @@ class EngineCard(kit.Card):
         self.params_btn.clicked.connect(lambda: self._call("params"))
         self.ver_btn.clicked.connect(self._toggle_drawer)
         self.up_btn.clicked.connect(self._on_up)
+        self.mdl_btn.clicked.connect(lambda: self._call("models_install"))
         if self.preset is not None:
             self.preset.activated.connect(self._on_preset)
 
@@ -483,6 +506,7 @@ class EngineCard(kit.Card):
         state = self._state if keep_state else "down"
         self._sum_text = summary(self.brief.get("params"), self._values())
         QTimer.singleShot(0, self._fit_summary)
+        self.set_models(self.brief.get("models"))
         self._draw_state(state, "")
 
     def _draw_state(self, state: str, detail: str) -> None:
@@ -600,6 +624,66 @@ class EngineCard(kit.Card):
         self.up_hint.setText(str(detail)[:60])
         self.up_btn.setText("重试")
         self.up_btn.setEnabled(True)
+
+    # ---------- 模型（S7m-2c-13r） ----------
+
+    def set_models(self, info: dict = None) -> None:
+        """这台引擎要的权重：`{items, need, size_text, need_size_text, ok_all}`。
+
+        清单里没有这台引擎的条目就整段不出现——不摆一行「模型 —」占地方。
+        """
+        if info is not None:
+            self._models = dict(info or {})
+        info = self._models or {}
+        rows = info.get("items") or []
+        if not rows:
+            self.mdl.setVisible(False)
+            self.mdl_bar.setVisible(False)
+            return
+        self.mdl.setVisible(True)
+        self.mdl_bar.setVisible(False)
+        self.mdl_kv.setText("模型")
+        have = sum(1 for r in rows if r.get("ok"))
+        self.mdl_text.setText(f"{have}/{len(rows)} 在位 · {info.get('size_text') or '—'}")
+        need = info.get("need") or []
+        if need:
+            self.mdl_hint.setText(f"缺 {len(need)} 个 · {info.get('need_size_text') or '—'}")
+            self.mdl_btn.setText("补齐")
+            self.mdl_btn.setEnabled(True)
+            self.mdl_btn.setToolTip("按清单里的地址下缺的那几个（镜像优先），下完按大小与 sha256 校验")
+        else:
+            self.mdl_hint.setText("都在位")
+            self.mdl_btn.setText("都在位")
+            self.mdl_btn.setEnabled(False)
+            self.mdl_btn.setToolTip("这一台要的权重都找到了；想放别处也行，参数里写文件名即可")
+
+    def set_models_progress(self, done: int, total: int, speed: float = 0,
+                            label: str = "") -> None:
+        total = int(total or 0)
+        done = int(done or 0)
+        self.mdl_bar.setVisible(True)
+        self.mdl_kv.setText("下载")
+        self.mdl_bar.set_value((done / total) if total else 0.0)
+        pct = int(done * 100 / total) if total else 0
+        self.mdl_text.setText(f"{pct}%")
+        bits = []
+        if speed:
+            bits.append(f"{ov.fmt_size(speed)}/s")
+        if done and total:
+            bits.append(f"{ov.fmt_size(done)} / {ov.fmt_size(total)}")
+        if label:
+            bits.append(label)
+        self.mdl_hint.setText(" · ".join(bits))
+        self.mdl_bar.setToolTip(f"{ov.fmt_size(done)} / {ov.fmt_size(total)}")
+        self.mdl_btn.setText("下载中")
+        self.mdl_btn.setEnabled(False)
+
+    def set_models_failed(self, detail: str) -> None:
+        self.mdl_bar.setVisible(False)
+        self.mdl_kv.setText("模型")
+        self.mdl_hint.setText(str(detail)[:60])
+        self.mdl_btn.setText("重试")
+        self.mdl_btn.setEnabled(True)
 
 
 def _date(mtime) -> str:
