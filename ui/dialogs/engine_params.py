@@ -7,6 +7,9 @@
 改完的值落 `engines/<name>/params.json`（`EngineManager.save_params`），
 下次起进程时由 `params.build_args()` 拼进命令行——「保存」就是
 「存下值 → 停旧进程 → 按新值起新的」。
+
+`type=="model"` 那几项（S7m-2c-9）长的是「下拉 + ＋目录」：下拉里是各模型根
+扫出来的模型，右边按钮能把另一个盘的文件夹加进配置（`model_roots`）。
 """
 from __future__ import annotations
 
@@ -32,11 +35,14 @@ class ParamsDialog(QDialog):
     """一台引擎的参数页。`params` 是 `[Param, ...]`，`values` 是当前值。"""
 
     def __init__(self, brief: dict, params: tuple = (), values: dict = None,
-                 parent=None):
+                 parent=None, roots=None, on_add_root=None):
         super().__init__(parent)
         brief = dict(brief or {})
         self.ps = tuple(params or ())
         self._fields = {}
+        self._picks = {}                    # key -> 模型下拉（type=="model" 那几项）
+        self.roots = list(roots or [])      # 模型根（S7m-2c-9）
+        self.on_add_root = on_add_root      # 回调：把一个目录加进配置，返回新的根列表
         self.setWindowTitle(f"调整参数 · {brief.get('label') or brief.get('name')}")
         self.setMinimumWidth(720)
 
@@ -132,9 +138,70 @@ class ParamsDialog(QDialog):
             return le
         if p.type == "text":
             return QLineEdit(str(value or ""))
+        if p.type == "model":
+            return self._model_row(p, value)
         return None
 
+    def _model_row(self, p: pm.Param, value):
+        """模型这一行：下拉 + 「＋ 目录」（S7m-2c-9）。
+
+        下拉里是各模型根扫出来的东西，显示「名字 · 大小 · 在哪根」；`data` 存真路径。
+        存的仍是人写的那短短一个名字（见 runtime._with_models），换盘换机器还能认得出来。
+        """
+        box = kit.Band(spacing=8)
+        cb = QComboBox()
+        cb.setMinimumWidth(360)
+        self._picks[p.key] = cb
+        self._fill_models(p, str(value or p.default or ""))
+        box.add(cb, 1)
+        add = kit.button("＋ 目录", "quiet")
+        add.setToolTip("把另一个盘的模型文件夹加进来（写进配置的 model_roots，下次开页自动带上）")
+        add.clicked.connect(lambda _=False, pp=p: self._add_root(pp))
+        box.add(add)
+        return box
+
+    def _fill_models(self, p: pm.Param, keep: str = "") -> None:
+        from core.infra.engine import models as md
+        cb = self._picks.get(p.key)
+        if cb is None:
+            return
+        keep = keep or str(cb.currentData() or "")
+        cb.blockSignals(True)
+        cb.clear()
+        got = md.scan(self.roots)
+        for m in got:
+            text = f"{m['stem']}  ·  {m['size_text']}  ·  {m['root']}"
+            if m.get("shards", 1) > 1:
+                text += f"（共 {m['shards']} 片）"
+            cb.addItem(text, m["path"])
+        if not got:
+            cb.addItem("（这些目录里没扫到模型）", "")
+        # 存的是短名（IQ2_XS）时，得先解析成路径才跟 data 对得上
+        want = md.resolve(keep, self.roots) if keep else ""
+        idx = cb.findData(want) if want else -1
+        if idx < 0 and keep:
+            # 存的那份还没扫到（或不在这些根里）也别丢——原样挂进去，起进程时还会试着解析
+            cb.addItem(f"{keep}（当前值，未在扫描结果里）", keep)
+            idx = cb.count() - 1
+        cb.setCurrentIndex(idx if idx >= 0 else 0)
+        cb.blockSignals(False)
+
+    def _add_root(self, p: pm.Param) -> None:
+        from PySide6.QtWidgets import QFileDialog
+        d = QFileDialog.getExistingDirectory(self, "选一个放模型的文件夹（加进模型根）", "")
+        if not d:
+            return
+        if callable(self.on_add_root):
+            got = self.on_add_root(d)
+            if got:
+                self.roots = list(got)
+        elif d not in self.roots:
+            self.roots.append(d)
+        self._fill_models(p)
+
     def _read(self, p: pm.Param, w):
+        if p.key in self._picks:
+            return self._picks[p.key].currentData()
         if isinstance(w, kit.NumberField):
             return w.value()
         if isinstance(w, QDoubleSpinBox):
@@ -151,7 +218,9 @@ class ParamsDialog(QDialog):
         """回到 manifest 里的默认（不动磁盘，点保存才落）。"""
         for _key, (p, w) in self._fields.items():
             v = p.default
-            if isinstance(w, kit.NumberField):
+            if _key in self._picks:
+                self._fill_models(p, str(v or ""))
+            elif isinstance(w, kit.NumberField):
                 w.setValue(int(v or 0))
             elif isinstance(w, QDoubleSpinBox):
                 w.setValue(float(v or 0.0))

@@ -530,7 +530,8 @@ class EngineCenter(QDialog):
             return
         brief = next((d for d in self._items if d["name"] == name), {})
         from ui.dialogs.engine_params import ParamsDialog
-        page = ParamsDialog(brief, ps, self.mgr.load_params(name), self)
+        page = ParamsDialog(brief, ps, self.mgr.load_params(name), self,
+                            roots=self.model_roots(), on_add_root=self._add_model_root)
         if not page.exec():
             return
         vals = page.values()
@@ -538,6 +539,29 @@ class EngineCenter(QDialog):
         self._rebuild()
         self._say(f"「{name}」的参数存下了。"
                   f"{'这几项要重启引擎才生效——点「停止」再「启动」。' if self._states.get(name, ('down',''))[0] == 'ok' else '下次启动就按新参数跑。'}")
+
+    def model_roots(self) -> list:
+        """模型根（首根是配置里的 models_dir，后面是用户加的盘）。"""
+        from core.infra.engine import models as md
+        try:
+            return md.roots(self.cfg)
+        except Exception:                # silent-ok: 配置读不出来就当只有 models_dir，页面照样能开
+            return md.roots()
+
+    def _add_model_root(self, path: str) -> list:
+        """把一个目录加进 `config.model_roots` 并落盘，返回新的根列表（S7m-2c-9）。"""
+        cfg = dict(self.cfg or {})
+        keep = [str(r) for r in (cfg.get("model_roots") or [])
+                if str(r) and str(r) != str(cfg.get("models_dir") or "")]
+        if str(path) not in keep:
+            keep.append(str(path))
+        cfg["model_roots"] = keep
+        try:
+            config.save(cfg)
+            self.cfg = config.load()
+        except Exception as e:            # silent-ok: 存不下就只在本次会话里用，页面不炸
+            self._say(f"没能写进配置（{e}），这一页里先用着。")
+        return self.model_roots()
 
     def _open_dir(self, name: str) -> None:
         d = self.mgr.engine_dir(name)

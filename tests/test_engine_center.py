@@ -24,11 +24,14 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication([])
 
+from core.infra import config                                   # noqa: E402
 from core.infra.engine import params as pm                     # noqa: E402
+from core.infra.engine import models as md                     # noqa: E402
 from core.infra.engine.manager import EngineManager            # noqa: E402
 from ui.dialogs.engine_center import EngineCenter, _CheckReleases  # noqa: E402
 from ui.dialogs.engine_params import ParamsDialog              # noqa: E402
-from ui.widgets.engine_card import EngineCard, hms, model_arg, summary  # noqa: E402
+from ui.widgets.engine_card import (EngineCard, hms, model_arg, model_of,  # noqa: E402
+                                    summary)
 from ui.widgets.launch_bar import LauncherBar                  # noqa: E402
 
 checks = []
@@ -326,6 +329,45 @@ rlx.latest = _real_latest
 ec.shutdown()
 chk("shutdown 之后 timer 停了", not ec._timer.isActive() and not ec._tick.isActive())
 ec.close()
+
+print()
+# 模型这一行 + 「＋ 目录」（2c-9）：卡上跟着选中值走，参数页能加根
+chk("卡上的模型先认 params 里的值",
+    model_of({"params": [{"key": "model", "type": "model", "default": "a.gguf"}],
+              "values": {"model": "b.gguf"}}) == "b.gguf")
+chk("没调过就显示清单默认",
+    model_of({"params": [{"key": "model", "type": "model", "default": "a.gguf"}],
+              "values": {}}) == "a.gguf")
+chk("老清单（模型还在 args 里）照样认得出来",
+    model_of({"params": [], "args": ["-m", "c.gguf"]}) == ""
+    and model_arg(["-m", "c.gguf"]) == "c.gguf")
+
+_tmp = Path(tempfile.mkdtemp(prefix="ecmodels-"))
+(_tmp / "m.gguf").write_bytes(b"\0" * 1024)
+from PySide6.QtWidgets import QComboBox                        # noqa: E402
+_ps = pm.parse([{"key": "model", "label": "模型", "type": "model", "arg": "-m",
+                 "default": "m.gguf"}], owner="demo")
+_pg = ParamsDialog({"name": "demo", "label": "演示"}, _ps, {"model": "m"},
+                   None, roots=[_tmp])
+_cb = _pg._picks["model"]
+chk("参数页给模型长的是下拉", isinstance(_cb, QComboBox))
+chk("下拉里扫到了那个模型", _cb.currentData() == str(_tmp / "m.gguf"), _cb.currentData())
+chk("存的是短名，读出来是真路径",
+    _pg.values()["model"] == str(_tmp / "m.gguf"), _pg.values())
+
+_saved = {}
+_real_save, _real_load = config.save, config.load
+config.save = lambda c: _saved.update(c or {})
+config.load = lambda: dict(_saved) or {"models_dir": str(_tmp), "model_roots": []}
+ec3 = EngineCenter({"models_dir": str(_tmp), "model_roots": [], "launchers": []},
+                   None, on_switch=None, manager=EngineManager(root=_tmp / "eng"))
+_new = ec3._add_model_root(str(_tmp / "second"))
+chk("＋目录把新根写进配置", str(_tmp / "second") in (_saved.get("model_roots") or []),
+    _saved.get("model_roots"))
+chk("返回的根列表首根还是 models_dir", str(_new[0]) == str(_tmp), _new)
+ec3.shutdown()
+ec3.close()
+config.save, config.load = _real_save, _real_load
 
 print()
 if not all(checks):

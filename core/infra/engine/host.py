@@ -20,10 +20,12 @@ from __future__ import annotations
 
 import threading
 import time
+from pathlib import Path
 
 from core.infra import config
 from core.infra import engine
 from core.infra import supervisor as sv
+from core.infra.engine import models as md
 from core.infra.engine import runtime
 
 _TH = threading.Lock()
@@ -35,13 +37,14 @@ class EngineHost:
     _one = None
     _lock = _TH
 
-    def __init__(self, manager=None, registry=None, on_event=None, models=None):
+    def __init__(self, manager=None, registry=None, on_event=None, models=None, roots=None):
         self.mgr = manager if manager is not None else engine.EngineManager()
         # 模型目录只认一个来源：调用方显式给的 > 配置里的 models_dir。
         # 早先这里 engine.load() 不带 models，退到 `${ROOT}/models`——引擎页那侧
         # 传了 config，单例这侧没传，于是同一次运行里两处对 `${MODELS}` 算出两个路径，
         # 装好的引擎一按启动就报「模型文件不存在」。真装 llama.cpp 时踩到的（2c-7）。
-        self.models = models or self._models_from_config()
+        self.roots = self._roots_for(models, roots)
+        self.models = str(self.roots[0]) if self.roots else self._models_from_config()
         self.reg = registry if registry is not None else engine.load(models=self.models)
         self.sup = sv.Supervisor(on_event=on_event or self._on_life)
         self._t0: dict = {}          # name -> time.monotonic()（起来那一刻）
@@ -55,16 +58,28 @@ class EngineHost:
         except Exception:                # silent-ok: 配置读不出来时退默认值，别让引擎登录不上
             return config.DEFAULTS["models_dir"]
 
+    @staticmethod
+    def _roots_for(models, roots) -> list:
+        """模型根：显式 roots > 显式 models（单根）> 配置里的 model_roots（首根是 models_dir）。"""
+        if roots:
+            return [Path(p) for p in roots]
+        if models:
+            return [Path(str(models))]
+        try:
+            return md.roots(config.load())
+        except Exception:                # silent-ok: 配置读不出来就跟单根旧行为一致
+            return [Path(config.DEFAULTS["models_dir"])]
+
     # ---------- 单例 ----------
 
     @classmethod
     def instance(cls, manager=None, registry=None, on_event=None,
-                 models=None) -> "EngineHost":
+                 models=None, roots=None) -> "EngineHost":
         """进程内只有一台。第一次带参建，之后复用——参数只在建的时候算数。"""
         with cls._lock:
             if cls._one is None:
                 cls._one = cls(manager=manager, registry=registry,
-                               on_event=on_event, models=models)
+                               on_event=on_event, models=models, roots=roots)
             return cls._one
 
     @classmethod
@@ -108,7 +123,7 @@ class EngineHost:
             e = self.reg.get(name)
             if e is None:
                 continue
-            proc = runtime.EngineProcess(e, manager=self.mgr)
+            proc = runtime.EngineProcess(e, manager=self.mgr, roots=self.roots)
             self._procs[name] = proc
             self.sup.add(sv.Service(
                 name=name,
@@ -190,9 +205,9 @@ class EngineHost:
         return names
 
 
-def host(models=None) -> EngineHost:
+def host(models=None, roots=None) -> EngineHost:
     """取进程里那一台（懒建）。页面与退出链路都从这儿拿，别各自 new。"""
-    return EngineHost.instance(models=models)
+    return EngineHost.instance(models=models, roots=roots)
 
 
 __all__ = ["EngineHost", "host"]

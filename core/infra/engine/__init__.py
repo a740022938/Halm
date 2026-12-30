@@ -10,6 +10,7 @@
     params.py      可调参数：manifest 的 params 段 + 「值 → 命令行」拼装（S7m-2c-3）
     overview.py    总览：manifest + 指针 + 版本目录拼成界面要的那一行（S7m-2c-3）
     release.py     发布源：问上游最新是哪版、把那一版下下来装好（S7m-2c-4a）
+    models.py      模型来源：扫各个模型根、把「名字」解析成真路径（S7m-2c-9）
 
 **边界**：声明 + 读取 + 校验在 manifest/registry；下载在 downloader；版本指针在 manager；
 真正起停进程由 runtime 接进 `core.infra.supervisor`。换引擎＝改一份 json，不动 Python。
@@ -23,6 +24,7 @@ from core.infra.engine._endpoint import (  # noqa: F401
 )
 from core.infra.engine.manifest import Manifest, ManifestError  # noqa: F401
 from core.infra.engine.manager import EngineManager, EngineManagerError  # noqa: F401
+from core.infra.engine import models as models  # noqa: F401
 from core.infra.engine.overview import (  # noqa: F401
     describe,
     describe_all,
@@ -54,4 +56,4 @@ __all__ = ["LOCAL_HOSTS", "external_names", "health", "is_local_url", "managed",
            "EngineManager", "EngineManagerError", "EngineProcess", "make_service", "attach",
            "Param", "ParamError", "build_args", "coerce", "defaults", "split_args",
            "describe", "describe_all", "dir_size", "fmt_size", "parse_dir", "totals",
-           "Release", "ReleaseError", "install", "latest", "newer"]
+           "Release", "ReleaseError", "install", "latest", "newer", "models"]

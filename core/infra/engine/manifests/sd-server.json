@@ -16,10 +16,12 @@
   },
   "args": [
     "--listen", "127.0.0.1",
-    "--port", "8188",
-    "--model", "${MODELS}/sd/flux1-fill-dev.safetensors"
+    "--port", "8188"
   ],
   "params": [
+    {"key": "model", "label": "模型", "type": "model", "arg": "--model",
+     "default": "flux1-fill-dev.safetensors",
+     "hint": "下拉里是 model_roots 扫出来的模型（gguf / safetensors 都认）。换模型在这里选，不用改清单。"},
     {"key": "steps", "label": "采样步数", "type": "int", "arg": "--steps",
      "default": 20, "min": 1, "max": 150, "step": 1,
      "hint": "步数越多越细，也越慢。20~30 够日常用。"},

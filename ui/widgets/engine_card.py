@@ -50,6 +50,17 @@ def _val(text: str) -> QLabel:
     return lab
 
 
+def model_of(b: dict) -> str:
+    """这台现在选的是哪个模型：先看 `type=="model"` 的参数值（2c-9 起模型是可选参数），
+    没有这种参数才回退到从 args 里认 `-m`（老清单）。"""
+    vals = b.get("values") or {}
+    for pb in b.get("params") or ():
+        if pb.get("type") == "model":
+            v = str(vals.get(pb.get("key")) or pb.get("default") or "")
+            return v
+    return ""
+
+
 def model_arg(args) -> str:
     """从 args 里认出「这台加载哪个模型」：`-m` / `--model` 后面那个。认不出给空串。"""
     args = list(args or ())
@@ -168,7 +179,7 @@ class EngineCard(kit.Card):
             g.addWidget(_kv("探活"), 0, 5)
             g.addWidget(self.probe, 0, 6)
 
-        model = model_arg(b.get("args"))
+        model = model_of(b) or model_arg(b.get("args"))
         g.addWidget(_kv("模型"), 1, 0)
         mlab = _val(os.path.basename(model) if model else "—")
         if model:
@@ -465,4 +476,4 @@ def _date(mtime) -> str:
         return "—"
 
 
-__all__ = ["EngineCard", "hms", "model_arg", "summary"]
+__all__ = ["EngineCard", "hms", "model_arg", "model_of", "summary"]

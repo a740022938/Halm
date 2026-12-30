@@ -21,6 +21,7 @@ from pathlib import Path
 
 from core.infra import config
 from core.infra import engine
+from core.infra.engine import models as md
 from core.infra.engine import params as pm
 from core.infra.supervisor import NEVER, Service
 
@@ -36,12 +37,13 @@ class EngineProcess:
     """一台自管引擎的进程句柄 + 起 / 停 / 健康。三个方法签名正好喂给 supervisor.Service。"""
 
     def __init__(self, engine, manager=None, timeout: float = 5.0, values: dict = None,
-                 log_dir=None):
+                 log_dir=None, roots=None):
         self.engine = engine
         self.manager = manager
         self.timeout = float(timeout or 5.0)
         self.values = values        # 可调参数；None = 读 manager 上存的那份
         self.log_dir = Path(log_dir) if log_dir else (config.DATA_DIR / "logs")
+        self.roots = list(roots) if roots else None   # 模型根（None = 起时才读配置）
         self._proc = None
 
     # ---------- 输出落盘 ----------
@@ -72,14 +74,38 @@ class EngineProcess:
     # ---------- 命令行 ----------
 
     def _values(self) -> dict:
-        """这一台现在该用的参数：显式给 > manager 存的 > manifest 默认。"""
+        """这一台现在该用的参数：显式给 > manager 存的 > manifest 默认。
+
+        先用 `pm.normalize` 把默认补进来，再解析 `type=="model"` 那几项——不然
+        「一次没调过」的时候值表是空的，模型名就还是清单里那个短名，起不来（2c-9）。
+        """
         if self.values is not None:
-            return dict(self.values)
-        if self.manager is not None:
-            got = self.manager.load_params(self.engine.manifest.name)
-            if got:
-                return got
-        return {}
+            vals = dict(self.values)
+        elif self.manager is not None and self.manager.load_params(self.engine.manifest.name):
+            vals = dict(self.manager.load_params(self.engine.manifest.name))
+        else:
+            vals = {}
+        vals = pm.normalize(self.engine.manifest.params, vals)
+        return self._with_models(vals)
+
+    def _with_models(self, vals: dict) -> dict:
+        """`type=="model"` 的那几项：把「文件名 / 片段」换成真路径（S7m-2c-9）。
+
+        只在拼命令行那一刻换——存的还是人写的那短短一个名字，换个盘、换台机器，
+        同一个名字还能解析到那边的那份模型。
+        """
+        mf = self.engine.manifest
+        if not any(p.type == "model" for p in mf.params or ()):
+            return vals
+        roots = self.roots if self.roots else md.roots()
+        out = dict(vals)
+        for p in mf.params or ():
+            if p.type != "model":
+                continue
+            cur = out.get(p.key)
+            if cur:
+                out[p.key] = md.resolve(cur, roots) or cur
+        return out
 
     def _tail(self) -> list:
         """args + 可调参数拼出来的那一段（两边的拼法只有一套，走 params.build_args）。"""

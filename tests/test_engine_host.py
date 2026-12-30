@@ -118,8 +118,10 @@ from core.infra import config                                   # noqa: E402
 mine = tmp / "my-models"
 h2 = EngineHost(manager=EngineManager(root=tmp / "engines2"), models=str(mine))
 e2 = h2.reg.get("llama-server") if h2.reg is not None else None
-chk("host 给的 models 真的替换了 ${MODELS}",
-    e2 is not None and any(str(mine) in a for a in e2.manifest.args),
+chk("host 给的 models 成了唯一模型根",
+    [str(r) for r in h2.roots] == [str(mine)], h2.roots)
+chk("清单里的模型改成可选参数（2c-9，不再硬写 -m）",
+    e2 is not None and any(p.type == "model" and p.arg == "-m" for p in e2.manifest.params),
     e2.manifest.args if e2 is not None else None)
 want = config.load().get("models_dir") or config.DEFAULTS["models_dir"]
 h3 = EngineHost(manager=EngineManager(root=tmp / "engines3"))
@@ -142,8 +144,8 @@ EngineHost.reset()
 ec2 = EngineCenter({"models_dir": str(mine), "launchers": []}, None, on_switch=None)
 e3 = ec2.host.reg.get("llama-server") if ec2.host.reg is not None else None
 chk("页面不传 manager 时，页面给的 models_dir 也一路到宿主",
-    e3 is not None and any(str(mine) in a for a in e3.manifest.args),
-    e3.manifest.args if e3 is not None else None)
+    ec2.host is not None and [str(r) for r in ec2.host.roots] == [str(mine)],
+    getattr(ec2.host, "roots", None))
 ec2.shutdown()
 ec2.close()
 EngineHost.reset()

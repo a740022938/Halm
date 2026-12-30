@@ -130,6 +130,9 @@ DEFAULTS = {
     # 模型权重放哪儿（S7m-2c-3）：manifest 里的 `${MODELS}` 占位就吃这一条。
     # 默认是本机现成的 D:\AI-Models；换盘只改这里，manifest 一个都不动。
     "models_dir": r"D:\AI-Models",
+    # 另外几个模型目录（S7m-2c-9）：壳自带的 models_dir 永远是第一根，这些排在后面。
+    # 加一个盘/文件夹就是往这一行里多写一个路径，引擎的「模型」下拉里就多出一批。
+    "model_roots": [],
     "enable_shell": False,
     "confirm_danger": True,     # 危险工具执行前弹窗确认
     "context": {                # 上下文预算：超了自动丢最老的几轮
@@ -294,6 +297,19 @@ def load() -> dict:
         if s not in extra:
             extra.append(s)
     cfg["extra_roots"] = extra
+
+    # 模型根（S7m-2c-9）：models_dir 永远第一根，用户加的排后面；去重、去空、展开变量。
+    # 顺手并进 extra_roots——模型目录里得能读（算 sha256、看清单），不然「加了目录」
+    # 却读不了自己加的盘，等于没加。
+    roots = [str(cfg.get("models_dir") or DEFAULTS["models_dir"])]
+    for x in cfg.get("model_roots") or []:
+        s = os.path.expandvars(str(x or "")).strip()
+        if s and s not in roots:
+            roots.append(s)
+    cfg["model_roots"] = roots
+    for s in roots:
+        if s not in extra:
+            extra.append(s)
     return _decrypt_keys(_migrate(sanitize(cfg)))
 
 

@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from core.infra.engine import manifest as mf          # noqa: E402
+from core.infra.engine import models as md            # noqa: E402
 from core.infra.engine import overview as ov          # noqa: E402
 from core.infra.engine import params as pm            # noqa: E402
 from core.infra.engine.manager import EngineManager   # noqa: E402
@@ -109,11 +110,15 @@ print("\n— 真清单 —")
 reg = Registry().load(root=ROOT, models=ROOT / "models")
 chk("两份清单都读得进", reg.names() == ["llama-server", "sd-server"], reg.names())
 lm = reg.get("llama-server").manifest
-chk("llama 有 7 项可调", len(lm.params) == 7, len(lm.params))
+chk("llama 有 8 项可调（模型成了第一项）", len(lm.params) == 8, len(lm.params))
+chk("首项就是模型，走 --model/-m 那一格",
+    lm.params[0].key == "model" and lm.params[0].type == "model"
+    and lm.params[0].arg == "-m", lm.params[0].brief())
 cmd = lm.command_with({"ctx": 8192})
 chk("command_with 带上改过的值",
     "-c" in cmd and cmd[cmd.index("-c") + 1] == "8192", cmd[-8:])
-chk("${MODELS} 被换掉", str(ROOT / "models") in " ".join(cmd))
+chk("模型是成对拼的（-m 后面跟一个值，起进程时才换成真路径）",
+    "-m" in cmd and lm.params[0].default in cmd, cmd[:12])
 try:
     mf.Manifest.loads({"name": "x", "params": [{"key": "a", "type": "weird"}]})
     ok = False
@@ -191,11 +196,19 @@ chk("totals 数得对", ov.totals([d2]) == {"engines": 1, "installed": 1,
 print()
 # 仓库里那份真清单：参数拼出来的命令行得能喂进新版 llama.cpp（2c-7 真装时踩的）
 _real = ROOT / "core" / "infra" / "engine" / "manifests" / "llama-server.json"
+_MROOTS = [Path(r"D:\AI-Models")]
 _mf = mf.load(_real, root=ROOT, models=r"D:\AI-Models")
-_args = pm.build_args(_mf.params, pm.defaults(_mf.params), _mf.args)
-_i = _args.index("-fa") if "-fa" in _args else -1
+chk("真清单：模型已经搬进 params（args 里不再硬写 -m）",
+    "-m" not in _mf.args and any(p.type == "model" and p.arg == "-m" for p in _mf.params),
+    _mf.args)
+_vals = dict(pm.defaults(_mf.params))
+for _p in _mf.params:
+    if _p.type == "model":              # 起进程时 runtime 干的就是这件事
+        _vals[_p.key] = md.resolve(_vals[_p.key], _MROOTS)
+_args = pm.build_args(_mf.params, _vals, _mf.args)
 chk("真清单：-fa 后面跟的是值（b13808 起必须 on/off/auto）",
-    _i >= 0 and _args[_i + 1] in ("on", "off", "auto"), _args)
+    (_i := _args.index("-fa") if "-fa" in _args else -1) >= 0
+    and _args[_i + 1] in ("on", "off", "auto"), _args)
 chk("真清单：-m 指向存在的分片文件",
     any(a.endswith(".gguf") and os.path.isfile(a) for a in _args), _args)
 chk("真清单：模型路径在 ${MODELS} 下（不是仓库里那个 models/）",

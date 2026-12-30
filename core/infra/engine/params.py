@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-TYPES = ("int", "float", "bool", "choice", "text", "args")
+TYPES = ("int", "float", "bool", "choice", "text", "args", "model")
 
 
 class ParamError(ValueError):

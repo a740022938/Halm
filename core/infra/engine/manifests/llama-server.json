@@ -17,10 +17,12 @@
   "args": [
     "--host", "127.0.0.1",
     "--port", "8686",
-    "-m", "${MODELS}/Qwen4-35B-A3B-Uncensored-AD-IQ2_XS/Qwen4-35B-A3B-Uncensored-AD-IQ2_XS-00001-of-00002.gguf",
     "--jinja"
   ],
   "params": [
+    {"key": "model", "label": "模型", "type": "model", "arg": "-m",
+     "default": "Qwen4-35B-A3B-Uncensored-AD-IQ2_XS-00001-of-00002.gguf",
+     "hint": "下拉里是 model_roots 扫出来的模型（多分片只列第一片）。想换别的模型不用改清单，在这里选；要加别的盘，点右边的「＋ 目录」。"},
     {"key": "ctx", "label": "上下文", "type": "int", "arg": "-c",
      "default": 32768, "min": 512, "max": 262144, "step": 512, "suffix": "tokens",
      "hint": "模型一次能记住多长。显存不够先降这个，别先动 GPU 层数。"},
