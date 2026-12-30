@@ -194,48 +194,79 @@ def install(manager, name: str, runtime, log=None, stop_event=None,
     on_stage = on_stage or (lambda step, total, label: None)
     root = root_of(manager, name)
     py = python_of(manager, name)
-    if py.is_file():
-        log("环境已经在：%s（要重装先卸载）" % root)
-        return state(manager, name)
+    cmds = list(get("pip", []) or [])
+    fresh = not py.is_file()
 
-    root.parent.mkdir(parents=True, exist_ok=True)
-    if root.exists():
-        shutil.rmtree(root, ignore_errors=True)
+    # 环境已经在的时候不是直接返回，而是**只补清单里还没装过的那几条**：
+    # 加了插件、引擎升版要求新依赖，都是「环境已装、清单多一条」的场景，
+    # 让用户为此卸掉 2.5GB 的 torch 重装一遍说不过去。
+    done_before = set()
+    if not fresh:
+        rec0 = state(manager, name)
+        done_before = {str(x) for x in (rec0.get("commands") or [])}
+        todo0 = [_text(c) for c in cmds if _text(c) not in done_before]
+        if not todo0:
+            log("环境就绪，清单里的 %d 条依赖都装过了：%s" % (len(cmds), root))
+            return rec0
+        log("环境已在：%s。清单里有 %d 条没装过，接着补：" % (root, len(todo0)))
+        for t in todo0:
+            log("  + %s" % t)
+        index0 = str(get("index", "") or "")
+        indexes = ([index0] if index0 else []) + [i for i in FALLBACK_INDEX if i != index0]
+    else:
+        root.parent.mkdir(parents=True, exist_ok=True)
+        if root.exists():
+            shutil.rmtree(root, ignore_errors=True)
+        indexes = []
 
-    base = _base_python(get("python", ""))
-    log("基础解释器：%s" % base)
+    base = "" if not fresh else _base_python(get("python", ""))
+    if fresh:
+        log("基础解释器：%s" % base)
+        # 1/3 建 venv
+        on_stage(1, 3, "建环境")
+        rc = _run([base, "-m", "venv", str(root)], log, stop_event, timeout=600)
+        if rc != 0 or not py.is_file():
+            raise EnvError(f"建 venv 失败（退出码 {rc}）")
+        log("环境建好：%s" % py)
 
-    # 1/3 建 venv
-    on_stage(1, 3, "建环境")
-    rc = _run([base, "-m", "venv", str(root)], log, stop_event, timeout=600)
-    if rc != 0 or not py.is_file():
-        raise EnvError(f"建 venv 失败（退出码 {rc}）")
-    log("环境建好：%s" % py)
+        index = str(get("index", "") or "")
+        indexes = ([index] if index else []) + \
+            [i for i in FALLBACK_INDEX if i != index]
 
-    index = str(get("index", "") or "")
-    indexes = ([index] if index else []) + \
-        [i for i in FALLBACK_INDEX if i != index]
-
-    # 2/3 升 pip（老 pip 认不出新 wheel 的标签，会白装一遍）
-    on_stage(2, 3, "升级 pip")
-    _run([str(py), "-m", "pip", "install", "--upgrade", "pip", "--disable-pip-version-check"],
-         log, stop_event, timeout=900)
+        # 2/3 升 pip（老 pip 认不出新 wheel 的标签，会白装一遍）
+        on_stage(2, 3, "升级 pip")
+        _run([str(py), "-m", "pip", "install", "--upgrade", "pip", "--disable-pip-version-check"],
+             log, stop_event, timeout=900)
 
     # 3/3 装依赖：逐条 pip 参数；每条失败就换个镜像重试一次
     #   cwd 用**引擎目录**（不是 venv 根）：manifest 里写的是
     #   `src/ComfyUI/requirements.txt` 这种相对引擎目录的路径。真装时踩过这一脚：
     #   cwd 指到 runtime/ 里，pip 报 "Could not open requirements file"。
     engine_home = str(Path(manager.engine_dir(name)))
-    cmds = [str(c) for c in (get("pip", []) or [])]
-    on_stage(3, 3, "装依赖" if cmds else "收尾")
-    done_cmds = []
-    for i, args in enumerate(cmds):
+    todo = ([_text(c) for c in cmds] if fresh
+            else [_text(c) for c in cmds if _text(c) not in done_before])
+    on_stage(3, 3, "装依赖" if todo else "收尾")
+    done_cmds = sorted(done_before)
+    for i, item in enumerate(cmds):
+        # 每条可以是 "参数串"，也可以是 {"args": [...], "index": [...]}。
+        # 自带源的就是自带源，**失败了也不退到通用镜像**：cu126 的 torch 换到
+        # pypi 会静默装回 CPU 版——假成功比失败更难查。
+        if isinstance(item, dict):
+            args, own = list(item.get("args") or []), list(item.get("index") or [])
+        else:
+            args, own = _split(item), []
+        if not args:
+            continue
+        line = " ".join(str(a) for a in args)
+        if not fresh and line in done_before:
+            continue                      # 上一轮装过，这轮不动它
+        pool = own if own else list(indexes)
         ok = False
         last = ""
-        for idx in indexes:
-            log("── pip %s（源 %s）" % (args, idx))
+        for idx in pool:
+            log("── pip %s（源 %s）" % (line, idx))
             rc = _run([str(py), "-m", "pip", "install", "--disable-pip-version-check",
-                       "-i", idx] + _split(args), log, stop_event,
+                       "-i", idx] + [str(a) for a in args], log, stop_event,
                       cwd=engine_home, timeout=7200)
             if rc == 0:
                 ok = True
@@ -245,8 +276,8 @@ def install(manager, name: str, runtime, log=None, stop_event=None,
                 break
             log("（这条失败：%s，换下一个源）" % last)
         if not ok:
-            raise EnvError(f"装依赖失败：pip {args}（{last}）")
-        done_cmds.append(args)
+            raise EnvError(f"装依赖失败：pip {line}（{last}）")
+        done_cmds.append(line)
 
     rec = {"python": _version_of(py), "base": base, "entry": str(get("entry", "")),
            "commands": done_cmds, "created": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -259,6 +290,13 @@ def install(manager, name: str, runtime, log=None, stop_event=None,
 def _split(args: str) -> list:
     """把 "-r req.txt" 这类字符串拆成参数。只按空白拆，够用且不引 shell。"""
     return [x for x in re.split(r"\s+", str(args).strip()) if x]
+
+
+def _text(item) -> str:
+    """一条 pip 步骤的人话（字符串原样，对象摊成参数串）。"""
+    if isinstance(item, dict):
+        return " ".join(str(a) for a in (item.get("args") or ()))
+    return str(item)
 
 
 def _version_of(py: Path) -> str:

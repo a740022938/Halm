@@ -58,12 +58,41 @@ class Runtime:
     kind: str = "venv"
     python: str = ""            # 空 = 用壳自己的解释器
     entry: str = ""             # 相对环境根目录的入口脚本（如 ComfyUI/main.py）
-    pip: tuple = ()             # 逐条 pip install 的参数
-    index: str = ""             # pip 镜像
+    pip: tuple = ()             # 逐条 pip install：str，或 {"args": [...], "index": [...]}
+    index: str = ""             # 整段共用的 pip 镜像
 
     def brief(self) -> dict:
         return {"kind": self.kind, "python": self.python, "entry": self.entry,
-                "pip": list(self.pip), "index": self.index}
+                "pip": [pip_text(x) for x in self.pip], "index": self.index}
+
+
+def pip_text(item) -> str:
+    """一条 pip 步骤的人话（界面、日志都用它）。"""
+    if isinstance(item, dict):
+        return " ".join(str(a) for a in (item.get("args") or ()))
+    return str(item)
+
+
+def parse_pip_one(raw, owner: str, i: int):
+    """str → 整条原样；{args, index} → 规整成 dict。index 可以是 str 或 list。"""
+    if isinstance(raw, str):
+        if not raw.strip():
+            raise ManifestError(f"{owner}：runtime.pip 第 {i + 1} 条是空的")
+        return raw.strip()
+    if not isinstance(raw, dict):
+        raise ManifestError(f"{owner}：runtime.pip 第 {i + 1} 条只能是字符串或对象")
+    args = raw.get("args") or []
+    if isinstance(args, str):
+        args = [args]
+    args = [str(a) for a in args if str(a).strip()]
+    if not args:
+        raise ManifestError(f"{owner}：runtime.pip 第 {i + 1} 条没写 args")
+    idx = raw.get("index") or []
+    if isinstance(idx, str):
+        idx = [idx]
+    if not isinstance(idx, list):
+        raise ManifestError(f"{owner}：runtime.pip 第 {i + 1} 条的 index 只能是字符串或列表")
+    return {"args": args, "index": [str(u).strip() for u in idx if str(u).strip()]}
 
 
 def parse_runtime(raw, owner: str = "") -> Runtime:
@@ -82,7 +111,7 @@ def parse_runtime(raw, owner: str = "") -> Runtime:
     return Runtime(kind=kind,
                    python=str(raw.get("python") or "").strip(),
                    entry=str(raw.get("entry") or "").strip(),
-                   pip=tuple(str(x) for x in pip),
+                   pip=tuple(parse_pip_one(x, owner, i) for i, x in enumerate(pip)),
                    index=str(raw.get("index") or "").strip())
 
 

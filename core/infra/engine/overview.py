@@ -116,6 +116,20 @@ def describe(engine, manager) -> dict:
     out["used"] = sum(r["size"] for r in rows)
     out["used_text"] = fmt_size(out["used"])
 
+    # 环境型引擎（ComfyUI 那类）没有版本目录，「装没装」看的是环境。
+    # 不折算的话，它环境装好了、能起了，顶上指标还写「已装 2」——三台里少一台，
+    # 用户会以为它没装上。
+    if out["runtime"] and not rows:
+        out["installed"] = bool((out["env"] or {}).get("installed"))
+        if out["installed"]:
+            try:
+                rt = runtime_env.root_of(manager, mf.name)
+                out["used"] = dir_size(str(rt))
+                out["used_text"] = fmt_size(out["used"])
+            except Exception:            # silent-ok: 量不到大小不影响「装了没」
+                pass
+
+
     # 没有激活指针、但装了一版：能起（runtime 会按 manifest.exe 回退，界面照实说
     # 「还没选版本」而不是「没装」——这两件事不一样）
     if not cur and rows:

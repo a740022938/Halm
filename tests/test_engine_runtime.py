@@ -128,6 +128,41 @@ time.sleep(0.3)
 chk("stop 之后进程退了", not fproc.alive())
 chk("端口已空（探不到）", eng.health(fm.url(), timeout=1.5).get("state") != "ok")
 
+# ---------- 4. 只认自己那条探活路径的后端（ComfyUI 那种）----------
+#    真起 ComfyUI 时踩过：它既没有 /health 也没有 /v1/models，就绪标志是
+#    /system_stats。拿 llama.cpp 的口径去问，服务明明起来了也判成没起。
+port2 = free_port()
+script2 = tmp / "comfy_like.py"
+script2.write_text(
+    "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
+    "class H(BaseHTTPRequestHandler):\n"
+    "    def do_GET(self):\n"
+    "        if self.path == '/system_stats':\n"
+    "            self.send_response(200); self.end_headers(); self.wfile.write(b'{}')\n"
+    "        else:\n"
+    "            self.send_response(404); self.end_headers()\n"
+    "    def log_message(self, *a): pass\n"
+    f"HTTPServer(('127.0.0.1', {port2}), H).serve_forever()\n",
+    encoding="utf-8")
+m_c = mf.Manifest.loads({
+    "name": "comfy-like", "kind": "image", "exe": sys.executable,
+    "args": [str(script2)], "port": port2, "health": "/system_stats", "stop": "kill",
+}, path="comfy.json", root=tmp, models=tmp / "models")
+cproc = EngineProcess(Engine(m_c), manager=None)
+cproc.start()
+ready2 = False
+for _ in range(40):
+    if cproc.healthy():
+        ready2 = True
+        break
+    time.sleep(0.2)
+chk("点名 /system_stats 的后端能被认出来", ready2, f"port={port2}")
+chk("同一台换成 /health 就认不出来（证明起作用的是 path 而不是运气）",
+    eng.health(m_c.url(), timeout=1.5, path="/health").get("state") != "ok")
+chk("不传 path 的老口径行为不变",
+    eng.health(m_c.url(), timeout=1.5).get("state") != "ok")
+cproc.stop()
+
 ok = all(checks)
 print(f"\n引擎运行时测试 {sum(checks)}/{len(checks)}:", "通过" if ok else "失败")
 sys.exit(0 if ok else 1)

@@ -93,7 +93,7 @@ def _probe(url: str, timeout: float) -> tuple[str, int, str]:
         return ("down", 0, "")
 
 
-def health(base_url: str, timeout: float = 2.0) -> dict:
+def health(base_url: str, timeout: float = 2.0, path: str = "") -> dict:
     """探一个端点现在什么状态，不认框架。
 
     返回 {"state": "ok"|"loading"|"down"|"error", "detail": str, "code": int}
@@ -101,10 +101,25 @@ def health(base_url: str, timeout: float = 2.0) -> dict:
     先打 `/health` —— llama.cpp 加载中返 503、就绪返 200，vLLM 也认这个。
     有些后端没这个端点（404/405），退一步打 `/v1/models`：那是 OpenAI 协议必有的。
     两个都不通才算 down —— **只有真连不上，才说"没起"**，别把配置错误说成没启动。
+
+    `path` 是清单里点名的探活路径。ComfyUI 既没有 /health 也没有 /v1/models
+    （它的就绪标志是 /system_stats），拿 llama.cpp 那套口径去问它只会判成没起。
     """
     origin = _origin(base_url)
     if not origin:
         return {"state": "down", "detail": "base_url 没填", "code": 0}
+
+    named = str(path or "").strip()
+    if named and named != "/health":
+        p = named if named.startswith("/") else "/" + named
+        st0, code0, detail0 = _probe(f"{origin}{p}", timeout)
+        if st0 == "ok":
+            return {"state": "ok", "detail": "", "code": code0}
+        if st0 == "loading":
+            return {"state": "loading", "detail": detail0, "code": code0}
+        if st0 == "down":
+            return {"state": "down", "detail": "连不上", "code": 0}
+        # missing（这个后端连自己点名的路径都没有）就退回通用口径再问一次
 
     st, code, detail = _probe(f"{origin}/health", timeout)
     if st in ("ok", "loading", "error", "down"):

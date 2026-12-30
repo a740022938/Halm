@@ -202,7 +202,7 @@ class EngineProcess:
     def healthy(self) -> bool:
         mf = self.engine.manifest
         if mf.port:
-            h = engine.health(mf.url(), timeout=1.5)
+            h = engine.health(mf.url(), timeout=1.5, path=mf.health)
             return h.get("state") in _READY_STATES
         return self.alive()               # 没配端口，退化成「进程还在不在」
 

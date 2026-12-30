@@ -106,6 +106,80 @@ def main():
     check("brief 带 runtime", m.brief()["runtime"]["entry"] == "ComfyUI/main.py")
     check("brief 带 pip 列表", m.brief()["runtime"]["pip"] == ["-r ComfyUI/requirements.txt"])
 
+    # ── 9b. 每条 pip 自带源（torch 的 cu 索引）────────────────
+    #    默认镜像给的 torch 是 +cpu 版（真装踩过：torch 2.16.0+cpu，cuda_ok False），
+    #    所以清单里要能单条指到 cu126 索引，而且换了源也只能在给它自己的那几个里换。
+    m3 = mf.Manifest.loads({
+        "name": "cu", "kind": "image",
+        "runtime": {"kind": "venv", "entry": "main.py",
+                    "pip": [{"args": ["torch", "torchvision"],
+                             "index": ["https://mirrors.aliyun.com/pytorch-wheels/cu126"]},
+                            "-r req.txt"]},
+    }, path="cu.json")
+    p0 = m3.runtime.pip[0]
+    check("自带源的 pip 项解析成对象",
+          isinstance(p0, dict) and p0["args"] == ["torch", "torchvision"])
+    check("自带源是列表", p0["index"] == ["https://mirrors.aliyun.com/pytorch-wheels/cu126"])
+    check("brief 把对象摊成人话",
+          m3.brief()["runtime"]["pip"][0] == "torch torchvision")
+    check("第二条仍是字符串", m3.runtime.pip[1] == "-r req.txt")
+    try:
+        mf.parse_runtime({"pip": [{"index": ["x"]}]}, owner="bad")
+        check("没 args 的 pip 项要报错", False)
+    except Exception:
+        check("没 args 的 pip 项要报错", True)
+
+    # 真装时只走它自己给的源：给一个必定 404 的源，且 allow 回退的本意是「不换」，
+    # 所以这里应当失败而不是偷偷用 pypi 装上——用一条假包名，任何源都没有
+    name3 = "cueng"
+    rt3 = mf.parse_runtime({"kind": "venv", "entry": "m.py",
+                            "pip": [{"args": ["doubao-no-such-pkg-xyz"],
+                                     "index": ["https://pypi.tuna.tsinghua.edu.cn/simple"]}]},
+                           owner=name3)
+    logs3 = []
+    try:
+        envm.install(mgr, name3, rt3, log=logs3.append)
+        check("自带源的项失败要抛错", False)
+    except Exception as e:
+        check("自带源的项失败要抛错", "装依赖失败" in str(e))
+    used = [x for x in logs3 if x.startswith("── pip")]
+    check("只试了它自己的源（不换到别的镜像）", len(used) == 1,
+          f"试了 {len(used)} 次：{used}")
+    envm.remove(mgr, name3)
+
+    # ── 10. 环境已装、清单多一条 = 只补那一条 ──────────────
+    #    真装 ComfyUI 时踩过：它的 requirements 里没有 requests，起不来。补是对的，
+    #    但为了一条 requests 卸掉 2.5GB 的 torch 重装一遍说不过去。
+    name4 = "pyeng4"
+    (mgr.engine_dir(name4) / "src").mkdir(parents=True, exist_ok=True)
+    (mgr.engine_dir(name4) / "src" / "req4.txt").write_text("six\n", encoding="utf-8")
+    rt_a = mf.parse_runtime({"kind": "venv", "entry": "m.py",
+                            "pip": ["-r src/req4.txt"]}, owner=name4)
+    la = []
+    envm.install(mgr, name4, rt_a, log=la.append)
+    n_a = len([x for x in la if x.startswith("── pip")])
+    check("首装跑 1 条 pip", n_a == 1, f"跑了 {n_a} 条")
+    check("首装后 commands 记 1 条",
+          len(envm.state(mgr, name4).get("commands") or []) == 1)
+
+    rt_b = mf.parse_runtime({"kind": "venv", "entry": "m.py",
+                            "pip": ["-r src/req4.txt", {"args": ["six"]}]}, owner=name4)
+    lb = []
+    envm.install(mgr, name4, rt_b, log=lb.append)
+    nb = [x for x in lb if x.startswith("── pip")]
+    check("补装只跑新增的那 1 条", len(nb) == 1, f"跑了 {len(nb)} 条：{nb}")
+    check("补装跑的是新增那条", nb and "six" in nb[0] and "req4" not in nb[0], nb)
+    check("补装后 commands 累积 2 条",
+          len(envm.state(mgr, name4).get("commands") or []) == 2)
+
+    lc = []
+    envm.install(mgr, name4, rt_b, log=lc.append)
+    check("清单没变就一条都不跑",
+          not [x for x in lc if x.startswith("── pip")], lc)
+    check("清单没变时给的是「都装过了」",
+          any("都装过了" in x for x in lc), lc)
+    envm.remove(mgr, name4)
+
     # ── 9. 不写 runtime 就是 native ────────────────────────
     m2 = mf.Manifest.loads({"name": "llama", "kind": "llm", "exe": "x.exe"}, path="l.json")
     check("不写 runtime = None", m2.runtime is None)
