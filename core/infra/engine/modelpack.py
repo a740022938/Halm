@@ -90,14 +90,25 @@ def by_name(name: str, path=None) -> dict:
     return {}
 
 
-def urls(item: dict, mirrors=None) -> list:
-    """这一条的所有地址：镜像在前，官方在后。清单里的模板用 `{repo}` / `{file}`。
+def templates(path=None) -> list:
+    """清单自带的那几条地址模板；清单没写才回落到模块默认（镜像在前、官方兜底）。
+
+    这一条是「以后换源」的开关：魔搭、Civitai、自家对象存储都只要在清单里加一行模板，
+    不用改代码。所以 `urls()` 必须**先问清单**——先写成硬编码默认值那版，清单里的
+    `mirrors` 白写了，换源时人才发现改了没生效（13r 自测后补的）。
+    """
+    got = [str(t) for t in (load(path).get("mirrors") or []) if str(t).strip()]
+    return got or list(MIRROR_TEMPLATES)
+
+
+def urls(item: dict, mirrors=None, path=None) -> list:
+    """这一条的所有地址：清单里的模板顺序就是尝试顺序（镜像在前，官方在后）。
 
     不写成 `str.format`：模板是人手写的，写错一个花括号就是 `KeyError`/`IndexError`，
-    为一个坏模板把整条清单的地址全废掉不值。这里只认这两个占位符，别的一律跳过。
+    为一个坏模板把整条清单的地址全废掉不值。这里只认 `{repo}` / `{file}`，别的一律跳过。
     """
     out = []
-    for t in list(mirrors or MIRROR_TEMPLATES):
+    for t in list(mirrors if mirrors is not None else templates(path)):
         t = str(t)
         if "{repo}" not in t or "{file}" not in t:
             continue
@@ -276,5 +287,5 @@ def apps(path=None) -> list:
     return out
 
 
-__all__ = ["PACK", "MIRROR_TEMPLATES", "load", "items", "by_name", "urls",
+__all__ = ["PACK", "MIRROR_TEMPLATES", "load", "items", "by_name", "templates", "urls",
            "models_dir", "dest", "bundle", "state", "status", "task", "apps"]

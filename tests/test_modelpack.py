@@ -68,6 +68,26 @@ chk("两个源，镜像在前", len(us) == 2 and us[0].startswith("https://hf-mi
 chk("仓库里带子目录的文件也拼得对", us[0].endswith("/resolve/main/vae/minimax_h3_image_vae_fp16.safetensors"))
 chk("地址里带 repo", "/Comfy-Org/MiniMax-H3-Image/" in us[0])
 
+print("\n== 换源（以后接魔搭/Civitai，不该改代码） ==")
+import json as _json                                                 # noqa: E402
+alt_dir = Path(tempfile.mkdtemp(prefix="mp-alt-"))
+alt = alt_dir / "pack.json"
+alt.write_text(_json.dumps({"mirrors": ["https://modelscope.example/{repo}/x/{file}"],
+                            "files": [it]}, ensure_ascii=False), encoding="utf-8")
+want_alt = f"https://modelscope.example/{it['repo']}/x/{it['file']}"
+chk("清单自己写的模板真被用上（不是白写）", mp.urls(it, path=alt) == [want_alt],
+    str(mp.urls(it, path=alt)))
+chk("坏模板（缺占位符）跳过，不拖垮别的",
+    mp.urls(it, mirrors=["坏模板", "https://ok/{repo}/{file}"])
+    == [f"https://ok/{it['repo']}/{it['file']}"])
+chk("清单没写 mirrors 就按默认两条", mp.templates() == list(mp.MIRROR_TEMPLATES),
+    str(mp.templates()))
+chk("task() 下发的地址也走清单模板",
+    mp.task(it, {"models_dir": str(alt_dir)}, mirrors=["https://m/{repo}/{file}"])["urls"]
+    == [f"https://m/{it['repo']}/{it['file']}"])
+import shutil as _sh                                                # noqa: E402
+_sh.rmtree(alt_dir, ignore_errors=True)
+
 cfg = {"models_dir": r"D:\AI-Models", "model_roots": []}
 chk("落点 = models_dir/子目录/文件名",
     str(mp.dest(it, cfg)) == str(Path(r"D:\AI-Models\image\common") / it["name"]),
