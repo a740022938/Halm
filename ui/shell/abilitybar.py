@@ -27,11 +27,17 @@ class AbilityMixin:
         if not on:
             self._note(f"已关：{cap['name']}")
             return
-        dead = [g for g in cap["groups"] if not abilities.available(g)]
-        if dead:
-            # 点亮了但那一组工具根本没注册上（插件没配）：按钮画虚线，这里说清是哪台。
-            self._note(f"{cap['name']} 已点亮，但 {', '.join(dead)} 里没有工具——"
+        groups = cap["groups"]
+        miss = [g for g in groups if not abilities.available(g)]
+        if miss and len(miss) == len(groups):
+            # 一颗按钮挂的组**全都**没注册（插件没配）：点亮也调不到一件东西。
+            # 注意口径是「全缺」而不是「有一组缺」——一个按钮常挂两块（比如
+            # 图片 = 出图组 + 工具箱），只要还有一块在，这按钮就是能用的。
+            self._note(f"{cap['name']} 已点亮，但 {', '.join(miss)} 里没有工具——"
                        "去插件页看看这台在不在")
+        elif miss:
+            self._note(f"已开：{cap['name']}，下一轮起工具就下发"
+                       f"（{', '.join(miss)} 那台没在，这部分工具这轮没有）")
         else:
             self._note(f"已开：{cap['name']}，下一轮起工具就下发")
 
@@ -43,14 +49,20 @@ class AbilityMixin:
         on = set(abilities.normalize(getattr(self.ctl.session, "abilities", None)))
         for key, b in chips.items():
             cap = abilities.by_key(key) or {}
-            dead = [g for g in cap.get("groups", ()) if not abilities.available(g)]
+            groups = cap.get("groups", ())
+            miss = [g for g in groups if not abilities.available(g)]
+            # 全缺才是死按钮：一个按钮挂两块（图片 = 出图组 + 工具箱），
+            # 只要还有一块在，它照样能调出东西，不该画虚线吓人。
+            dead = bool(groups) and len(miss) == len(groups)
             b.blockSignals(True)
             b.setChecked(key in on)
             b.blockSignals(False)
-            b.setProperty("dead", bool(dead))
+            b.setProperty("dead", dead)
             tip = (cap.get("hint") or "") + "\n点一下按开，再点一下关掉；下一轮生效"
             if dead:
-                tip += f"\n这台插件没在：{', '.join(dead)} 里一件工具都没有（去插件页看看）"
+                tip += f"\n这台插件没在：{', '.join(miss)} 里一件工具都没有（去插件页看看）"
+            elif miss:
+                tip += f"\n{', '.join(miss)} 那台没在，这部分工具暂时没有，其余照常"
             b.setToolTip(tip)
             b.style().unpolish(b)
             b.style().polish(b)

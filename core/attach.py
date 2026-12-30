@@ -24,6 +24,12 @@ MIME = {
     ".webp": "image/webp",
     ".gif": "image/gif",
     ".bmp": "image/bmp",
+    # 视频（本地出视频那台落的是 .webm）：不标对的话 data_uri 会按 png 发出去，
+    # 模型读到的是一串坏的 base64 头，界面也没法按视频放。
+    ".mp4": "video/mp4",
+    ".webm": "video/webm",
+    ".mov": "video/quicktime",
+    ".mkv": "video/x-matroska",
 }
 
 _ID_RE = re.compile(r"^[0-9a-f]{16}$")

@@ -1,17 +1,25 @@
-"""底栏那五颗能力开关：人明说要哪套工具，压过场景锁。
+"""底栏那几颗能力开关：人明说要哪套工具，压过场景锁。
 
 为什么要有这一层：场景识别（`core/presets.py`）是**猜**。说一句「看一眼精酿啤酒那锅」，
 这一轮就被认成虚拟酿酒车间，文件组整轮锁死；于是模型手上真的没有 `read_file`，
 它说「这一轮没有办法读这个 PDF」是实话，但用户看到的是「连个 PDF 都读不了」。
 
-这五颗是**人按下去的**，优先级必须高于猜：
+这几颗是**人按下去的**，优先级必须高于猜：
 
 - 开着的组并进这一轮的工具组；
 - 同时从厂房锁（`registry.DENY_GROUPS`）里摘掉——人开的就是人的许可。
 
 猜错的代价从此只剩「多挂了一组工具」，不再是「这活儿干不了」。
 
-合并规则只写在这里一处：界面（`ui/main_window.py`）问它要标签和状态，
+图片 / 视频为什么拆成两颗（S7m-2c-13d 之后）：合着的时候点开是
+`image` + `av` + `mcp:media` 一起进——想画张图顺手把抽帧转码也挂上了，
+想剪个片子又带着出图工具，两边都不是最小集。拆开后：
+  · 图片 = 出图那组（`imagegen`）+ 工具箱
+  · 视频 = 音视频那组（抽帧/转码/配音）+ 工具箱
+FreeDL 那颗去掉了：它是 MCP 插头，本来就该在「工具·插头」那页管，
+底栏留一颗按钮等于两处开关同一件事。
+
+合并规则只写在这里一处：界面（`ui/shell/main_window.py`）问它要标签和状态，
 装配层（`core/agent_prompt.py::_groups_for`）问它要合并结果，
 提示词（`core/turn_prompt.py::locked_text`）问它「这轮人开了什么」。
 三边各写一套「谁压谁」，迟早会有两边说的不一样。
@@ -26,11 +34,19 @@ CAPS = (
      "hint": "开浏览器登录、抓页面、填表"},
     {"key": "desktop", "name": "操作电脑", "groups": ("desktop", "ui"),
      "hint": "截图、鼠标键盘、认控件点名点"},
-    {"key": "media", "name": "画图/视频", "groups": ("image", "av", "mcp:media"),
-     "hint": "制图、图片处理、抽帧转码、配音"},
-    {"key": "freedl", "name": "FreeDL下载", "groups": ("mcp:freedl",),
-     "hint": "视频 / 音频直链下载"},
+    {"key": "image", "name": "图片", "groups": ("image", "mcp:media"),
+     "hint": "出图、改图、换背景、做图表"},
+    {"key": "video", "name": "视频", "groups": ("av", "mcp:media"),
+     "hint": "生成视频、抽帧、转码、配音"},
 )
+
+# 老存档平滑：以前底栏是「画图/视频」一颗 + 「FreeDL下载」一颗。
+# 升上来的人手里存着 `media` / `freedl`，直接丢掉等于悄悄削了他的能力，
+# 所以 media 展开成图片 + 视频两个；freedl 退场（改在插头页管），展开为空。
+ALIASES = {
+    "media": ("image", "video"),
+    "freedl": (),
+}
 
 _ORDER = {c["key"]: i for i, c in enumerate(CAPS)}
 
@@ -66,12 +82,14 @@ def normalize(keys_) -> list:
 
     会话文件是用户能看见也能手改的东西（导出过一份 md 就知道），
     旧版本留下的键、手抖写进去的字符串，都不该让界面上长出第六颗按钮。
+    旧版本的 `media` / `freedl` 走 ALIASES 展开或退场，不算「不认识」。
     """
     out = []
     for k in keys_ or ():
         k = str(k or "").strip()
-        if k in _ORDER and k not in out:
-            out.append(k)
+        for real in ALIASES.get(k, (k,)):
+            if real in _ORDER and real not in out:
+                out.append(real)
     return sorted(out, key=lambda k: _ORDER[k])
 
 

@@ -61,13 +61,19 @@ def main() -> int:
 
     print("— 定义与合并规则 —")
     chk("五颗，顺序固定", [c["key"] for c in abilities.items()]
-        == ["docs", "browser", "desktop", "media", "freedl"])
+        == ["docs", "browser", "desktop", "image", "video"])
     chk("标签就是底栏上的字", [c["name"] for c in abilities.items()]
-        == ["文档助手", "浏览器自动化", "操作电脑", "画图/视频", "FreeDL下载"])
+        == ["文档助手", "浏览器自动化", "操作电脑", "图片", "视频"])
     chk("文档助手 = 文件 + 文档", set(abilities.groups_of("docs")) == {"fs", "doc"})
     chk("操作电脑 = 桌面 + 控件", set(abilities.groups_of("desktop")) == {"desktop", "ui"})
+    chk("图片 = 出图那组 + 工具箱", set(abilities.groups_of("image")) == {"image", "mcp:media"})
+    chk("视频 = 音视频那组 + 工具箱", set(abilities.groups_of("video")) == {"av", "mcp:media"})
     chk("不认识的键被丢掉", abilities.normalize(["docs", "不存在", "docs", ""]) == ["docs"])
-    chk("排回底栏顺序", abilities.normalize(["freedl", "docs"]) == ["docs", "freedl"])
+    chk("排回底栏顺序", abilities.normalize(["video", "docs"]) == ["docs", "video"])
+    chk("老 media 展开成图片 + 视频", abilities.normalize(["media"]) == ["image", "video"],
+        str(abilities.normalize(["media"])))
+    chk("老 freedl 静默退场", abilities.normalize(["freedl", "docs"]) == ["docs"],
+        str(abilities.normalize(["freedl", "docs"])))
 
     g, d = abilities.apply({"ask", "plan"}, {"fs", "shell", "doc"}, ["docs"])
     chk("开的组并进工具组", {"fs", "doc"} <= g, str(g))
@@ -96,9 +102,12 @@ def main() -> int:
 
     print("— 会话存取 —")
     sess = Session()
-    sess.abilities = ["docs", "media"]
+    sess.abilities = ["docs", "image"]
     back = Session.from_dict(sess.to_dict())
-    chk("存档带得回去", back.abilities == ["docs", "media"], str(back.abilities))
+    chk("存档带得回去", back.abilities == ["docs", "image"], str(back.abilities))
+    chk("老存档 media 洗成图片 + 视频",
+        abilities.normalize(Session.from_dict(
+            {"id": "y", "abilities": ["media"]}).abilities) == ["image", "video"])
     old = Session.from_dict({"id": "x", "messages": []})
     chk("老会话没有这个字段 = 全关", old.abilities == [])
     chk("手改坏了也不长出第六颗",
@@ -135,9 +144,10 @@ def main() -> int:
         and not w.ability_chips["docs"].isChecked())
 
     # 插头那几颗：工具没注册的画虚线，且和 abilities.available 的说法一致
-    for key in ("browser", "media", "freedl"):
+    for key in ("browser", "image", "video"):
         caps = abilities.groups_of(key)
-        dead = bool([g for g in caps if not abilities.available(g)])
+        miss = [g for g in caps if not abilities.available(g)]
+        dead = bool(caps) and len(miss) == len(caps)      # 全缺才算死，缺一块不算
         chk(f"{abilities.label(key)} 虚线=工具真在不在",
             bool(w.ability_chips[key].property("dead")) == dead,
             f"{caps} dead={w.ability_chips[key].property('dead')} 应有={dead}")
