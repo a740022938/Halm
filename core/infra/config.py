@@ -132,7 +132,9 @@ DEFAULTS = {
     "models_dir": r"D:\AI-Models",
     # 另外几个模型目录（S7m-2c-9）：壳自带的 models_dir 永远是第一根，这些排在后面。
     # 加一个盘/文件夹就是往这一行里多写一个路径，引擎的「模型」下拉里就多出一批。
-    "model_roots": [],
+    # 默认给壳内正式仓 `<宿主>/models`：下载器按类型往那儿落，写 ${ROOT} 占位而不是
+    # 盘符——整个壳搬到别的盘，这一行不用跟着改（S7m-2c-13h）。
+    "model_roots": ["${ROOT}/models"],
     "enable_shell": False,
     "confirm_danger": True,     # 危险工具执行前弹窗确认
     "context": {                # 上下文预算：超了自动丢最老的几轮
@@ -303,7 +305,12 @@ def load() -> dict:
     # 却读不了自己加的盘，等于没加。
     roots = [str(cfg.get("models_dir") or DEFAULTS["models_dir"])]
     for x in cfg.get("model_roots") or []:
-        s = os.path.expandvars(str(x or "")).strip()
+        # 先认 ${ROOT}（壳自己装在哪），再让 expandvars 认 %VAR%/$VAR。
+        # 只写盘符的话，整个壳换个盘就得回来改配置——那正是要避免的病。
+        # normpath 收一下斜杠：`${ROOT}/models` 展开后是 `D:\Halm/models`，
+        # 混着两种斜杠看着像两个人写的，比大小、去重也容易对不上。
+        s = str(x or "").replace("${ROOT}", str(ROOT)).replace("$ROOT", str(ROOT))
+        s = os.path.normpath(os.path.expandvars(s.strip())) if s.strip() else ""
         if s and s not in roots:
             roots.append(s)
     cfg["model_roots"] = roots

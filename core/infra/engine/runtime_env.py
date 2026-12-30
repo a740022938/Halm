@@ -340,7 +340,12 @@ def _apply_patches(engine_home: str, get, log) -> dict:
         return {}
     try:
         mod = importlib.import_module("core.infra.engine.patches." + name)
-        out = mod.apply(engine_home, str(get("model_root", "") or ""), log=log) or {}
+        # 壳自己的模型正式仓一并交给补丁：老盘走清单的 model_root，新盘走这里。
+        # 两处都挂，谁都不搬——搬几十 G 只为整齐不值得。
+        from core.infra import config as _shellcfg
+        shell_models = str(_shellcfg.ROOT / "models")
+        out = mod.apply(engine_home, str(get("model_root", "") or ""),
+                        log=log, extra_roots=[shell_models]) or {}
         if out:
             log("源码补丁：%s" % "、".join("%s=%s" % (k, v) for k, v in out.items()))
         return out

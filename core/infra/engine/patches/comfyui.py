@@ -25,6 +25,7 @@
 """
 
 from pathlib import Path
+import os
 import re
 
 MARK_GGUF = 'sd.cpp 量化的 gguf 不带 general.architecture'
@@ -222,38 +223,66 @@ def _conv3d(home: Path, log) -> str:
                 CONV3D_OLD, CONV3D_NEW, MARK_CONV3D, "GGUF 补 Conv3d", log)
 
 
-def _yaml(home: Path, model_root: str, log) -> str:
-    """把本机模型目录挂进引擎，按类别分目录。
+def _yaml(home: Path, model_root: str, log, extra_roots=()) -> str:
+    r"""把本机模型目录挂进引擎，按类别分目录。
 
     自己生成的会跟随结构更新（比如换了分类目录），手写的不动。
+
+    挂的不止一处：`model_root` 是老的模型盘（`D:\AI-Models\image`，几十 G 现成品，
+    不搬），`extra_roots` 是壳自己的正式仓（`<宿主>/models`，以后新下的都落这儿）。
+    两处都挂、都不复制——搬 30G 只为「看起来整齐」不值得，引擎认得两份地方就行。
     """
     f = home / "src/ComfyUI/extra_model_paths.yaml"
-    if not model_root:
-        log("  · 模型目录：清单没写 model_root，跳过")
+
+    def section(key: str, base: Path, subs) -> list:
+        """一个 section：base_path + 只挂真有的子目录。"""
+        if not base.is_dir():
+            return []
+        out = [key + ":", "    base_path: " + str(base).replace("\\", "/").rstrip("/"), ""]
+        body = [x for x in subs if (base / x).is_dir()]
+        if body:
+            out += ["    " + x + ": " + x for x in body] + [""]
+        return out
+
+    lines = ["# 由 Halm 生成：把本机模型目录挂进引擎，不复制文件、不动源目录。",
+             "# 删掉这一份，引擎就只认自己 models/ 下的东西（那里是空的）。",
+             "# 按类别分目录：编码器与 vae 各归各位，下拉列表不再混着出。",
+             "# common/ 仍留给 sd-server 用；这里是硬链接，同一份数据。",
+             "#",
+             "# 两段：halm_ai_models 是老盘上的现成品（不搬），",
+             "# halm_shell_models 是壳自己的正式仓（下载器按类型落这儿）。",
+             ""]
+    if model_root:
+        base = Path(str(model_root).replace("/", os.sep))
+        ink = [d for d in ("flux3-image-klein", "minimax-h3-image", "ltx-2.3",
+                           "qwen-image-edit", "sulphur-3") if (base / d).is_dir()]
+        if ink:
+            lines += ["halm_ai_models:", "    base_path: " + str(model_root).replace("\\", "/").rstrip("/"), ""]
+            lines += ["    diffusion_models: |"] + ["        " + d for d in ink] + [""]
+            for key in ("text_encoders", "vae", "loras"):
+                if (base / key).is_dir():
+                    lines += ["    %s: %s" % (key, key), ""]
+        elif base.is_dir():
+            lines += ["halm_ai_models:", "    base_path: " + str(model_root).replace("\\", "/").rstrip("/"), ""]
+
+    # 壳内正式仓：类型目录名就是下载器的落位名（见 mcp/freedl/app/hf.py 的 KINDS），
+    # 两边用同一套名字，才不会出现「下到 A，引擎扫 B」。
+    for i, root in enumerate(extra_roots or ()):
+        subs = [x for x in ("diffusion_models", "text_encoders", "vae", "loras", "checkpoints",
+                            "upscale_models", "controlnet", "clip_vision", "embeddings")
+                if (Path(root) / x).is_dir()]
+        if subs:
+            key = "halm_shell_models" if i == 0 else "halm_shell_models_%d" % (i + 1)
+            lines += section(key, Path(root), subs)
+
+    if not model_root and not for_any(extra_roots):
+        log("  · 模型目录：清单没写 model_root，也没有壳内模型仓，跳过")
         return "未配置"
-    root = str(model_root).replace("\\", "/").rstrip("/")
-    base = Path(root)
-    lines = [
-        "# 由 Halm 生成：把本机模型目录挂进引擎，不复制文件、不动源目录。",
-        "# 删掉这一份，引擎就只认自己 models/ 下的东西（那里是空的）。",
-        "# 按类别分目录：编码器与 vae 各归各位，下拉列表不再混着出。",
-        "# common/ 仍留给 sd-server 用；这里是硬链接，同一份数据。",
-        "",
-        "halm_ai_models:",
-        "    base_path: " + root,
-        "",
-    ]
-    # 扩散模型分散在各自目录里（每种模型一套），一个 key 挂多行路径。
-    multi = [d for d in ("flux3-image-klein", "minimax-h3-image", "ltx-2.3",
-                         "qwen-image-edit", "sulphur-3") if (base / d).is_dir()]
-    if multi:
-        lines += ["    diffusion_models: |"]
-        lines += ["        " + d for d in multi]
-        lines += [""]
-    for key, sub in (("text_encoders", "text_encoders"), ("vae", "vae"), ("loras", "loras")):
-        if (base / sub).is_dir():
-            lines += ["    %s: %s" % (key, sub), ""]
+
     want = "\n".join(lines)
+    if want.strip().endswith("base_path:") or not want.strip():
+        log("  · 模型目录：没一个能挂的，跳过")
+        return "未配置"
 
     if f.is_file():
         text = f.read_text(encoding="utf-8")
@@ -262,17 +291,34 @@ def _yaml(home: Path, model_root: str, log) -> str:
             return "已存在"
         if "# 由 Halm 生成" in text:
             f.write_text(want, encoding="utf-8")
-            log("  · extra_model_paths.yaml：按分类目录重写（原来是混放的 common）")
+            log("  · extra_model_paths.yaml：按分类目录重写")
             return "已更新"
         log("  · extra_model_paths.yaml：已有手写配置，保留原样不改")
         return "已存在(手写)"
     f.write_text(want, encoding="utf-8")
-    log("  · extra_model_paths.yaml：已生成（分类目录）")
+    log("  · extra_model_paths.yaml：已生成（分类目录，两段挂载）")
     return "已生成"
 
 
-def apply(home, model_root: str = "", log=None) -> dict:
-    """打完三处，返回每处的状态。home 是引擎目录（engines/comfyui）。"""
+def for_any(roots) -> bool:
+    """任一目录里真有按类型分的子目录，就值得写这一份。"""
+    for root in roots or ():
+        try:
+            if any((Path(root) / x).is_dir() for x in
+                   ("diffusion_models", "text_encoders", "vae", "loras", "checkpoints",
+                    "upscale_models", "controlnet", "clip_vision", "embeddings")):
+                return True
+        except OSError:                       # silent-ok: 盘不在就当没有，别拦着别的根
+            continue
+    return False
+
+
+def apply(home, model_root: str = "", log=None, extra_roots=()) -> dict:
+    """打完各处，返回每处的状态。home 是引擎目录（engines/comfyui）。
+
+    extra_roots：壳自己的模型正式仓（通常就一个 `<宿主>/models`）。老盘走
+    manifest 的 `model_root`，新仓走这里——两处并存，谁都不搬谁。
+    """
     log = log or (lambda s: None)
     home = Path(home)
     if not (home / "src" / "ComfyUI").is_dir():
@@ -284,6 +330,6 @@ def apply(home, model_root: str = "", log=None) -> dict:
         "visual": _visual(home, log),
         "pdd": _pdd(home, log),
         "conv3d": _conv3d(home, log),
-        "yaml": _yaml(home, model_root, log),
+        "yaml": _yaml(home, model_root, log, extra_roots),
     }
     return out

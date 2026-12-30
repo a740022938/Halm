@@ -128,45 +128,97 @@ import hf as fhf                                                    # noqa: E402
 
 _shard = tempfile.mkdtemp(prefix="freedl-shard-")
 _repo = "Foo/Bar-GGUF"
-_sub = os.path.join(_shard, "Foo__Bar-GGUF")
-os.makedirs(_sub)
 _parts = ["m-00001-of-00002.gguf", "m-00002-of-00002.gguf"]
 _entry = {"path": "m", "size": 300, "parts": _parts}
-_scfg = {"hf_auto_dir": True, "hf_dir": _shard, "download_dir": _shard}
+_scfg = {"hf_auto_dir": True, "hf_dir": _shard, "download_dir": _shard,
+         "models_manifest": os.path.join(_shard, "no-such-manifest.json")}
+
+
+def _write(rel, n):
+    """按相对路径造文件，返回真路径。"""
+    p = os.path.join(_shard, *rel.split("/"))
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "wb") as fp:
+        fp.write(b"x" * n)
+    return p
+
+
+# 落点形状走 local_dest 自己算，测试里不再手拼——拼出来的路径一改规则就和实现对不上，
+# 那种测试是「把实现抄一遍」，抄错了照样绿。
+eq(os.path.relpath(fhf.local_dest(_scfg, _repo, _parts[0]), _shard).replace("\\", "/"),
+   "incoming/Foo__Bar-GGUF/" + _parts[0], "清单没登记的一律进 incoming，不猜类型")
 
 _st = fhf.local_state(_scfg, _repo, _entry)
 eq((_st["exists"], _st["done"], _st["size"]), (False, False, 0), "一片都没有：没齐")
 
-with open(os.path.join(_sub, _parts[0]), "wb") as fpp:
-    fpp.write(b"x" * 100)
+_write("incoming/Foo__Bar-GGUF/" + _parts[0], 100)
 _st = fhf.local_state(_scfg, _repo, _entry)
 eq((_st["exists"], _st["done"], _st["size"]), (False, False, 100),
    "只下一片：认得出那 100 字节，仍算没齐")
 
-with open(os.path.join(_sub, _parts[1]), "wb") as fpp:
-    fpp.write(b"x" * 200)
+_write("incoming/Foo__Bar-GGUF/" + _parts[1], 200)
 _st = fhf.local_state(_scfg, _repo, _entry)
 eq((_st["exists"], _st["done"], _st["size"]), (True, True, 300), "两片齐了：exists/done 都为真")
 
-with open(os.path.join(_sub, _parts[1]), "wb") as fpp:
-    fpp.write(b"x" * 50)
+_write("incoming/Foo__Bar-GGUF/" + _parts[1], 50)
 _st = fhf.local_state(_scfg, _repo, _entry)
 eq((_st["exists"], _st["done"]), (True, False), "第二片短了一截：在，但不算齐")
 
+# 上一版的落点（没有类型那一层）下过的：换规则不该让它显示成没下过
+shutil.rmtree(os.path.join(_shard, "incoming"), ignore_errors=True)
+for _p in _parts:
+    _write("Foo__Bar-GGUF/" + _p, 150)
+_st = fhf.local_state(_scfg, _repo, _entry)
+eq((_st["exists"], _st["done"], _st["size"]), (True, True, 300),
+   "上一版形状（没有类型层）下的也认")
+
+# 人手工把 incoming 里的挪到对的类型目录：清单还没登记，也不能显示成「未下载」
+shutil.rmtree(os.path.join(_shard, "Foo__Bar-GGUF"), ignore_errors=True)
+for _p in _parts:
+    _write("vae/Foo__Bar-GGUF/" + _p, 150)
+_st = fhf.local_state(_scfg, _repo, _entry)
+eq((_st["exists"], _st["done"], _st["size"]), (True, True, 300),
+   "人工归到 vae/ 之后也认得出（不用先改清单）")
+
 _flat = tempfile.mkdtemp(prefix="freedl-flat-")
 for _p in _parts:
-    with open(os.path.join(_flat, _p), "wb") as fpp:
-        fpp.write(b"x" * 150)
+    with open(os.path.join(_flat, _p), "wb") as fp:
+        fp.write(b"x" * 150)
 _st = fhf.local_state(_scfg, "Foo/Baz-GGUF", _entry, flat_root=_flat)
 eq((_st["exists"], _st["done"]), (True, True), "新仓库还没归档：平铺在下载目录的那份认得出来")
 
-# 归档处留了半截、平铺处是完整的（升级前下过一回的场景）：该认平铺那份
-_st = fhf.local_state(_scfg, _repo, _entry, flat_root=_flat)
+# 归档处残缺、平铺处完整（升级前下过一回的场景）：该认平铺那份
+_write("Foo__Qux-GGUF/" + _parts[0], 100)
+_st = fhf.local_state(_scfg, "Foo/Qux-GGUF", _entry, flat_root=_flat)
 eq((_st["exists"], _st["done"], _st["size"]), (True, True, 300),
    "归档处残缺、平铺处完整：取更全的那份")
 
 shutil.rmtree(_shard, ignore_errors=True)
 shutil.rmtree(_flat, ignore_errors=True)
+
+print("— 类型落位（清单说了算，不靠猜）—")
+_mdir = tempfile.mkdtemp(prefix="freedl-manifest-")
+_mpath = os.path.join(_mdir, "models.manifest.json")
+with open(_mpath, "w", encoding="utf-8") as fp:
+    json.dump({"models": [
+        {"match": "_vae", "kind": "vae"},                  # 限制性强的写在前面
+        {"match": "bar-gguf", "kind": "diffusion_models"},
+        {"match": "写歪了也要能跳过", "kind": "不存在的类型"},
+        {"kind": "loras"},                                 # 没有 match 的条目忽略
+    ]}, fp, ensure_ascii=False)
+fhf._manifest_cache.clear()
+_mcfg = {"hf_auto_dir": True, "hf_dir": _mdir, "models_manifest": _mpath}
+
+eq(fhf.kind_of(_mcfg, "Foo/Bar-GGUF", "x.gguf"), "diffusion_models", "清单命中就按清单落")
+eq(fhf.kind_of(_mcfg, "Foo/H3", "minimax_h3_image_vae_fp16.safetensors"), "vae",
+   "先命中先赢：vae 不会被主模型那条抢走")
+eq(fhf.kind_of(_mcfg, "Foo/Unknown", "mystery.gguf"), "incoming", "清单没写的一律 incoming")
+eq(len(fhf.load_manifest(_mcfg)), 2, "写歪的、没 match 的条目跳过，不拖累别的")
+eq(os.path.relpath(fhf.local_dest(_mcfg, "Foo/Bar-GGUF", "x.gguf"), _mdir).replace("\\", "/"),
+   os.path.join("diffusion_models", "Foo__Bar-GGUF", "x.gguf").replace("\\", "/"),
+   "落点是 <根>/<类型>/<作者__仓库>/<原路径>")
+shutil.rmtree(_mdir, ignore_errors=True)
+fhf._manifest_cache.clear()
 
 print("\nFreeDL 内置结构测试 %d/%d" % (N[1], N[0]))
 sys.exit(0 if N[1] == N[0] else 1)

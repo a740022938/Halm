@@ -238,21 +238,112 @@ def _safe_rel(path):
     return str(path or "").replace("..", "_").lstrip("/")
 
 
-def local_dest(cfg, repo, path, override=None):
+# 能落的类型目录。名字直接用引擎认的那一套（ComfyUI 的 folder_paths、llama 的 models），
+# 不自己发明——发明出来的目录名引擎扫不到，下载器就成了往空气里放文件。
+KINDS = ("diffusion_models", "text_encoders", "vae", "loras", "checkpoints",
+         "upscale_models", "controlnet", "clip_vision", "embeddings", "llm")
+INCOMING = "incoming"
+
+
+def manifest_path(cfg=None):
+    """模型清单在哪：`<宿主>/config/models.manifest.json`。
+
+    清单进库（小、不含密钥），模型文件不进库——重装之后照这份清单重下就是同一批，
+    连「哪个文件归哪个目录」也一起复现，不用再靠人记。
+    """
+    cfg = cfg if isinstance(cfg, dict) else _cfg()
+    hit = str(cfg.get("models_manifest") or "").strip()
+    if hit:
+        return hit
+    try:
+        import job
+        host = getattr(job, "HOST", "") or ""
+    except Exception:                    # silent-ok: 独立版没有宿主概念，就当没有清单
+        host = ""
+    return os.path.join(host, "config", "models.manifest.json") if host else ""
+
+
+_manifest_cache = {}
+
+
+def load_manifest(cfg=None):
+    """读清单（按 mtime 缓存）。读不到就当空清单，于是全部进 incoming——不猜。"""
+    p = manifest_path(cfg)
+    if not p:
+        return []
+    try:
+        mt = os.path.getmtime(p)
+        hit = _manifest_cache.get(p)
+        if hit and hit[0] == mt:
+            return hit[1]
+        with open(p, "r", encoding="utf-8") as f:
+            raw = json.load(f) or {}
+        rows = []
+        for row in (raw.get("models") or []):
+            if not isinstance(row, dict):
+                continue
+            match = str(row.get("match") or row.get("repo") or "").strip().lower()
+            kind = str(row.get("kind") or "").strip()
+            if not match or kind not in KINDS:
+                continue                 # silent-ok: 清单某条写歪只跳过这条，不拖累下载
+            rows.append({"match": match, "kind": kind,
+                         "note": str(row.get("note") or "")})
+        _manifest_cache[p] = (mt, rows)
+        return rows
+    except (OSError, ValueError):         # silent-ok: 清单坏了按「没有清单」走，比乱落地方好
+        return []
+
+
+def kind_of(cfg, repo, path=""):
+    """这份文件该落哪个类型目录。
+
+    **不猜。** 归类的权威来源是引擎缺件报错 / 官方模板节点类型，人确认后写进清单；
+    清单没登记的进 `incoming/` 暂存等归位。宁可多一步人工，也不要下载器自以为懂——
+    把 vae 塞进 diffusion_models 这种错，得等引擎报错才看得见，比不知道更难查。
+    """
+    hay = ("%s/%s" % (repo or "", path or "")).lower()
+    for row in load_manifest(cfg):
+        if row["match"] in hay:
+            return row["kind"]
+    return INCOMING
+
+
+def local_dest(cfg, repo, path, override=None, kind=None):
     """模型文件在本机的落点。
 
     download.native_download 决定写哪、api 判断「是否已下载」都调这里，
     规则只留一份，免得两边漂移成「下好了却显示未下载」。
     override 是任务级 opts["dir"]（界面上改了保存目录时用）。
+    形状：`<模型根>/<类型>/<作者__仓库>/<仓库内路径>`——多出的一层「类型」是给
+    引擎看的，ComfyUI 只扫它认的那几个子目录名。
     """
     cfg = cfg or {}
     rel = _safe_rel(path)
     if cfg.get("hf_auto_dir", True):
-        # 开关打开：归档到模型目录，形状为 作者__仓库/原路径（LocModel 能直接扫到）
         root = override or cfg.get("hf_dir") or cfg.get("download_dir") or ""
-        return os.path.join(root, sub_dir_name(repo), rel)
+        k = kind or kind_of(cfg, repo, rel)
+        return os.path.join(root, k, sub_dir_name(repo), rel)
     # 开关关闭：按普通直链处理，平铺进下载目录
     return os.path.join(override or cfg.get("download_dir") or "", os.path.basename(rel))
+
+
+def probe_dests(cfg, repo, names, override=None):
+    """判「本机有没有」时要看的所有位置（只读，不用于写盘）。
+
+    为啥要全看一遍：落点规则改过两次（平铺 → 作者__仓库 → 类型/作者__仓库），
+    而这个类型还不是下载器说了算的——人会手工把 incoming 里的东西挪到对的目录。
+    要是这一层只按清单认一个位置，人挪完文件反而显示「未下载」，等于劝人别整理。
+    所以写盘只认清单，判存在把每个类型目录都看一眼，谁更全用谁。
+    """
+    cfg = cfg or {}
+    if not cfg.get("hf_auto_dir", True):
+        return []
+    root = override or cfg.get("hf_dir") or cfg.get("download_dir") or ""
+    out = [[os.path.join(root, k, sub_dir_name(repo), _safe_rel(p)) for p in names]
+           for k in KINDS + (INCOMING,)]
+    # 上一版形状（没有类型那一层）
+    out.append([os.path.join(root, sub_dir_name(repo), _safe_rel(p)) for p in names])
+    return out
 
 
 def local_state(cfg, repo, entry, override=None, flat_root=""):
@@ -278,14 +369,16 @@ def local_state(cfg, repo, entry, override=None, flat_root=""):
     paths = [local_dest(cfg, repo, p, override) for p in names]
     got, missing = scan(paths)
     used = paths
+    cands = list(probe_dests(cfg, repo, names, override))
     if flat_root:
-        # 老版本回退 yt-dlp 时会把文件平铺进下载目录。两处都可能有一份残缺，
+        # 老版本回退 yt-dlp 时会把文件平铺进下载目录。几处都可能有一份残缺，
         # 判据不是「这边有没有」，而是「谁更接近满额」——否则归档处留半截、
         # 平铺处是完整的，照样会被判成没下完。
-        flat = [os.path.join(flat_root, os.path.basename(p)) for p in names]
-        fgot, fmissing = scan(flat)
-        if fmissing < missing or (fmissing == missing and fgot > got):
-            got, missing, used = fgot, fmissing, flat
+        cands.append([os.path.join(flat_root, os.path.basename(p)) for p in names])
+    for group in cands:
+        ggot, gmissing = scan(group)
+        if gmissing < missing or (gmissing == missing and ggot > got):
+            got, missing, used = ggot, gmissing, group
 
     expect = int(entry.get("size") or 0)
     exists = missing == 0
@@ -296,6 +389,7 @@ def local_state(cfg, repo, entry, override=None, flat_root=""):
         "path": os.path.dirname(used[0]) if len(used) > 1 else used[0],
         "paths": used,
         "parts": len(entry.get("parts") or []),
+        "kind": kind_of(cfg, repo, names[0] if names else ""),
     }
 
 

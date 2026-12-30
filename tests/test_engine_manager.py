@@ -149,6 +149,32 @@ mgr.save_params(NAME, {"ctx": 4096})
 got3 = mgr.uninstall(NAME, keep_params=False)
 chk("连参数一起清", got3["gone"] is True and mgr.load_params(NAME) == {}, mgr.load_params(NAME))
 
+# 模型仓不在卸载范围里（S7m-2c-13h）。引擎是可随时重装的几百兆，模型是下回来
+# 要几小时的一堆 G——不是一回事。万一清单把 model_root 指进引擎目录、或有人把
+# models_dir 配到 engines 下面，这一刀会把几十 G 权重跟着带走，所以必须拦。
+_m2 = EngineManager(tmp / "guard")
+_eng2 = _m2.engine_dir("comfyui")
+(_eng2 / "v1" / "bin").mkdir(parents=True, exist_ok=True)
+(_eng2 / "v1" / "bin" / "x.exe").write_bytes(b"z" * 16)
+_mroot = tmp / "guard" / "models"
+(_mroot / "vae").mkdir(parents=True, exist_ok=True)
+(_mroot / "vae" / "h3.safetensors").write_bytes(b"z" * 32)
+
+chk("模型仓和引擎目录不重叠：认得出", _m2.model_overlap(_eng2, roots=[str(_mroot)]) == "")
+chk("模型仓在待删目录里：认得出", _m2.model_overlap(_eng2, roots=[str(_eng2 / "models")]) != "")
+chk("待删目录躺在模型仓里：也认得出", _m2.model_overlap(_mroot / "vae", roots=[str(_mroot)]) != "")
+
+from core.infra.engine import models as _md                     # noqa: E402
+_orig_roots = _md.roots
+try:
+    _md.roots = lambda cfg=None: [str(_eng2 / "models")]        # 假装配置把模型仓指进了引擎目录
+    _bad = _m2.uninstall("comfyui")
+finally:
+    _md.roots = _orig_roots
+chk("真卸载时撞上模型仓：拒绝，并且一个文件都没删",
+    bool(_bad.get("refused")) and _bad["gone"] is False and (_eng2 / "v1" / "bin" / "x.exe").is_file(),
+    str(_bad))
+
 ok = all(checks)
 print(f"\n引擎管理器测试 {sum(checks)}/{len(checks)}:", "通过" if ok else "失败")
 sys.exit(0 if ok else 1)

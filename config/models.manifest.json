@@ -1,0 +1,40 @@
+{
+  "_note": "模型清单：下载器按这里的顺序决定文件落到哪个类型目录，先命中先赢——所以限制性强的（vae、编码器）写在主模型前面，否则 minimax_h3_image_vae 会被当成主模型。没登记的进 models/incoming/ 等人工归位。这份进库，模型文件不进库：重装后照它重下就是同一批，连归哪个目录也一起复现。",
+  "version": 1,
+  "kinds": [
+    "diffusion_models",
+    "text_encoders",
+    "vae",
+    "loras",
+    "checkpoints",
+    "upscale_models",
+    "controlnet",
+    "clip_vision",
+    "embeddings",
+    "llm"
+  ],
+  "models": [
+    {"match": "minimax_h3_image_vae", "kind": "vae", "note": "MiniMax H3 的 vae，1.09G"},
+    {"match": "audio_vae", "kind": "vae", "note": "LTX-2.3 音频 vae，0.34G"},
+    {"match": "video_vae", "kind": "vae", "note": "LTX-2.3 视频 vae，1.35G"},
+    {"match": "qwen_image-vae", "kind": "vae", "note": "Qwen-Image 的 vae，0.24G"},
+    {"match": "flux2-vae", "kind": "vae", "note": "FLUX.2 的 vae，0.31G"},
+    {"match": "vae", "kind": "vae", "note": "其余带 vae 字样的按 vae 落"},
+
+    {"match": "qwen3vl_32b_minimax_h3", "kind": "text_encoders", "note": "H3 的文本塔（Qwen3-VL 32B），16.97G"},
+    {"match": "qwen2.5-vl", "kind": "text_encoders", "note": "Qwen2.5-VL 文本塔（含 mmproj）"},
+    {"match": "qwen3vl", "kind": "text_encoders", "note": "Qwen3-VL 家族的文本塔"},
+    {"match": "gemma-3-12b-it", "kind": "text_encoders", "note": "FLUX.3 的文本塔，6.92G"},
+    {"match": "embeddings_connectors", "kind": "text_encoders", "note": "LTX-2.3 的连接器，2.15G"},
+    {"match": "mmproj", "kind": "text_encoders", "note": "视觉投影件，跟文本塔同处"},
+    {"match": "text_encoder", "kind": "text_encoders", "note": "其余带 text_encoder 字样的"},
+
+    {"match": "minimax_h3_image_pruned", "kind": "diffusion_models", "note": "MiniMax H3 扩散主模型，10.64G"},
+    {"match": "flux3-image-klein", "kind": "diffusion_models", "note": "FLUX.3 klein，5.73G"},
+    {"match": "ltx-2.3-22b-distilled", "kind": "diffusion_models", "note": "LTX-2.3 视频主模型，9.9G"},
+    {"match": "sulphur-3", "kind": "diffusion_models", "note": "Sulphur-3"},
+    {"match": "qwen-image-edit", "kind": "diffusion_models", "note": "Qwen-Image-Edit"},
+
+    {"match": "lora", "kind": "loras", "note": "带 lora 字样的适配层"}
+  ]
+}

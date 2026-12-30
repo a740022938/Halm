@@ -156,6 +156,30 @@ def main():
     finally:
         config.DEFAULTS_FILE = old_defaults
 
+    # ---- 模型根里的 ${ROOT}（S7m-2c-13h）----
+    # 壳搬到别的盘，这一行不该要人回去改：写占位，认的是「壳现在装在哪」。
+    print()
+    print("— 模型根：${ROOT} 占位跟着壳走，不写死盘符 —")
+    config.DEFAULTS_FILE = ROOT / "config" / "defaults.json"      # 用真的默认文件，不造假
+    config.CONFIG_FILE.write_text(json.dumps({
+        "models_dir": r"D:\AI-Models",
+        "model_roots": ["${ROOT}/models"],
+    }, ensure_ascii=False), encoding="utf-8")
+    c = config.load()
+    check("${ROOT} 展开成壳自己的位置",
+          str(config.ROOT / "models") in c["model_roots"], str(c["model_roots"]))
+    check("models_dir 仍是第一根", c["model_roots"][0] == c["models_dir"], str(c["model_roots"]))
+    check("壳内正式仓排在老盘后面（不抢第一根）",
+          c["model_roots"].index(str(config.ROOT / "models")) > 0, str(c["model_roots"]))
+
+    config.CONFIG_FILE.write_text(json.dumps({
+        "models_dir": str(config.ROOT / "models"),
+        "model_roots": ["${ROOT}/models"],
+    }, ensure_ascii=False), encoding="utf-8")
+    c = config.load()
+    check("和 models_dir 撞上就不重复列",
+          c["model_roots"] == [str(config.ROOT / "models")], str(c["model_roots"]))
+
     ok = sum(1 for c in checks if c)
     print(f"\n配置分层与自检 {ok}/{len(checks)}: " + ("通过" if ok == len(checks) else "有失败"))
     shutil.rmtree(tmp, ignore_errors=True)

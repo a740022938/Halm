@@ -249,6 +249,49 @@ def main():
     check("不写 runtime = None", m2.runtime is None)
     check("native 引擎体检放行", envm.check(mgr, "llama", None) == "")
 
+    # ── 10. extra_model_paths：老盘和新仓都挂，谁都不搬 ──────
+    # 搬几十 G 只为「看起来整齐」不值当；引擎认两份地方照样出图。
+    # 这一段单测 `_yaml`（纯函数），不碰源码，所以造个空 ComfyUI 目录就够。
+    from core.infra.engine.patches import comfyui as cpatch
+    home_y = work / "yamlc" / "comfyui"
+    (home_y / "src" / "ComfyUI").mkdir(parents=True)
+    old_root = work / "oldmodels" / "image"
+    for d in ("minimax-h3-image", "text_encoders", "vae"):
+        (old_root / d).mkdir(parents=True)
+    shell_root = work / "shellmodels"
+    for d in ("diffusion_models", "vae", "incoming"):
+        (shell_root / d).mkdir(parents=True)
+
+    r1 = cpatch._yaml(home_y, str(old_root), lambda s: None, [str(shell_root)])
+    ytxt = (home_y / "src" / "ComfyUI" / "extra_model_paths.yaml").read_text(encoding="utf-8")
+    check("生成了 yaml", r1 == "已生成", r1)
+    check("老盘按类别挂上（不搬盘）",
+          "halm_ai_models:" in ytxt and "minimax-h3-image" in ytxt and "text_encoders: text_encoders" in ytxt,
+          ytxt[:200])
+    check("壳内正式仓单独一段挂",
+          "halm_shell_models:" in ytxt and "base_path: " + str(shell_root).replace("\\", "/") in ytxt,
+          ytxt[-260:])
+    check("壳内仓只挂真有的类型目录（vae 有、loras 没有）",
+          "    vae: vae" in ytxt and "loras" not in ytxt, ytxt[-260:])
+    check("incoming 是暂存区，不挂进引擎",
+          "incoming" not in ytxt, ytxt[-260:])
+    check("同一份内容再跑一次不重写",
+          cpatch._yaml(home_y, str(old_root), lambda s: None, [str(shell_root)]) == "已存在", "")
+
+    # 手写的 yaml 不许动：有人自己配过路径，重装环境不能把人家配置抹了
+    hand = home_y / "src" / "ComfyUI" / "extra_model_paths.yaml"
+    hand.write_text("my_own:\n    base_path: D:/mine\n", encoding="utf-8")
+    check("手写的 yaml 保留原样",
+          cpatch._yaml(home_y, str(old_root), lambda s: None, [str(shell_root)]) == "已存在(手写)"
+          and "my_own" in hand.read_text(encoding="utf-8"), "")
+
+    # 两处都没有时别写出一份空壳 yaml
+    empty_home = work / "yamlc" / "empty"
+    (empty_home / "src" / "ComfyUI").mkdir(parents=True)
+    check("什么都没有就跳过，不留空 yaml",
+          cpatch._yaml(empty_home, "", lambda s: None, []) == "未配置"
+          and not (empty_home / "src" / "ComfyUI" / "extra_model_paths.yaml").exists(), "")
+
     total, ok_n = len(checks), sum(1 for c in checks if c)
     print(f"\n全绿：{ok_n}/{total}" if ok_n == total else f"\n有红：{total - ok_n}/{total} 失败")
     return 0 if ok_n == total else 1

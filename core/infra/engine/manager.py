@@ -208,10 +208,20 @@ class EngineManager:
 
         `keep_params=True`：调过的参数（上下文、GPU 层数…）留在 `params.json` 里，
         重装同一台之后不用再调一遍。要连参数一起清就给 False。
+
+        **模型仓不在卸载范围内**（S7m-2c-13h）。引擎是可随时重装的几百兆，
+        模型是下回来要几小时的一堆 G——不是一回事。万一哪天清单把 model_root
+        指进了引擎目录、或者有人把 models_dir 配到 engines 下面，这一刀会把
+        几十 G 权重跟着带走，所以删之前先核一遍，撞上就拒绝并说明。
         """
         d = self.engine_dir(name)
         if not d.is_dir():
             return {"gone": False, "freed": 0, "left": [], "dry": True}
+        overlap = self.model_overlap(d)
+        if overlap:
+            return {"gone": False, "freed": 0, "left": [], "dry": False,
+                    "refused": "待删目录和模型仓重叠：%s。模型不跟引擎一起卸——"
+                               "先改模型目录（设置里的模型根），或只卸版本不删目录" % overlap}
         params = self.load_params(name) if keep_params else {}
         freed = self.size_of(name)
         for child in list(d.iterdir()):
@@ -232,6 +242,32 @@ class EngineManager:
             self.save_params(name, params)
         return {"gone": not left, "freed": freed, "left": left, "dry": False}
     # ---------- 小工具 ----------
+
+    def model_overlap(self, target, roots=None) -> str:
+        """target 和模型根有没有重叠（互相包含都算），撞上就返回那个根。
+
+        「互相包含」两种都危险：模型根在 target 里面（删目录会连模型一起删），
+        或者 target 在模型根里面（它本身就躺在模型仓里）。两种都拦。
+        roots 给了就用给的（测试用），不给就读真配置。
+        """
+        if roots is None:
+            try:
+                from core.infra.engine import models as _models
+                roots = _models.roots()
+            except Exception:        # silent-ok: 认不出模型根就按「没冲突」走，别把卸载卡死
+                return ""
+        try:
+            t = Path(str(target)).resolve()
+        except OSError:              # silent-ok: 路径本身就不合法，交给后面的删除逻辑去报
+            return ""
+        for r in roots:
+            try:
+                rp = Path(str(r)).resolve()
+            except OSError:          # silent-ok: 盘不在（没插的移动盘）跳过
+                continue
+            if t == rp or rp in t.parents or t in rp.parents:
+                return str(rp)
+        return ""
 
     @staticmethod
     def _write_atomic(path: Path, data: dict) -> None:
