@@ -46,11 +46,25 @@ if __name__ == "__main__":
 
     from ui.shell.main_window import main
 
+    # main() 里是 `sys.exit(app.exec())`，所以关窗后会以 SystemExit 收场。
+    # 这里接住它，把退出码留给下面那句硬退用。
+    code = 0
     try:
         main()
+    except SystemExit as e:
+        code = e.code if isinstance(e.code, int) else 0
     finally:
         try:
             from core.runtime.observe import OBSERVE
             OBSERVE.stop()
         except Exception:         # noqa: BLE001  silent-ok: 退出途中摘订阅失败没有可修复的动作，进程马上结束
             pass
+
+    # 界面已经关、配置和日志也都落盘了，正常退出**不再走解释器的析构**。
+    # 原因：PySide6 6.12 在 Windows 上退出时会去析构 Qt 对象，有概率 fastfail
+    # （0xC0000409 / 退出码 -1073740791）——用户看到的是「关窗口时弹了个崩溃框」，
+    # 其实一件事没少做。同一个坑在本仓已经复现三次（浏览器进程收尾、截图脚本、
+    # tests/test_launchers.py），三次都是硬退修掉的（S7m-2c-13l）。
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)

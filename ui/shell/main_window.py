@@ -248,6 +248,26 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         win.raise_()
         win.activateWindow()
 
+    # ---------- 浏览页 ----------
+
+    def _browser(self) -> None:
+        """开浏览页。非模态、常驻复用：要能一边聊一边看它在干什么。
+
+        每次抬起来都重读一遍装机状态（可能刚在设置里装完/卸掉），
+        页面本身是同一个实例，地址栏里刚敲的字还在。
+        """
+        win = getattr(self, "browse_win", None)
+        if win is None:
+            from ui.views.browser import open_browser
+            win = open_browser(self)
+            self.browse_win = win
+        page = getattr(win, "_page", None)
+        if page is not None:
+            page.refresh()
+        win.show()
+        win.raise_()
+        win.activateWindow()
+
     # ---------- 配置 ----------
 
     def _window_size(self):

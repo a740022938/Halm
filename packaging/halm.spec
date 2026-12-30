@@ -37,6 +37,11 @@ a = Analysis(
         # `<域>/__init__.py`，加载器用 glob 扫 `*.py`。PyInstaller 默认把模块压进
         # PYZ，磁盘上就没有这些文件，一启动就 FileNotFoundError（首轮真踩）。
         (str(ROOT / "core" / "tools"), "core/tools"),
+        # 浏览器包的入口脚本：它要被**引擎包自己那套 venv 的 python**当独立脚本跑，
+        # 不能留在 PYZ 里。打包时不带它，点「安装浏览器」会直接报
+        # 「壳里缺浏览器入口脚本」（core/browser_pack.py 里那句）。
+        (str(ROOT / "core" / "browser_host.py"), "core"),
+        (str(ROOT / "core" / "browser_url.py"), "core"),
     ],
     hiddenimports=HIDDEN,
     hookspath=[],

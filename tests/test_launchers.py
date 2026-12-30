@@ -494,5 +494,11 @@ chk("收掉之后引用也清了", dlg._engine is None)
 print()
 if fail:
     print(f"有失败（{fail} 个）：" + " / ".join(fails))
-    raise SystemExit(1)
+    sys.stdout.flush()
+    os._exit(1)
 print(f"全绿：{ok + fail} 项")
+# **硬退**：断言都过了，但解释器退出时会去析构 Qt 对象，PySide6 6.12 在 Windows 上
+# 有概率 fastfail（0xC0000409，退出码 -1073740791）——回归看到「全绿 + 崩了」，
+# 白花一次排查。这里硬退，退出码就只反映断言结果。
+sys.stdout.flush()
+os._exit(0)

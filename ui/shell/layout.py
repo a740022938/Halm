@@ -151,6 +151,7 @@ def build_sidebar(w) -> QWidget:
     w.sidebar.autonomous_new.connect(w._start_autonomous)
     w.sidebar.capability.connect(w._capability)
     w.sidebar.observe.connect(w._observe)
+    w.sidebar.browser.connect(w._browser)
     return w.sidebar
 
 

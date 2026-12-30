@@ -70,6 +70,7 @@ class Sidebar(QFrame):
     mcp_manage = Signal()
     capability = Signal()
     observe = Signal()
+    browser = Signal()
     session_selected = Signal(str)
     session_delete = Signal(str)
     session_export = Signal(str)
@@ -175,12 +176,17 @@ class Sidebar(QFrame):
         self.obs_btn.setToolTip("最近几轮各花了多少、哪一步慢、哪个地方出过错码；"
                                 "码可一键翻全链路")
         self.obs_btn.clicked.connect(lambda: self.observe.emit())
+        self.browse_btn = kit.button("浏览", "tab")
+        self.browse_btn.setToolTip("打开壳里的浏览器：地址栏指挥它，也能自己在那窗口里点\n"
+                                   "（第一次用要在 设置 · 浏览器 里装一次，约 660MB）")
+        self.browse_btn.clicked.connect(lambda: self.browser.emit())
         self.mcp_btn = kit.button("插件", "tab")
         self.mcp_btn.setToolTip("第三方插件应用：打开设置里那一页，装/卸/探工具/配权限")
         self.mcp_btn.clicked.connect(lambda: self.mcp_manage.emit())
         self.set_btn = kit.button("设置", "tab")
         self.set_btn.clicked.connect(lambda: self.settings.emit())
-        for b in (self.auto_btn, self.cap_btn, self.obs_btn, self.mcp_btn, self.set_btn):
+        for b in (self.auto_btn, self.cap_btn, self.obs_btn, self.browse_btn,
+                  self.mcp_btn, self.set_btn):
             b.setMinimumHeight(28)
             b.setMinimumWidth(0)
             tabs.add(b, 1)

@@ -187,14 +187,14 @@ with mock.patch.object(st.config, "data_dir", return_value=tmp), \
     chk("宽限期里报了张数", "3 张" in txt, txt)
     chk("宽限期里按钮也是灰的", not panel_y.clean.isEnabled())
 
-print("— 设置页第四页 —")
+print("— 设置页存储页（S7m-2c-13l 起「浏览器」插在它前面，存储退到第五页）—")
 from core.infra import config as cfg_mod
 from ui.dialogs.settings import SettingsDialog  # noqa: E402
 
 sd = SettingsDialog({"providers": {}, "provider": "local"})
-chk("四个页签", sd.tabs.count() == 4, sd.tabs.count())
-chk("第四页叫存储", sd.tabs.tabText(3) == "存储", sd.tabs.tabText(3))
-chk("第四页就是存储面板", sd.tabs.widget(3) is sd.storage_page)
+chk("页签数对得上", sd.tabs.count() == 5, sd.tabs.count())
+chk("存储页在最后一个", sd.tabs.tabText(4) == "存储", sd.tabs.tabText(4))
+chk("最后一页就是存储面板", sd.tabs.widget(4) is sd.storage_page)
 sd.close()
 
 import shutil  # noqa: E402
