@@ -68,6 +68,13 @@ class ImageGenPage(QWidget):
         self.head.setWordWrap(True)
         left.addWidget(self.head)
 
+        # 出不了图时给一个「去修」的口子（S7m-2c-13n）：引擎没装、模型缺、清单没读到，
+        # 三种都在引擎中心能解决；只写一句话让人自己找地方，等于把活推回去。
+        self.fix_btn = kit.button("去引擎中心", "ghost")
+        self.fix_btn.setVisible(False)
+        self.fix_btn.clicked.connect(self._open_engine)
+        left.addWidget(self.fix_btn, 0, Qt.AlignLeft)
+
         left.addWidget(QLabel("画什么（提示词）"))
         self.prompt = QPlainTextEdit()
         self.prompt.setPlaceholderText("主体 + 场景 + 风格 + 光线，一句就够。\n"
@@ -187,12 +194,28 @@ class ImageGenPage(QWidget):
             self.head.setToolTip(f"引擎 {st['engine']} · 端口 {st['port']}")
             self.head.setProperty("state", "ok")
             self.go_btn.setEnabled(self._worker is None)
+            self.fix_btn.setVisible(False)
         else:
             self.head.setText("现在出不了图：" + st["why"])
             self.head.setProperty("state", "bad")
             self.go_btn.setEnabled(False)
+            # 端口被别的进程占着也归这里：那也是要人去引擎页停一下的事
+            self.fix_btn.setVisible(bool(st.get("kind") or st.get("stray")))
+            self.fix_btn.setToolTip(st["why"])
         self.head.style().unpolish(self.head)
         self.head.style().polish(self.head)
+
+    def _open_engine(self) -> None:
+        """开「引擎与启动器」：模型缺口、引擎没装、清单没读到都在那一页解决。"""
+        dlg = getattr(self, "_engine_dlg", None)
+        if dlg is not None and dlg.isVisible():
+            dlg.raise_()
+            dlg.activateWindow()
+            return
+        from core.infra import config
+        from ui.dialogs.engine_center import EngineCenter
+        self._engine_dlg = EngineCenter(config.load(), self)
+        self._engine_dlg.show()
 
     def _say(self, text: str) -> None:
         self.log.appendPlainText(text)

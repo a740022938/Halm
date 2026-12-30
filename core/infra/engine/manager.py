@@ -31,7 +31,11 @@ class EngineManagerError(ValueError):
 
 class EngineManager:
     def __init__(self, root=None):
-        self.root = Path(root) if root else Path(__file__).resolve().parents[3] / "engines"
+        # 壳根走 home（打包态是 exe 目录，不是 _internal）：拿 `本文件上三层` 判，
+        # 打包后引擎会被找去 `_internal/engines`，人明明装在 exe 旁边也显示「没装」
+        # （S7m-2c-13n 真踩）。
+        from core.infra import home
+        self.root = Path(root) if root else home.ENGINES_DIR
 
     # ---------- 路径 ----------
 

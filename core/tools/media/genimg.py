@@ -61,7 +61,8 @@ def image_generate(prompt: str, negative: str = "", width: int = 0, height: int 
                    keep_engine: bool = True) -> str:
     st = imagegen.status()
     if not st["ok"]:
-        return f"现在出不了图：{st['why']}（去「设置 → 工具」或引擎页把它装上/修好再来）"
+        return (f"现在出不了图：{st['why']}"
+                f"（在「设置 → 插件 → 引擎与启动器」里能装引擎、看模型缺什么）")
 
     try:
         res = imagegen.generate(prompt, negative=negative, width=width, height=height,

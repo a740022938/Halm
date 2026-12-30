@@ -1,8 +1,9 @@
-"""截「出图页」看排版与状态文案（13m）。
+"""截「出图页」看排版与状态文案（13m / 13n）。
 
 用法：
   python scripts/shots/shot_imagegen.py           用图库里最新一张填预览，不真出图
   python scripts/shots/shot_imagegen.py --live    真出图（首张约 170s，会占显存）
+  python scripts/shots/shot_imagegen.py --gap     假装「模型缺一个」，截那张红字 + 去引擎中心按钮
 """
 import os
 import sys
@@ -25,8 +26,34 @@ def newest() -> str:
 
 def main():
     live = "--live" in sys.argv
+    gap = "--gap" in sys.argv
     app = QApplication(sys.argv)
     theme.apply(app)
+
+    if gap:
+        # 缺模型是「引擎装了、端口也通，就是一请求就 400」那种最难解释的失败：
+        # 这张图是给人看「它会怎么拦」的，所以只换状态、不碰真引擎。
+        from unittest import mock
+
+        from core.infra.engine import ready as rdy
+        fake = {"ok": False, "kind": "models", "files": [], "missing": [],
+                "why": ("sd-server 缺 1 个模型文件：VAE（minimax_h3_image_vae_fp16.safetensors）"
+                        "（放好后在引擎中心点「环境自检」会消掉这条）"),
+                "missing_text": "VAE（minimax_h3_image_vae_fp16.safetensors）", "engine": {}}
+        with mock.patch.object(rdy, "check", lambda *a, **k: fake):
+            from ui.views.imagegen import open_imagegen
+            win = open_imagegen(None)
+            win.resize(1120, 760)
+            win.show()
+            app.processEvents()
+            win._page.prompt.setPlainText("木桌上一颗红苹果，柔光，浅景深，写实摄影")
+            win._page.neg.setText("文字, 水印")
+            win._page.refresh()
+            app.processEvents()
+            out = ROOT / "shot-imagegen-gap.png"
+            win.grab().save(str(out))
+            print("saved", out, win.width(), "x", win.height())
+            return 0
 
     from ui.views.imagegen import open_imagegen
     win = open_imagegen(None)

@@ -240,9 +240,37 @@ def main() -> int:
     ok("占着" in st["why"] and "显存" in st["why"], "并且说清后果（大模型起不来）", st["why"])
     with mock.patch.object(imagegen, "manifest", lambda name="": m2), \
             mock.patch.object(imagegen, "_listening", lambda p, timeout=0.35: False), \
+            mock.patch.object(imagegen.ready, "check",
+                              lambda *a, **k: {"ok": True, "why": "", "kind": "",
+                                               "files": [], "missing": [],
+                                               "missing_text": ""}), \
             mock.patch.object(imagegen.EngineHost, "instance", classmethod(lambda cls: host_free)):
         st = imagegen.status()
     ok(st["ok"] and st["stray"] is False, "端口没人听就算正常", st)
+
+    # 13n：引擎装了、端口也通，但模型缺一个——sd-server 是「起得快、权重首次请求才加载」，
+    # 这种缺口以前只在出图那一刻炸，且报的是引擎自己的 400，最容易被当成「壳坏了」。
+    gap = {"ok": False, "why": "sd-server 缺 1 个模型文件：VAE（h3-vae.safetensors）",
+           "kind": "models", "files": [], "missing": [], "missing_text": "VAE（h3-vae.safetensors）"}
+    with mock.patch.object(imagegen, "manifest", lambda name="": m2), \
+            mock.patch.object(imagegen, "_listening", lambda p, timeout=0.35: False), \
+            mock.patch.object(imagegen.ready, "check", lambda *a, **k: gap), \
+            mock.patch.object(imagegen.EngineHost, "instance", classmethod(lambda cls: host_free)):
+        st = imagegen.status()
+    ok(not st["ok"] and st["kind"] == "models", "缺模型时不许说能出图", st)
+    ok("VAE" in st["why"], "并且点名缺哪个", st["why"])
+    ok(st["ready"] is gap, "原始自检结果也带出去给界面用")
+
+    # 引擎在跑就不用再扫目录挑毛病：权重早加载过了
+    host_up = mock.Mock()
+    host_up.alive.return_value = True
+    called = []
+    with mock.patch.object(imagegen, "manifest", lambda name="": m2), \
+            mock.patch.object(imagegen.ready, "check",
+                              lambda *a, **k: called.append(1) or gap), \
+            mock.patch.object(imagegen.EngineHost, "instance", classmethod(lambda cls: host_up)):
+        st = imagegen.status()
+    ok(st["ok"] and not called, "在跑就直接算能出图，不再扫目录", st)
 
     print("— 回执：产物标记 + 为什么慢 + 卡去哪了 —")
     fake = {"ok": True, "paths": ["C:/x/a.png", "C:/x/a-2.png"], "count": 2,

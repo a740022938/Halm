@@ -314,6 +314,12 @@ QLabel#brandWord {{ color:{c['fg']}; font-size:15px; font-weight:600;
                     letter-spacing:3px; padding:2px 2px 8px 2px; }}
 /* 条数/连接态那种小徽标：11px 灰字，不抢句子 */
 QLabel#sideBadge {{ color:{c['muted']}; font-size:11px; padding:2px 2px 8px 2px; }}
+/* 浏览页 / 出图页顶上那行状态：正常是灰字（不抢句子），出岔子才红——
+   这一行常常是整屏唯一一句「现在到底能不能干活」，颜色得跟它的分量对上。
+   以前只 setProperty 没这规则，红字从来没真红过（13n 补）。 */
+QLabel#browseHead {{ color:{c['fg']}; font-size:12px; }}
+QLabel#browseHead[state="ok"] {{ color:{c['muted']}; }}
+QLabel#browseHead[state="bad"] {{ color:{c['err']}; }}
 QLabel#sideEmptyText {{ color:{c['muted']}; font-size:12px; }}
 QWidget#sideEmpty {{ background:transparent; }}
 /* 新会话：这一栏唯一一个「往外走」的动作，用强调色描边标出来，

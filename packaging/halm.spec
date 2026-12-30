@@ -43,6 +43,10 @@ a = Analysis(
         (str(ROOT / "assets"), "assets"),
         # 插头侧车清单：core/mcpcfg.py 按 `本文件上两层 / mcp/manifests` 找
         (str(ROOT / "mcp" / "manifests"), "mcp/manifests"),
+        # 引擎清单（S7m-2c-13n）：registry.py 用 `本文件同层 / manifests` 找，
+        # 冻结后就是 _internal/core/infra/engine/manifests。不带这一条，打包版
+        # 引擎中心一台引擎都读不到，出图/对话全成「没有这台引擎」——实测踩过。
+        (str(ROOT / "core" / "infra" / "engine" / "manifests"), "core/infra/engine/manifests"),
         # core/tools 必须作为**真文件**落进 _internal：域声明用 AST 读
         # `<域>/__init__.py`，加载器用 glob 扫 `*.py`。PyInstaller 默认把模块压进
         # PYZ，磁盘上就没有这些文件，一启动就 FileNotFoundError（首轮真踩）。

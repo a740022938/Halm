@@ -34,6 +34,7 @@ import urllib.request
 from pathlib import Path
 
 from core.infra import home
+from core.infra.engine import ready
 from core.infra.engine import registry as reg
 from core.infra.engine.host import EngineHost
 
@@ -80,22 +81,35 @@ def _port(name: str = ENGINE) -> int:
 def _listening(port: int, timeout: float = 0.35) -> bool:
     """端口上有没有人在听。**只用来分辨「孤儿」**：壳自己管的引擎看 `host.alive()`，
     这里问的是「宿主不知道、但端口占着」那种——上次壳被强杀/崩了，引擎还在。
-    这种进程占着 11G 显存，大模型就起不来，所以要看得见。"""
+    这种进程占着 11G 显存，大模型就起不来，所以要看得见。
+
+    用 `connect_ex` 不用 `create_connection`：前者返回 errno，「没人听」是**答案**
+    不是异常——写成 try/except 会让审计把它当成一处静默兜底（S7m-2c-13n 顺手改的）。
+    """
     import socket
+    s = socket.socket()
+    s.settimeout(timeout)
     try:
-        with socket.create_connection(("127.0.0.1", int(port)), timeout=timeout):
-            return True
-    except OSError:
-        return False
+        return s.connect_ex(("127.0.0.1", int(port))) == 0
+    finally:
+        s.close()
 
 
 def status(name: str = ENGINE) -> dict:
-    """能不能出图，一句话说清。给人的「现在什么状态」和给工具的前置检查都用它。"""
+    """能不能出图，一句话说清。给人的「现在什么状态」和给工具的前置检查都用它。
+
+    S7m-2c-13n：这台不只看「引擎在不在」，也看**模型文不文全**。sd-server 起来是
+    秒级、权重却是第一次请求才加载，于是最容易碰上「引擎装了、端口也通，一请求 400」
+    这种最难解释的失败——所以把缺口在这一层先说清楚。
+    """
     m = manifest(name)
-    out = {"ok": False, "engine": name, "why": "", "port": 0, "running": False,
-           "stray": False, "busy": _LOCK.locked(), "paused": list(_STATE["paused"])}
+    out = {"ok": False, "engine": name, "why": "", "kind": "", "port": 0, "running": False,
+           "stray": False, "busy": _LOCK.locked(), "paused": list(_STATE["paused"]),
+           "ready": None}
     if m is None:
-        out["why"] = f"没有 {name} 这台引擎（engines/{name}/ 里没装，或清单被删了）"
+        r = ready.check(name)
+        out["why"] = r["why"] or f"没有 {name} 这台引擎（清单里没这台）"
+        out["kind"] = "manifest"
         return out
     out["port"] = int(getattr(m, "port", 0) or 0)
     try:
@@ -107,11 +121,21 @@ def status(name: str = ENGINE) -> dict:
     if not out["port"]:
         out["why"] = f"{name} 的清单没写端口，没法发请求"
         return out
-    if not out["running"] and _listening(out["port"]):
+    if out["running"]:
+        # 已经在跑 = 权重早加载过了，别再去扫目录挑毛病
+        out["ok"] = True
+        return out
+    if _listening(out["port"]):
         out["stray"] = True
         out["why"] = (f"{out['port']} 端口被别的进程占着（多半是上次壳没关干净留下的 "
                       f"{name}）。它占着显存，本地大模型会起不来："
                       f"先去「引擎」页把它停掉，或在任务管理器里结束它。")
+        return out
+    r = ready.check(name)
+    out["ready"] = r
+    if not r["ok"]:
+        out["why"] = r["why"]
+        out["kind"] = r["kind"]
         return out
     out["ok"] = True
     return out

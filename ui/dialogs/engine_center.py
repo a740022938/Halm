@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (QDialog, QFrame, QLabel, QMessageBox,
 from core import launchers, tokens
 from core.infra import config, engine, sources
 from core.infra.engine import overview as ov
+from core.infra.engine import ready as rdy
 from core.infra.engine import release as rl
 from ui.widgets import kit
 from ui.widgets.engine_card import EngineCard, hms
@@ -798,14 +799,22 @@ class EngineCenter(QDialog):
                   f"想装回来，点这张卡上的「安装」。")
 
     def _selfcheck(self) -> None:
-        """环境自检：把「起不来最常见的那几件事」一次说清，别让人自己猜。"""
+        """环境自检：把「起不来最常见的那几件事」一次说清，别让人自己猜。
+
+        S7m-2c-13n 起多查一层**模型就位**：引擎装好、exe 也在、端口也通，但模型
+        缺一个——sd-server 是「起得快、权重首次请求才加载」，这种缺口以前只在
+        出图那一刻炸出来，最容易被当成「壳坏了」。
+        """
         lines = []
         root = self.mgr.root
         lines.append(f"引擎目录：{root}　{'在' if root.is_dir() else '还没有（第一次用会建）'}")
         models = self.cfg.get("models_dir") or config.DEFAULTS["models_dir"]
         mp = Path(str(models))
         lines.append(f"模型目录：{mp}　{'在' if mp.is_dir() else '不在这台机器上'}")
-        for d in self._briefs():
+        # 用已经建好的那张表：重建一次要给每台量目录大小（ComfyUI 的 venv 几万文件），
+        # 自检不该为了一句「有没有装」把界面挂住。
+        items = self._items or self._briefs()
+        for d in items:
             cur = d.get("current") or {}
             if not d["installed"]:
                 lines.append(f"· {d['label']}：没装版本")
@@ -818,6 +827,15 @@ class EngineCenter(QDialog):
                 st = self._states.get(d["name"], ("down", ""))[0]
                 lines.append(f"· {d['label']}：当前 {cur['dir']}，"
                              f"端口 {d['port'] or '—'}，{ '在跑' if st == 'ok' else '没起'}")
+            r = rdy.check(d["name"], self.mgr, self.reg)
+            if r["files"]:
+                bad = len(r["missing"])
+                lines.append("　　└ 模型"
+                             + (f" {len(r['files']) - bad}/{len(r['files'])} 就位"
+                                if bad else f" {len(r['files'])}/{len(r['files'])} 就位")
+                             + (f"，缺：{r['missing_text']}" if bad else ""))
+            else:
+                lines.append("　　└ 模型：这台清单没写文件型参数（模型归它自己管）")
         msgs = self.reg.errors()
         if msgs:
             lines.append("清单有错：")
