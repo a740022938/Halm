@@ -220,5 +220,75 @@ eq(os.path.relpath(fhf.local_dest(_mcfg, "Foo/Bar-GGUF", "x.gguf"), _mdir).repla
 shutil.rmtree(_mdir, ignore_errors=True)
 fhf._manifest_cache.clear()
 
+print("— 数据目录只认 job 那一份规则（db 不许自己算） —")
+# 病根现场：13g 修了 job 的落点，db 还是模块级常量、只认 FREEDL_DATA。
+# 从 app 目录起服务，库就落到 app/freedl.db——任务历史读成空的，看着像「历史全没了」，
+# 打包成 exe 后更是把数据写进程序目录。这里钉住「落点跟 job 走」。
+_fdb = _load("freedl_db", os.path.join(fd.INNER_APP, "db.py"))
+eq(os.path.abspath(_fdb.db_path()), os.path.join(os.path.abspath(fd.INNER_DATA), "freedl.db"),
+   "db_path() 落在 data/freedl，不落到 app 目录")
+eq(os.path.dirname(os.path.abspath(_fdb.history_json())),
+   os.path.dirname(os.path.abspath(_fdb.db_path())), "history.json 跟库同一处")
+ok(not os.path.isfile(os.path.join(fd.INNER_APP, "freedl.db")),
+   "app 目录下没有旁支库（那是落点漂了才会出现的东西）")
+
+print("— 归位：移文件 + 写清单，两件事一次做完 —")
+_sh = tempfile.mkdtemp(prefix="freedl-assign-")
+_mp2 = os.path.join(_sh, "models.manifest.json")
+_acfg = {"hf_auto_dir": True, "hf_dir": _sh, "models_manifest": _mp2}
+
+
+def _put(rel, n):
+    p = os.path.join(_sh, *rel.split("/"))
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "wb") as fp:
+        fp.write(b"y" * n)
+    return p
+
+
+_put("incoming/Foo__Bar-GGUF/m-00001-of-00002.gguf", 60)
+_put("incoming/Foo__Bar-GGUF/m-00002-of-00002.gguf", 40)
+_r = fhf.assign_repo(_acfg, "Foo/Bar-GGUF", "vae")
+eq(_r["ok"], True, "归到 vae：成功")
+eq(sorted(_r["moved"]), ["m-00001-of-00002.gguf", "m-00002-of-00002.gguf"], "两个文件都挪了")
+ok(os.path.isfile(os.path.join(_sh, "vae", "Foo__Bar-GGUF", "m-00001-of-00002.gguf")), "文件真到了 vae/")
+ok(not os.path.isdir(os.path.join(_sh, "incoming", "Foo__Bar-GGUF")), "暂存区的空壳清掉了")
+eq(_r["manifest"], "added", "清单里新长了一条")
+_man = json.load(open(_mp2, encoding="utf-8"))
+eq([x["kind"] for x in _man["models"] if x["match"] == "foo/bar-gguf"], ["vae"], "清单记的是仓库全名小写")
+_st = fhf.local_state(_acfg, "Foo/Bar-GGUF", {"path": "m", "size": 100,
+                                              "parts": ["m-00001-of-00002.gguf", "m-00002-of-00002.gguf"]})
+eq((_st["exists"], _st["done"], _st["kind"]), (True, True, "vae"), "归完立刻认得出，且类型跟着清单走")
+
+# 同一个仓库改归到别处：清单是「改一条」不是「再加一条」，否则越点越长
+_r2 = fhf.assign_repo(_acfg, "Foo/Bar-GGUF", "loras")
+eq(_r2["ok"], True, "再归到 loras：成功")
+eq(_r2["manifest"], "updated", "清单是更新不是追加")
+_man2 = json.load(open(_mp2, encoding="utf-8"))
+eq(len([x for x in _man2["models"] if x["match"] == "foo/bar-gguf"]), 1, "同一仓库只有一条")
+
+# 类型给错是人的错，不是程序该猜的：直接拒
+eq(fhf.assign_repo(_acfg, "Foo/Bar-GGUF", "瞎写的类型").get("ok"), False, "不存在的类型拒绝")
+eq(fhf.assign_repo({}, "Foo/Bar-GGUF", "vae").get("ok"), False, "没配模型根拒绝")
+eq(fhf.assign_repo(_acfg, "No/Such", "vae").get("ok"), False, "暂存区没有这份仓库拒绝")
+
+# 目标处已有同名文件：不覆盖，报出来交给人判断
+_put("incoming/Foo__Qux-GGUF/x.gguf", 10)
+_put("vae/Foo__Qux-GGUF/x.gguf", 999)
+_r3 = fhf.assign_repo(_acfg, "Foo/Qux-GGUF", "vae")
+eq(_r3["ok"], False, "一个都没挪成：不报成功")
+eq(_r3["skipped"], ["x.gguf"], "点名说是同名没覆盖")
+eq(os.path.getsize(os.path.join(_sh, "vae", "Foo__Qux-GGUF", "x.gguf")), 999, "原有文件没被覆盖")
+
+# 排版是硬要求：清单要进库、要人 review。归一次位就整份重排，以后没人看得懂 diff。
+_reald = os.path.join(str(shellcfg.ROOT), "config", "models.manifest.json")
+_dcopy = os.path.join(_sh, "manifest-roundtrip.json")
+shutil.copyfile(_reald, _dcopy)
+ok(fhf._dump_manifest(json.load(open(_dcopy, encoding="utf-8"))).encode("utf-8")
+   == open(_dcopy, "rb").read(), "原样读进来再写出去，字节不变（排版不会被改写）")
+
+shutil.rmtree(_sh, ignore_errors=True)
+fhf._manifest_cache.clear()
+
 print("\nFreeDL 内置结构测试 %d/%d" % (N[1], N[0]))
 sys.exit(0 if N[1] == N[0] else 1)

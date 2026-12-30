@@ -14,10 +14,38 @@ import sqlite3
 import threading
 import time
 
-BASE = os.environ.get("FREEDL_DATA") or os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE, "freedl.db")
-HISTORY_JSON = os.path.join(BASE, "history.json")
-STATS_JSON = os.path.join(BASE, "stats.json")
+_FALLBACK_BASE = os.environ.get("FREEDL_DATA") or os.path.dirname(os.path.abspath(__file__))
+
+
+def base():
+    """数据目录。**规则只有一份，就是 job 那套**，这里不自己再算。
+
+    原先是模块级常量、只认 FREEDL_DATA，忘了设就落到 app 目录：从源码原地起服务时
+    任务历史/统计会读到一份空的，看着像「历史全没了」；打包成 exe 后更是把数据文件
+    写进程序目录（安装目录不可写就直接崩）。13g 修了 job 的落点，这里漏了，
+    14 本轮起服务时现场撞出来——app 目录下多了一份 49KB 的空库。
+
+    延迟 import job：眼下 job 不 import db，但别把这个当成约定钉死。
+    """
+    try:
+        import job as _job                            # noqa: PLC0415 - 故意延迟，防将来反向依赖
+        if _job.BASE:
+            return _job.BASE
+    except Exception:                                 # silent-ok: 单独跑 db 的脚本没有 job
+        pass
+    return _FALLBACK_BASE
+
+
+def db_path():
+    return os.path.join(base(), "freedl.db")
+
+
+def history_json():
+    return os.path.join(base(), "history.json")
+
+
+def stats_json():
+    return os.path.join(base(), "stats.json")
 
 _LOCK = threading.RLock()
 
@@ -64,7 +92,9 @@ CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 
 
 def conn():
-    c = sqlite3.connect(DB_PATH, timeout=20)
+    p = db_path()
+    os.makedirs(os.path.dirname(p), exist_ok=True)    # 数据目录可能还没建（首次在新位置起）
+    c = sqlite3.connect(p, timeout=20)
     c.row_factory = sqlite3.Row
     try:
         c.execute("PRAGMA journal_mode=WAL")
@@ -107,9 +137,9 @@ def init():
 
 
 def _migrate_json(c):
-    if os.path.isfile(HISTORY_JSON):
+    if os.path.isfile(history_json()):
         try:
-            with open(HISTORY_JSON, "r", encoding="utf-8") as f:
+            with open(history_json(), "r", encoding="utf-8") as f:
                 rows = json.load(f) or []
             for r in rows:
                 url = r.get("url") or ""
@@ -121,9 +151,9 @@ def _migrate_json(c):
                 )
         except Exception:
             pass
-    if os.path.isfile(STATS_JSON):
+    if os.path.isfile(stats_json()):
         try:
-            with open(STATS_JSON, "r", encoding="utf-8") as f:
+            with open(stats_json(), "r", encoding="utf-8") as f:
                 stats = json.load(f) or {}
             for h, v in stats.items():
                 c.execute(

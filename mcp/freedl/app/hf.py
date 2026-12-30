@@ -22,6 +22,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import threading
 import time
 import urllib.error
@@ -391,6 +392,181 @@ def local_state(cfg, repo, entry, override=None, flat_root=""):
         "parts": len(entry.get("parts") or []),
         "kind": kind_of(cfg, repo, names[0] if names else ""),
     }
+
+
+def assign_repo(cfg, repo, kind, note=""):
+    """把 `incoming/` 里这份仓库挪到对的类型目录，并记进清单。
+
+    「移文件」和「写清单」必须同一次做完：
+      · 只移不记 → 下次重装照清单重下，这批还是进 incoming，等于白归位；
+      · 只记不移 → 文件留在暂存区，引擎扫不到，界面也会显示成没下过。
+    所以这里两件事一起干，失败要说清哪一半没成。
+
+    返回 {ok, moved:[相对路径], skipped:[已存在没覆盖的], cleared:目录是否清空,
+          manifest:"added"/"updated"/"failed"/"none", error}
+    """
+    cfg = cfg or {}
+    k = str(kind or "").strip()
+    if k not in KINDS:
+        return {"ok": False, "error": "类型只能是：%s" % "、".join(KINDS)}
+    repo = str(repo or "").strip()
+    if not repo:
+        return {"ok": False, "error": "缺少仓库名"}
+    root = str(cfg.get("hf_dir") or cfg.get("download_dir") or "").strip()
+    if not root:
+        return {"ok": False, "error": "没有配模型根目录（hf_dir），不知道往哪归"}
+    sub = sub_dir_name(repo)
+    dst = os.path.join(root, k, sub)
+    src = _find_src(root, sub)
+    if not src:
+        return {"ok": False, "error": "找不到这份仓库：暂存区和各类型目录里都没有 %s" % sub}
+    # 已经在目标类型下了：只补/改清单，别把它自己挪进自己
+    if os.path.normcase(os.path.realpath(src)) == os.path.normcase(os.path.realpath(dst)):
+        state = _remember_kind(cfg, repo, k, note)
+        return {"ok": True, "moved": [], "skipped": [], "failed": [], "cleared": False,
+                "manifest": state, "dest": dst, "note": "已经在这个类型下了，只更新了清单"}
+
+    moved, skipped, failed = [], [], []
+    for cur, _dirs, names in os.walk(src):
+        for name in sorted(names):
+            s = os.path.join(cur, name)
+            rel = os.path.relpath(s, src)
+            d = os.path.join(dst, rel)
+            if os.path.exists(d):
+                skipped.append(rel.replace("\\", "/"))   # 不覆盖：目标已有同名文件，交给人判断
+                continue
+            try:
+                os.makedirs(os.path.dirname(d), exist_ok=True)
+                os.replace(s, d)                          # 同盘是改名，秒完
+            except OSError:
+                try:
+                    shutil.move(s, d)                     # 跨盘只能真搬，大文件会比较久
+                except OSError as e:
+                    failed.append("%s（%s）" % (rel, e))
+                    continue
+            moved.append(rel.replace("\\", "/"))
+
+    # 挪空了就把 incoming 下那个目录删掉，别留一堆空壳子
+    cleared = False
+    try:
+        if not any(names for _c, _d, names in os.walk(src)):
+            shutil.rmtree(src, ignore_errors=True)
+            cleared = not os.path.isdir(src)
+    except OSError:                                       # silent-ok: 空壳删不掉不影响归位
+        pass
+
+    if not moved:
+        return {"ok": False, "moved": [], "skipped": skipped, "failed": failed, "cleared": cleared,
+                "error": "一个文件都没挪成%s" % ("（目标处已有同名文件，没覆盖）" if skipped else "")}
+
+    state = _remember_kind(cfg, repo, k, note)
+    return {"ok": True, "moved": moved, "skipped": skipped, "failed": failed,
+            "cleared": cleared, "manifest": state,
+            "dest": dst}
+
+
+def _find_src(root, sub):
+    """这份仓库现在躺在哪：incoming 优先，其次各类型目录（按 KINDS 顺序）。
+
+    人要能把归错类的再改回来，所以源不能只认暂存区——已经在 vae/ 里的
+    也得能再挪到 loras/。目标类型本身也照常查：找到它就知道「已经在该目录」。
+    """
+    p = os.path.join(root, INCOMING, sub)
+    if os.path.isdir(p):
+        return p
+    for k in KINDS:
+        q = os.path.join(root, k, sub)
+        if os.path.isdir(q):
+            return q
+    return ""
+
+
+def _dump_manifest(raw):
+    """按清单自己的版式写回去：一条模型一行，kind 变了空一行。
+
+    为什么不用 json.dump：这份文件要进库、要人 review。dump 会把每条摊成五行
+    （40 行 → 230 行），归一次位 git 上就是整块红绿，以后没法看 diff。
+    这里复刻原排版，归位在 git 上只多一行。顶层多出来的键原样带走，不丢。
+    """
+    note = raw.get("_note")
+    kinds = [str(k) for k in (raw.get("kinds") or KINDS)]
+    rows = [r for r in (raw.get("models") or []) if isinstance(r, dict)]
+    out = ["{"]
+    if note is not None:
+        out.append('  "_note": %s,' % json.dumps(note, ensure_ascii=False))
+    out.append('  "version": %s,' % json.dumps(raw.get("version", 1), ensure_ascii=False))
+    out.append('  "kinds": [')
+    for i, k in enumerate(kinds):
+        out.append("    %s%s" % (json.dumps(k, ensure_ascii=False), "," if i < len(kinds) - 1 else ""))
+    out.append("  ],")
+    out.append('  "models": [')
+    prev = None
+    for i, r in enumerate(rows):
+        kind = str(r.get("kind") or "")
+        seg = []
+        for key in ("match", "kind", "note"):
+            if r.get(key) is not None:
+                seg.append('"%s": %s' % (key, json.dumps(r[key], ensure_ascii=False)))
+        for key, val in r.items():                 # 人手工加的键也跟着写，别悄悄丢掉
+            if key not in ("match", "kind", "note") and val is not None:
+                seg.append('"%s": %s' % (key, json.dumps(val, ensure_ascii=False)))
+        if prev is not None and kind != prev:
+            out.append("")                         # 分组之间空一行，跟原文件一样
+        out.append("    {%s}%s" % (", ".join(seg), "," if i < len(rows) - 1 else ""))
+        prev = kind
+    out.append("  ]")
+    extra = [(k, v) for k, v in raw.items() if k not in ("_note", "version", "kinds", "models")]
+    if extra:
+        out[-1] += ","
+        for j, (k, v) in enumerate(extra):
+            out.append('  %s: %s%s' % (json.dumps(k, ensure_ascii=False), json.dumps(v, ensure_ascii=False),
+                                       "," if j < len(extra) - 1 else ""))
+    out.append("}")
+    return "\n".join(out) + "\n"
+
+
+def _remember_kind(cfg, repo, kind, note=""):
+    """把「这份仓库归哪类」记进清单。返回 added / updated / failed / none。
+
+    键用**仓库全名小写**而不是片段：归位是人一次一次点的，精确记比片段稳，
+    也不会顺手把同族的别的仓库一起改了类。
+    """
+    mp = manifest_path(cfg)
+    if not mp:
+        return "none"
+    try:
+        raw = {}
+        if os.path.isfile(mp):
+            with open(mp, "r", encoding="utf-8") as f:
+                raw = json.load(f) or {}
+        if not isinstance(raw, dict):
+            raw = {}
+        rows = [r for r in (raw.get("models") or []) if isinstance(r, dict)]
+        key = repo.strip().lower()
+        hit = [r for r in rows
+               if str(r.get("match") or r.get("repo") or "").strip().lower() == key]
+        if hit:
+            for r in hit:
+                r["kind"] = kind
+            state = "updated"
+        else:
+            rows.append({"match": key, "kind": kind, "note": note or "归位时登记"})
+            state = "added"
+        raw["models"] = rows
+        raw.setdefault("version", 1)
+        raw.setdefault("kinds", list(KINDS))
+        os.makedirs(os.path.dirname(mp), exist_ok=True)
+        tmp = mp + ".tmp"
+        # newline="\n" 必须显式给：清单是入库文件，Windows 文本模式默认会把 \n 写成 \r\n，
+        # 一次归位就把整份文件的行尾全换掉，git 上变成上百行 diff，以后没法 review。
+        # 末尾也补一个换行，和仓库里那份保持字节一致，写回才是幂等的。
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            f.write(_dump_manifest(raw))
+        os.replace(tmp, mp)                  # 原子写：写一半断电也不会留下半截清单
+        _manifest_cache.pop(mp, None)        # 立刻让下次 kind_of 读到新的
+        return state
+    except (OSError, ValueError):            # silent-ok: 清单写不进去，文件已经归好位了，别当成整体失败
+        return "failed"
 
 
 def _sha_from_entry(entry):

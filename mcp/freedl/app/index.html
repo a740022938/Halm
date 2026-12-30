@@ -143,6 +143,8 @@
   .file-row .nm{flex:1;min-width:0;font-size:12px;word-break:break-all}
   .file-row .sz{color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums}
   .badge-ok{color:var(--ok);font-size:12px;white-space:nowrap}
+.badge-warn{color:#e0a33a;font-size:12px;white-space:nowrap}
+.kindsel{width:100px;font-size:12px;padding:3px 2px;flex:0 0 auto}
   @media(max-width:640px){body{padding:16px 12px 50px}#preview img{width:100px;height:60px}}
 </style>
 </head>
@@ -1036,6 +1038,15 @@ function fileRow(f, r) {
     ok.textContent = "✓ 已下载";
     row.appendChild(ok);
   }
+  // 下好了但没归类的，提醒一句：这类文件引擎扫不到，等于白下
+  if (local.exists && local.kind === "incoming" && canAssign(local)) {
+    const warn = document.createElement("span");
+    warn.className = "badge-warn";
+    warn.textContent = "⚠ 待归位";
+    warn.title = "文件在 models/incoming/ 暂存区里。这里选一个类型，搬过去并记进清单，引擎才认。";
+    row.appendChild(warn);
+  }
+  if (local.exists && canAssign(local)) row.appendChild(kindPicker(f, r, local));
 
   const btn = document.createElement("button");
   btn.className = local.done ? "ghost" : "primary";
@@ -1043,6 +1054,62 @@ function fileRow(f, r) {
   btn.onclick = () => addModelJob(f, r, btn);
   row.appendChild(btn);
   return row;
+}
+
+// 「这份文件归到哪类」——归位入口。
+// 类型只能由人来给：下载器从文件名猜不出这是 VAE 还是主模型，猜错就是落错目录、
+// 引擎扫不到。所以把类型摊开让人选；选错了再选一次就能改回来（后端会把文件挪过去）。
+const MODEL_KINDS = [
+  ["diffusion_models", "扩散/主模型"],
+  ["text_encoders", "文本编码器"],
+  ["vae", "VAE"],
+  ["loras", "LoRA"],
+  ["checkpoints", "大模型 ckpt"],
+  ["upscale_models", "放大模型"],
+  ["controlnet", "ControlNet"],
+  ["clip_vision", "CLIP 视觉"],
+  ["embeddings", "嵌入 embeddings"],
+  ["llm", "语言模型"],
+  ["incoming", "暂存·未归类"],
+];
+const KIND_NAME = Object.fromEntries(MODEL_KINDS);
+
+// 这份文件在不在「能归位」的位置（暂存区或某个类型目录）。
+// 老版本平铺在下载目录根上的那批不算：它们不在这套目录里，给了下拉也点不动。
+function canAssign(local) {
+  const dirs = String(local.path || "").replace(/\\/g, "/").split("/").slice(0, -1).reverse();
+  return dirs.some((d) => MODEL_KINDS.some(([k]) => k === d));
+}
+
+function kindPicker(f, r, local) {
+  const cur = local.kind || "incoming";
+  const sel = document.createElement("select");
+  sel.className = "kindsel";
+  sel.title = "这份文件归到哪类目录。选了就挪过去并记进清单，引擎才扫得到。";
+  MODEL_KINDS.forEach(([k, label]) => {
+    if (k === "incoming" && cur !== "incoming") return;   // 已经归好类的不给「退回暂存」这个坑
+    const o = document.createElement("option");
+    o.value = k;
+    o.textContent = label;
+    if (k === cur) o.selected = true;
+    sel.appendChild(o);
+  });
+  sel.onchange = async () => {
+    const k = sel.value;
+    if (!k || k === cur) return;
+    sel.disabled = true;
+    const res = await api("/api/models/assign", { repo: r.repo, kind: k });
+    sel.disabled = false;
+    if (!res.ok) {
+      toast(res.error || "归位失败", true);
+      sel.value = cur;
+      return;
+    }
+    const n = (res.moved || []).length;
+    toast(`已归到「${KIND_NAME[k] || k}」${n ? `，挪了 ${n} 个文件` : "（已在该目录，只更新了清单）"}`);
+    loadModelFiles(r.repo);                                // 重新拉一遍，让新落点和徽标立刻对上
+  };
+  return sel;
 }
 
 async function addAllFiles(r, btn, total) {

@@ -559,6 +559,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/analyze":
             self._handle_post_analyze(body)
             return
+        if path == "/api/models/assign":
+            self._handle_post_models_assign(body)
+            return
         if path == "/api/open":
             self._handle_post_open(body)
             return
@@ -794,6 +797,26 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 pass
         self._json({"ok": True, "path": target})
+
+    def _handle_post_models_assign(self, body):
+        """把 incoming 里这份仓库归到某个类型目录（并写回清单）。
+
+        归位是**人拍板**的动作：下载器不知道这堆文件是哪一类，只有人知道
+        （或引擎缺件报错告诉人）。所以这里不做任何推断，kind 由调用方给，
+        给错了就落到错的目录——那是人能看见、也能再点一次改回来的错。
+        """
+        repo = (body.get("repo") or "").strip()
+        kind = (body.get("kind") or "").strip()
+        note = (body.get("note") or "").strip()
+        if not repo:
+            self._json({"ok": False, "error": "缺少仓库名"}, 400)
+            return
+        if not kind:
+            self._json({"ok": False, "error": "缺少类型", "kinds": list(hf.KINDS)}, 400)
+            return
+        cfg = job.load_cfg()
+        res = hf.assign_repo(cfg, repo, kind, note)
+        self._json(res, 200 if res.get("ok") else 400)
 
 
 # --------------------------------------------------------------------------- #
