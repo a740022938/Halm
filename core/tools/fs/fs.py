@@ -178,7 +178,7 @@ def _match(name: str, pattern: str) -> bool:
 
 @tool(
     "read_file",
-    "读取文件内容。文本直读；PDF / Word / Excel 会自动抽文字，"
+    "读取文件内容。文本直读；PDF / Word / Excel / PPT 会自动抽文字，"
     "扫描版 PDF 和图片会自动认字（本机 OCR，离线、免费）；"
     "图片还会让你直接看到画面；压缩包列内容；快捷方式(.lnk)解出它指向哪。"
     "文件很长时用 offset 分段续读；PDF 还可以用 pages 只读某几页。",

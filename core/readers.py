@@ -1,7 +1,7 @@
-"""非纯文本文件的读法：PDF / Word / Excel / 图片 / 压缩包 / 快捷方式。
+"""非纯文本文件的读法：PDF / Word / Excel / PPT / 图片 / 压缩包 / 快捷方式。
 
 `read_file` 只做路由，真正的解析在这儿。依赖都是纯 Python 小包，装在项目 venv：
-`pypdf` / `python-docx` / `openpyxl`（Pillow 本来就有）。
+`pypdf` / `python-docx` / `openpyxl` / `python-pptx`（Pillow 本来就有）。
 
 两条原则：
 1. **读不了就不硬读**。把二进制当文本塞给模型，它会当成文件内容去理解，
@@ -201,6 +201,49 @@ def read_xlsx(f: Path, max_chars: int, offset: int, max_rows: int = 200) -> str:
         wb.close()
 
 
+def read_pptx(f: Path, max_chars: int, offset: int) -> str:
+    """PPT 按页抽文字：标题、正文、表格都在一页里，页与页之间空一行。
+
+    只抽文字，不抽版式——「这页第几张图、图在哪」得靠看图。
+    备注（notes）也带上：讲稿常常只写在备注里，丢了就等于丢了半个会。
+    """
+    from pptx import Presentation
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+
+    prs = Presentation(str(f))
+    parts = []
+    for i, slide in enumerate(prs.slides, 1):
+        lines = []
+        for sh in slide.shapes:
+            try:
+                if sh.has_text_frame and sh.text_frame.text.strip():
+                    lines.append(sh.text_frame.text.strip())
+                if getattr(sh, "has_table", False) and sh.has_table:
+                    lines.append("[表]")
+                    for row in sh.table.rows:
+                        cells = [c.text.strip().replace("\n", " ") for c in row.cells]
+                        if any(cells):
+                            lines.append(" | ".join(cells))
+                elif sh.shape_type == MSO_SHAPE_TYPE.GROUP:
+                    for sub in sh.shapes:
+                        if sub.has_text_frame and sub.text_frame.text.strip():
+                            lines.append(sub.text_frame.text.strip())
+            except Exception:                   # noqa: BLE001  # silent-ok: 个别形状读不动就跳过，别把整份 PPT 拖掉
+                continue
+        try:
+            if slide.has_notes_slide and slide.notes_slide.notes_text_frame.text.strip():
+                lines.append("[备注] " + slide.notes_slide.notes_text_frame.text.strip())
+        except Exception:                       # noqa: BLE001  # silent-ok: 同上，没有备注就是没有
+            pass
+        if lines:
+            parts.append(f"--- 第 {i} 页 ---\n" + "\n".join(lines))
+    body = "\n\n".join(parts)
+    head = f"[PPT {len(prs.slides)} 页 · {size_text(f.stat().st_size)}]\n"
+    if not body.strip():
+        return head + "这份 PPT 里没有可抽取的文字（可能整份都是图片）。"
+    return head + _slice(body, max_chars, offset)
+
+
 def read_image(f: Path) -> str:
     """图片不是「读文字」，是「让它看」。走附件仓库，模型真能看到这张图。
 
@@ -290,6 +333,8 @@ def dispatch(f: Path, max_chars: int, offset: int, pages: str = "") -> str | Non
         return read_pdf(f, max_chars, offset, pages)
     if ext == ".docx":
         return read_docx(f, max_chars, offset)
+    if ext in (".pptx", ".pptm"):
+        return read_pptx(f, max_chars, offset)
     if ext == ".doc":
         return ("这是老版 Word（.doc，97-2003 二进制），python-docx 读不了。"
                 "两条路：在 Word 里另存为 .docx，或用 run_python 装 olefile 折腾。")

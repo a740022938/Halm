@@ -45,6 +45,17 @@ ZH = {
     "run_python": "跑 Python",
     "package_exe": "编译 exe",
     "count_lines": "数行数",
+    # ---- 查检与比对（core/tools/fs/inspect.py · diff.py · codec.py）----
+    "file_hash": "算指纹",
+    "dir_usage": "看占盘",
+    "find_duplicates": "找重复",
+    "text_diff": "比差异",
+    "encoding_fix": "修乱码",
+    # ---- 数据查询（core/tools/office/query.py）----
+    "table_query": "查表格",
+    "sqlite_query": "查数据库",
+    # ---- 网络探测（core/tools/web/netdiag.py）----
+    "net_check": "探网络",
     "translate_file": "译文档",
     # ---- 邮件（core/tools/office/mail.py）----
     "mail_draft": "写信",
@@ -177,6 +188,7 @@ GROUPS = {
     "plan": "计划",
     "shell": "命令",
     "text": "文本",
+    "data": "数据",
     "mail": "邮件",
     "memory": "记忆",
     "meta": "元信息",
