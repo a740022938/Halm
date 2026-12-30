@@ -206,6 +206,9 @@ class RunnerMixin:
 
     def _send(self):
         if self._busy():
+            # 忙的时候静默吞字最难受：人以为发丢了，连按几次还是没反应。
+            # 说一句，并指明在哪能打断（输入框那颗钮此刻就是「停止」）。
+            self.chat.append_notice("还在跑，等这一轮收工再发；想打断点 ■ 停止", ok=False)
             return
         text = self.input.toPlainText().strip()
         # 复制文件地址粘贴进来的图片路径，在这里抽成附件；抽不走的留在正文

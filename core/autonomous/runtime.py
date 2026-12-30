@@ -147,6 +147,15 @@ def _stuck_key(trace: list[dict]) -> str:
     return f"tools={tools_s}|err={errs_s}"
 
 
+class _Halted(RuntimeError):
+    """自治轮还没轮到跑，任务就已经被叫停了（`stop()` 把那笔账收成了终态）。
+
+    为什么要单独一个类型：等闸门的这一刻人点了「停止」，这一轮就不该再跑；
+    可它也不是失败——若让它冒泡成普通异常，`advance()` 会把它记成 FAILED，
+    把用户主动停的那份账改写成"跑挂了"。以类型区分，上层直接收手。
+    """
+
+
 class Runtime:
     def __init__(self, agent, emit, limits: dict = None, work_dir: str = None):
         self.agent = agent
@@ -236,24 +245,51 @@ class Runtime:
             self._done_event()
 
     def _run_agent(self) -> None:
-        """跑一轮 Agent，期间把它标成无人值守。
+        """跑一轮 Agent：过 `TurnBroker` 的闸门，期间把它标成无人值守。
 
         自治轮是后台线程在跑，屏幕上没人能点「确认执行」那个框，问了只会白挂到
         超时再按拒绝处理——所以这一段免确认。标记只活在 run() 期间，finally 一定
         清掉：同一个 Agent 对象跑完任务还要接着做普通聊天，确认口和步长都得立刻还回去。
+
+        **为什么这一轮也要进 Broker（S7c 的尾巴）**：自治、桌面、手机用的是同一个
+        Agent 对象。自治原先直接 `run_agent()` 起跑，不占这条会话的闸门——于是人点
+        「确认验收」重启线程的那一刻，桌面正好在同一条会话里发消息，两个执行流就
+        并排写同一份会话，正是 S7c 要根治的双写。进闸门之后同一条会话同一时刻只有
+        一轮，这一轮也才会在事件流 / trace 里留下 `turn_started`/`turn_finished`。
+
+        **为什么是 1s 一轮重新提交而不是无限等**：闸门 `acquire()` 本身不可中断，
+        无限等的话人点了「停止」，线程还得等对面把整轮跑完才断得掉。改成每秒重新
+        提交，等待期间随时能认出「任务已收口」，立刻撒手。
         """
+        from core.runtime import BROKER, Busy
+        from core.runtime.context import TurnContext, run_agent
+
+        sid = getattr(getattr(self.agent, "session", None), "id", "") or ""
         self.agent.unattended = True
         try:
-            # 自治轮也带一份 ctx（S7h）：来源标 auto、无人可问，
-            # 这样工具那层按「自治」的口径判，不靠模块全局。
-            # 假 Agent（测试里）的 run() 不收参数，按签名决定带不带，不靠 catch TypeError。
-            from core.runtime.context import TurnContext, run_agent
-            sid = getattr(getattr(self.agent, "session", None), "id", "")
-            run_agent(self.agent, TurnContext.make(sid, perm=treg.perm(),
-                                                   origin="auto", unattended=True))
+            if not sid:
+                # 没有会话的假 Agent（回归里常年这么造）：照老口径直跑。
+                # Broker 要 sid，硬编一个等于伪造一条不存在的会话。
+                run_agent(self.agent, TurnContext.make("", perm=treg.perm(),
+                                                       origin="auto", unattended=True))
+                return
+            while True:
+                if self.task and self.task["state"] in taskmod.TERMINAL:
+                    raise _Halted("任务已收口，这一轮不再跑")
+                try:
+                    # 自治轮也带一份 ctx（S7h）：来源标 auto、无人可问，
+                    # 这样工具那层按「自治」的口径判，不靠模块全局。
+                    # 假 Agent（测试里）的 run() 不收参数，按签名决定带不带，
+                    # 不靠 catch TypeError（见 core.runtime.context.run_agent）。
+                    BROKER.submit(sid, lambda ctx: run_agent(self.agent, ctx),
+                                  perm=treg.perm(), origin="auto",
+                                  unattended=True, blocking=True, timeout=1.0)
+                    return
+                except Busy:          # silent-ok: 这条会话被别的入口占着，下一秒重新提交
+                    continue
         finally:
             self.agent.unattended = False
-            self.agent.step_limit = None
+            self.agent.step_limit = None     # 步长上限一样只借这一轮，收工还给普通聊天
 
     def advance(self) -> dict | None:
         """推进一步。终态不再动；返回任务账（无任务返回 None）。"""
@@ -273,6 +309,10 @@ class Runtime:
                 self._checking()
             elif state == taskmod.REWORK:
                 self._to(taskmod.RUNNING, note="回炉，继续修复")
+        except _Halted:           # silent-ok: 等闸门时被叫停，账已由 stop() 收成终态
+            # 等闸门的工夫任务被叫停了：账已由 stop() 收成终态，这一轮不跑，
+            # 也不改状态——上层循环看到终态自然收手。
+            return self.task
         except Exception as e:                    # noqa: BLE001
             brief = f"运行异常：{type(e).__name__}: {e}"
             # 异常终止时产物 / 证据都空，摘要别留空白——把原因落账，恢复看账才知道挂在哪。

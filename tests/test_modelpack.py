@@ -218,8 +218,11 @@ from ui.dialogs.engine_center import EngineCenter                   # noqa: E402
 empty = Path(tempfile.mkdtemp(prefix="mp-ui-"))
 center_dlg = None
 try:
+    # manager 的根也指向这个空目录：默认根是**本机真的** `engines\`（装过 llama+sd，
+    # 几万个 CUDA 包小文件），`_rebuild` 里 `overview.describe` 会同步 walk 整棵树
+    # 算目录大小，本机实测能挂十几分钟——测试不该扫真盘，也不该受"这台装了几版"影响。
     center_dlg = EngineCenter({"models_dir": str(empty), "model_roots": []},
-                              manager=EngineManager())
+                              manager=EngineManager(str(empty)))
     rows = {d["name"]: d.get("models") or {} for d in center_dlg._items}
     chk("brief 里带上了每台的模型账", bool(rows) and all("items" in r for r in rows.values()),
         "、".join(f"{k}:{len((v or {}).get('items') or [])}" for k, v in rows.items()))

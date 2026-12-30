@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -1227,6 +1228,65 @@ def main() -> int:
               getattr(fa, "unattended", False) is False)
         check("执行轮跑完 cfg 仍原样", fa.cfg == cfg_snapshot, fa.cfg)
         taskmod.delete(rt_fa.task["id"])
+
+        # ── 自治轮也过 Broker 闸门（S7c-8）──────────────────────────────
+        # 自治原先直接 run_agent() 起跑、不占那条会话的闸门：人点「确认验收」重启
+        # 线程那一刻，桌面正好在同一条会话里发消息，两个执行流就并排写同一份会话。
+        # 这里钉死两件事：闸门被别处占着时自治轮等着不跑；等的时候被叫停就撒手，
+        # 且账保持 stop() 收的终态，不被改写成「跑挂了」。
+        print("== 自治轮过 Broker 闸门 ==")
+        from core.runtime import BROKER
+        fb = FakeAgent(said="1. 做事\n怎样算做成：x")
+        rt_fb = Runtime(fb, emit=lambda e: None)
+        rt_fb.start("占闸门的任务")
+        sid_busy = fb.session.id
+        held = threading.Event()
+        gate = BROKER.gate(sid_busy)
+
+        def _hold():
+            gate.acquire()
+            held.set()
+            time.sleep(1.2)
+            gate.release()
+
+        threading.Thread(target=_hold, daemon=True).start()
+        held.wait(5)
+        t0 = time.time()
+        rt_fb.advance()                        # 规划轮：先等闸门空出来
+        dt = time.time() - t0
+        check("闸门被占时自治轮等着，不并排跑", dt >= 1.0, f"{dt:.2f}s")
+        check("等到闸门之后真跑了规划轮", fb.run_calls >= 1, fb.run_calls)
+        BROKER.drop(sid_busy)
+        taskmod.delete(rt_fb.task["id"])
+
+        print("== 等闸门时被叫停 ==")
+        fc = FakeAgent(said="1. 做事\n怎样算做成：x")
+        rt_fc = Runtime(fc, emit=lambda e: None)
+        rt_fc.start("会被叫停的任务")
+        sid_c = fc.session.id
+        held2 = threading.Event()
+        gate2 = BROKER.gate(sid_c)
+
+        def _hold2():
+            gate2.acquire()
+            held2.set()
+            time.sleep(2.5)                    # 比下面那 0.6s 的停止晚，模拟"还占着"
+            gate2.release()
+
+        def _stop_later():
+            time.sleep(0.6)
+            rt_fc.stop()
+
+        threading.Thread(target=_hold2, daemon=True).start()
+        held2.wait(5)
+        threading.Thread(target=_stop_later, daemon=True).start()
+        before = fc.run_calls
+        rt_fc.advance()
+        check("叫停后这一轮没跑", fc.run_calls == before, fc.run_calls)
+        check("账保持 stopped 没被写成 failed",
+              rt_fc.task["state"] == taskmod.STOPPED, rt_fc.task["state"])
+        BROKER.drop(sid_c)
+        taskmod.delete(rt_fc.task["id"])
 
     finally:
         taskmod._OVERRIDE_DIR = saved_dir
