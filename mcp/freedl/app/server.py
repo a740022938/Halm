@@ -27,7 +27,11 @@ if getattr(sys, "frozen", False):
         sys.path.insert(0, _app_dir)
         os.chdir(_exe_dir)
         import job
-        job.BASE = _app_dir
+        # 只有调用方没显式指定数据目录时，才把 BASE 挪到 app 旁边。
+        # 壳启动时会设 FREEDL_DATA 指到「用户数据层」；这里再覆盖一次，等于把
+        # freedl.db / config.json 写进安装目录——升级覆盖一遍就没了，卸载一起带走。
+        if not (os.environ.get("FREEDL_DATA") or "").strip():
+            job.BASE = _app_dir
 
 import threading
 import webbrowser

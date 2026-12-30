@@ -47,10 +47,48 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHELL = os.path.dirname(HERE)
 
+
+def _shell_root() -> str:
+    """壳根：源码态是项目根，打包态是 exe 所在目录。
+
+    跟 core/infra/home.py 同一套规矩——打包后 `_internal` 是私货，数据不能往里写。
+    """
+    env = (os.environ.get("HALM_HOME") or "").strip()
+    if env:
+        return os.path.abspath(env)
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return SHELL
+
+
+FROZEN = bool(getattr(sys, "frozen", False))
+SHELL_ROOT = _shell_root()
+
+# 下载器后端本体：源码态在 mcp/freedl/app，打包态是壳根下 freedl/freedl-server.exe
+# （exe 自己在启动时把旁边的 app 目录接进 sys.path，见 server.py 的 frozen 分支）
+FREEDL_DIR = os.path.join(SHELL_ROOT, "freedl")
+FREEDL_EXE = "freedl-server.exe"
+
 # 壳内自带的三块：代码 / 数据 / 引擎（内核 exe 与 ffmpeg 在引擎那块）
-INNER_APP = os.path.join(HERE, "freedl", "app")
-INNER_DATA = os.path.join(SHELL, "data", "freedl")
-INNER_ENGINE = os.path.join(SHELL, "engines", "freedl")
+INNER_APP = (os.path.join(FREEDL_DIR, "app") if FROZEN
+             else os.path.join(HERE, "freedl", "app"))
+INNER_DATA = os.path.join(SHELL_ROOT, "data", "freedl")
+INNER_ENGINE = os.path.join(SHELL_ROOT, "engines", "freedl")
+
+def _server_cmd():
+    """起下载器后端的命令行。
+
+    源码态：`<venv>\\python.exe server.py --no-browser`
+    打包态：`<壳根>\\freedl\\freedl-server.exe --no-browser`
+
+    打包后没有外部 Python，`sys.executable` 是 Halm.exe 自己——再拿它去跑
+    `server.py` 只会把主壳重开一遍（参数对不上，静默退出），所以我方必须
+    明确换成后端自己的 exe。
+    """
+    if FROZEN:
+        return [os.path.join(FREEDL_DIR, FREEDL_EXE)]
+    return [sys.executable, "server.py"]
+
 
 def data_dir() -> str:
     """数据目录（config.json / freedl.db / stats.json 所在）。
@@ -191,15 +229,17 @@ def ensure(timeout=40.0):
                 return True, "有另一个进程正在起它，等到了"
         return False, (f"有别的进程正在拉起服务，等了 {timeout:.0f} 秒没通。"
                        f"端口 {PORT} 可能被占，看日志：{LOG}")
-    exe = sys.executable
+    cmd = _server_cmd()
+    exe = cmd[0]
     app_dir = INNER_APP
     env = dict(os.environ,
                FREEDL_DATA=INNER_DATA,
                FREEDL_ROOT=INNER_ENGINE,
                FREEDL_PORT=str(PORT))
     if not os.path.isfile(exe):
-        return False, f"找不到解释器：{exe}"
-    if not os.path.isfile(os.path.join(app_dir, "server.py")):
+        _release_start()
+        return False, f"找不到下载器后端：{exe}"
+    if not FROZEN and not os.path.isfile(os.path.join(app_dir, "server.py")):
         _release_start()
         return False, f"找不到 {app_dir}\\server.py"
     kw = {}
@@ -207,7 +247,7 @@ def ensure(timeout=40.0):
         kw["creationflags"] = 0x08000000      # CREATE_NO_WINDOW，别弹黑框
     try:
         fh = open(LOG, "ab")
-        subprocess.Popen([exe, "server.py", "--no-browser"], cwd=app_dir, env=env,
+        subprocess.Popen(cmd, cwd=app_dir, env=env,
                          stdout=fh, stderr=fh, stdin=subprocess.DEVNULL, **kw)
     except Exception as e:                   # noqa: BLE001
         _release_start()

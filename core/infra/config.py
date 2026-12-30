@@ -14,8 +14,10 @@ import threading
 from pathlib import Path
 
 from core.infra import dpapi
+from core.infra.home import ROOT as _SHELL_ROOT
 
-ROOT = Path(__file__).resolve().parent.parent.parent
+# 壳根统一从 core.infra.home 来：打包态是 exe 同级，不是 PyInstaller 的 _internal。
+ROOT = Path(_SHELL_ROOT)
 CONFIG_DIR = ROOT / "config"
 CONFIG_FILE = CONFIG_DIR / "config.json"
 DEFAULTS_FILE = CONFIG_DIR / "defaults.json"

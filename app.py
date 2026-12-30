@@ -1,4 +1,5 @@
 """入口：自动切到项目 venv 的 Python 再启动界面。"""
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -20,6 +21,19 @@ if VENV_PY.exists() and not _in_venv():
     sys.exit(0)
 
 sys.path.insert(0, str(ROOT))
+
+# 打包态：壳自己兼任解释器。
+#
+# mcp 插头是用 `{py} <脚本>` 拉起来的（见 core/mcpcfg.py 的 render），而打包后
+# 没有外部 Python，`{py}` 就是 Halm.exe 自己。不认这个参数的话，每拉一次插头
+# 就再开一份主界面——插头永远起不来，还留下一串窗口（打包首轮真踩）。
+# 判据只取「第一个参数是个 .py 文件」：其余情况一律照常进 GUI。
+if len(sys.argv) > 1 and sys.argv[1].lower().endswith(".py"):
+    import runpy
+    _script = sys.argv[1]
+    sys.argv = [os.path.abspath(_script)] + sys.argv[2:]
+    runpy.run_path(sys.argv[0], run_name="__main__")
+    sys.exit(0)
 
 if __name__ == "__main__":
     # 可观测（S7j）：事件流 / 每轮指标 / 错误码。挂不上就算了——观测是旁路，

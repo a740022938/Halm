@@ -16,9 +16,10 @@ import os
 import time
 from pathlib import Path
 
+from core.infra.home import ROOT as _SHELL_ROOT
 from core.infra.logging import problem
 
-ROOT = Path(__file__).resolve().parent.parent.parent
+ROOT = Path(_SHELL_ROOT)
 DIR = ROOT / "data" / "runs"
 
 # 同一轮最多自动接几次。接不动的原因往往是模型本身卡死，

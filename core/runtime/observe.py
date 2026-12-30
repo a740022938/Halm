@@ -24,9 +24,10 @@ from pathlib import Path
 
 from core.infra import errcode, logging
 from core.infra import events as ev
+from core.infra.home import ROOT as _SHELL_ROOT
 from core.infra.logging import log
 
-ROOT = Path(__file__).resolve().parent.parent.parent
+ROOT = Path(_SHELL_ROOT)
 
 # 每类事件留哪几个字段（其余丢掉）。留的都是「事后能解释发生了什么」的最小集合：
 # 时间顺序靠 ts/seq，定位靠 name/turn_id，判成败靠 ok/kind，规模靠长度。

@@ -1,0 +1,221 @@
+# -*- mode: powershell ; coding: utf-8 -*-
+<#
+.SYNOPSIS
+    把 Halm 打成一个目录（exe 双击就能跑），并在旁边摆好用户层。
+
+.DESCRIPTION
+    三层分发里的「第一层」：壳本身（代码 + Qt + UI 资源）。
+    引擎包、模型包都不在这里，按需另外装——所以这个目录应该只有几百兆，
+    而不是几个 G。
+
+    产出的形状（dist\Halm\）：
+
+        Halm.exe              主壳
+        _internal\            PyInstaller 私货（代码 / Qt / DLL）
+        freedl\              下载器后端
+          freedl-server.exe
+          _internal\
+          app\               后端源码（外挂，server.py 自己认这个目录）
+        config\              配置（defaults / manifest / 你的 config.json）
+        data\                用户数据（对话、日志、下载器库）
+        models\              模型仓（可指向别的盘）
+        engines\             引擎包（安装器负责往里放，这里先给个空位）
+        tools\               用户自己的工具
+        var\                 临时与日志
+
+    为什么要摆这些空目录：`core/infra/home.py` 把「壳根」定成 exe 所在目录，
+    数据一律落在这一层。目录不存在时各模块会自己建，但先摆好能让「哪个是用户
+    数据、哪个是程序」一眼看出来——升级时只覆盖 exe 和 _internal，这几个目录不动。
+
+.PARAMETER NoSmoke
+    跳过冒烟（只打包，不启动）。
+
+.PARAMETER Engines
+    把现役引擎目录用 junction 接到产物里（默认接：本机测试期省掉一次冷装）。
+    用 `-Engines None` 可以只打包不带引擎，模拟「只装了壳」的新机器。
+#>
+param(
+    [switch]$NoSmoke,
+    [string]$Engines = "link"
+)
+
+$ErrorActionPreference = "Stop"
+Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
+
+$Root = (Get-Location).Path
+$Py   = Join-Path $Root "venv\Scripts\python.exe"
+$Out  = Join-Path $Root "build\exe"
+$Dist = Join-Path $Out "dist\Halm"
+
+if (-not (Test-Path -LiteralPath $Py)) { throw "找不到解释器：$Py" }
+
+function Step($msg) { Write-Host ""; Write-Host "== $msg ==" -ForegroundColor Cyan }
+
+Step "清场"
+if (Test-Path -LiteralPath $Out) { Remove-Item -LiteralPath $Out -Recurse -Force }
+New-Item -ItemType Directory -Path $Out -Force | Out-Null
+
+Step "打主壳（Halm.exe）"
+& $Py -m PyInstaller --noconfirm --clean `
+    --distpath (Join-Path $Out "dist") `
+    --workpath (Join-Path $Out "work\halm") `
+    (Join-Path $Root "packaging\halm.spec")
+if ($LASTEXITCODE -ne 0) { throw "主壳打包失败（exit $LASTEXITCODE）" }
+
+Step "打下载器后端（freedl-server.exe）"
+& $Py -m PyInstaller --noconfirm --clean `
+    --distpath (Join-Path $Out "dist-freedl") `
+    --workpath (Join-Path $Out "work\freedl") `
+    (Join-Path $Root "packaging\freedl.spec")
+if ($LASTEXITCODE -ne 0) { throw "后端打包失败（exit $LASTEXITCODE）" }
+
+Step "拼装：后端挪到壳根的 freedl\ 下"
+$FdSrc = Join-Path $Out "dist-freedl\freedl-server"
+$FdDst = Join-Path $Dist "freedl"
+New-Item -ItemType Directory -Path $FdDst -Force | Out-Null
+Copy-Item -Path (Join-Path $FdSrc "*") -Destination $FdDst -Recurse -Force
+
+# 后端源码外挂：server.py 的 frozen 分支认 <exe目录>\app，把 .py 和界面放这儿
+$AppDst = Join-Path $FdDst "app"
+New-Item -ItemType Directory -Path $AppDst -Force | Out-Null
+Get-ChildItem -LiteralPath (Join-Path $Root "mcp\freedl\app") -File |
+    Where-Object { $_.Extension -in ".py", ".html", ".json", ".txt" } |
+    Copy-Item -Destination $AppDst -Force
+
+Step "放插头脚本（exe 根\mcp）"
+# 插头由 `{py} {shell}/mcp/xxx_server.py` 拉起；打包后 {py} 是 Halm.exe，
+# 它靠 app.py 的「第一个参数是 .py」分支用 runpy 替跑这个脚本。
+# 所以这几个 .py 必须是**真文件**落在 `{shell}=exe 根` 下，不能只在 _internal 里。
+$McpDst = Join-Path $Dist "mcp"
+New-Item -ItemType Directory -Path $McpDst -Force | Out-Null
+Get-ChildItem -LiteralPath (Join-Path $Root "mcp") -File -Filter *.py |
+    Copy-Item -Destination $McpDst -Force
+
+# _internal\core\tools 是 spec 整目录带进来的，顺手清掉编译缓存（省几兆，也免得两份 pyc 打架）
+$ToolsCache = Join-Path $Dist "_internal\core\tools\__pycache__"
+if (Test-Path -LiteralPath $ToolsCache) { Remove-Item -LiteralPath $ToolsCache -Recurse -Force }
+
+Step "摆用户层目录"
+$dirs = @(
+    "config", "data", "data\freedl", "data\runs",
+    "models", "models\incoming",
+    "engines", "tools",
+    "var", "var\log"
+)
+foreach ($d in $dirs) { New-Item -ItemType Directory -Path (Join-Path $Dist $d) -Force | Out-Null }
+
+# 出厂配置：defaults.json 是内置默认值，manifest 是「模型按类型落」的权威表，
+# 两个都必须跟着走，少了下载页就不知道往哪归位。
+Copy-Item -LiteralPath (Join-Path $Root "config\defaults.json") -Destination (Join-Path $Dist "config") -Force
+Copy-Item -LiteralPath (Join-Path $Root "config\models.manifest.json") -Destination (Join-Path $Dist "config") -Force
+
+# 现役 config.json 里带着加密后的 key 和各服务商地址——测试期直接借来用，
+# 免得打包版一启动是台「空壳」看不出问题。
+$CfgSrc = Join-Path $Root "config\config.json"
+if (Test-Path -LiteralPath $CfgSrc) {
+    Copy-Item -LiteralPath $CfgSrc -Destination (Join-Path $Dist "config\config.json") -Force
+}
+
+# 下载器的数据目录也借现役那份（端口/hf_dir 都在里面），但把模型仓改到产物自己的
+# models——否则测试时下载会写回 D:\Halm\models，测完还得手工清。
+$FdCfg = Join-Path $Root "data\freedl\config.json"
+if (Test-Path -LiteralPath $FdCfg) {
+    $PyFix = @'
+import json, sys, os
+src, dst, hf = sys.argv[1], sys.argv[2], sys.argv[3]
+with open(src, encoding="utf-8-sig") as f:
+    cfg = json.load(f)
+cfg["hf_dir"] = hf
+os.makedirs(os.path.dirname(dst), exist_ok=True)
+with open(dst, "w", encoding="utf-8", newline="\n") as f:
+    json.dump(cfg, f, ensure_ascii=False, indent=2)
+print("hf_dir ->", cfg["hf_dir"])
+'@
+    & $Py -c $PyFix $FdCfg (Join-Path $Dist "data\freedl\config.json") (Join-Path $Dist "models")
+}
+
+Step "产出配置：只留纯内置"
+# 产物的定位是「纯内置壳」：85 个内置工具都在 core/tools 里，不依赖任何外部进程。
+# 插头（浏览器 / 磁盘 / 下载器 / 虚拟酒厂 / demo / 工具箱Pro 那台）都是独立进程、
+# 独立技术栈，测试版一律不启用——列表里不留、开机也不拉起。
+#
+# 只改产物这份 config.json，仓库里那份不动：日常驾驶还在用它们。
+# 想加回来：设置 → 插头 → 从预设里加一台即可（`{py}` 在打包态由 app.py 的
+# runpy 分支兜住，见该文件顶部注释）。
+$PyPure = @'
+import json, sys
+p = sys.argv[1]
+with open(p, encoding="utf-8-sig") as f:
+    cfg = json.load(f)
+servers = (cfg.get("mcp") or {}).get("servers") or {}
+dropped = sorted(servers)
+cfg.setdefault("mcp", {})["servers"] = {}
+with open(p, "w", encoding="utf-8", newline="\n") as f:
+    json.dump(cfg, f, ensure_ascii=False, indent=2)
+print("已剔除插头：", ", ".join(dropped) or "（本来就没有）")
+'@
+& $Py -c $PyPure (Join-Path $Dist "config\config.json")
+
+Step "接引擎"
+if ($Engines -eq "link") {
+    $SrcEng = Join-Path $Root "engines\freedl"
+    $DstEng = Join-Path $Dist "engines\freedl"
+    if (Test-Path -LiteralPath $DstEng) { Remove-Item -LiteralPath $DstEng -Recurse -Force }
+    if (Test-Path -LiteralPath $SrcEng) {
+        & cmd /c mklink /J "$DstEng" "$SrcEng" | Out-Null
+        Write-Host "已 junction：$DstEng -> $SrcEng"
+    } else {
+        Write-Host "现役引擎目录不存在，跳过" -ForegroundColor Yellow
+    }
+} else {
+    Write-Host "按参数不接引擎（模拟只装壳的新机器）"
+}
+
+Step "体积"
+$size = (Get-ChildItem -LiteralPath $Dist -Recurse -File -ErrorAction SilentlyContinue |
+         Measure-Object -Property Length -Sum).Sum
+Write-Host ("壳目录 {0:N1} MB（含 junction 指向的引擎）" -f ($size / 1MB))
+
+if ($NoSmoke) {
+    Write-Host ""
+    Write-Host "打包完成（已跳过冒烟）：$Dist" -ForegroundColor Green
+    return
+}
+
+Step "冒烟 1：后端能独立起来"
+$env:FREEDL_PORT = "18791"
+$fd = Start-Process -FilePath (Join-Path $Dist "freedl\freedl-server.exe") `
+    -ArgumentList "--no-browser" `
+    -WorkingDirectory (Join-Path $Dist "freedl") `
+    -PassThru -WindowStyle Hidden
+$ok = $false
+for ($i = 0; $i -lt 40; $i++) {
+    Start-Sleep -Milliseconds 500
+    try {
+        $r = Invoke-RestMethod -Uri "http://127.0.0.1:18791/api/ping" -TimeoutSec 2
+        $ok = $true; break
+    } catch {}
+}
+if ($ok) {
+    Write-Host "后端 OK：/api/ping 通" -ForegroundColor Green
+    try { Invoke-RestMethod -Uri "http://127.0.0.1:18791/api/quit" -Method Post -Body "{}" -ContentType "application/json" -TimeoutSec 4 | Out-Null } catch {}
+} else {
+    Write-Host "后端没起来（pid $($fd.Id) 是否还活着：$(-not $fd.HasExited)）" -ForegroundColor Red
+    Write-Host "日志：$env:TEMP\freedl-插头.log"
+}
+Remove-Item Env:\FREEDL_PORT -ErrorAction SilentlyContinue
+
+Step "冒烟 2：主壳能起窗口"
+$exe = Join-Path $Dist "Halm.exe"
+$p = Start-Process -FilePath $exe -WorkingDirectory $Dist -PassThru
+Start-Sleep -Seconds 12
+$p.Refresh()
+if ($p.HasExited) {
+    Write-Host "主壳退出了（exit $($p.ExitCode)）" -ForegroundColor Red
+} else {
+    Write-Host ("主壳活着：pid {0}，内存 {1:N0} MB" -f $p.Id, ($p.WorkingSet64 / 1MB)) -ForegroundColor Green
+    Write-Host "（窗口是否正常要看截图；确认后自己关掉，或让脚本 Stop-Process）"
+}
+
+Write-Host ""
+Write-Host "产物：$Dist" -ForegroundColor Green
