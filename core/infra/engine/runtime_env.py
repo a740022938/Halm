@@ -106,16 +106,37 @@ def _write_state(manager, name: str, rec: dict) -> None:
     os.replace(tmp, p)
 
 
+def own_python() -> str:
+    """壳自己的解释器——**打包态不能拿 `sys.executable`**。
+
+    源码树下 `sys.executable` 是 `venv\\Scripts\\python.exe`，能 `-m venv`；
+    打包后它是 `Halm.exe`，`Halm.exe -m venv <dir>` 会**又拉起一个壳实例**
+    （app.py 只认「第一个参数是 .py」的 runpy 分支，`-m` 落到正常启动），
+    进程就一直挂着等超时——2026-12-31 在 dist 里点「安装浏览器」现场撞过：
+    `[1/4] 建环境` 卡死 20 分钟，父进程下多出一个 Halm.exe 子壳。
+    所以打包版自带一份母本解释器在 `<壳根>\\python\\`（build.ps1 从
+    `venv\\_base\\python313` 拷），这里只认它；少了就报错，不许退回 Halm.exe。
+    """
+    if getattr(sys, "frozen", False):
+        cand = Path(sys.executable).resolve().parent / "python" / "python.exe"
+        if cand.is_file():
+            return str(cand)
+        raise EnvError(
+            "打包版缺「建环境用的 Python」：壳根下的 python\\python.exe 不在。"
+            "重装壳；或把源码树的 venv\\_base\\python313 整目录拷成 <壳根>\\python。")
+    return sys.executable
+
+
 def _base_python(want: str) -> str:
     """拿一个用来建 venv 的基础解释器。
 
-    want 为空 → 壳自己的（`sys.executable` 是 venv 里的 python，`-m venv`
-    会顺着它的 base 建，套一层没有意义但无害）。
+    want 为空 → 壳自己的（源码树下 `sys.executable` 是 venv 里的 python，
+    `-m venv` 会顺着它的 base 建，套一层没有意义但无害；打包态见 own_python()）。
     want 给了版本 → Windows 上先试 `py -3.12`，再试 PATH 里的 `python3.12`。
     """
     want = str(want or "").strip()
     if not want:
-        return sys.executable
+        return own_python()
     ver = want if re.fullmatch(r"\d+\.\d+", want) else ""
     if os.name == "nt":
         try:

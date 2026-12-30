@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 from core import browser_pack as bp                      # noqa: E402
 from core.browser_url import norm_url                    # noqa: E402
 from core.infra import home                              # noqa: E402
+from core.infra.engine import runtime_env as rtenv       # noqa: E402
 
 checks = []
 
@@ -52,16 +53,25 @@ def main():
         st = bp.state()
         check("缺解释器 → broken", st["status"] == "broken" and "python" in st["why"], str(st))
 
-        # ---- 4. 补齐 = installed
+        # ---- 4. 补齐 = installed（两个入口脚本按 install 的原名落盘）
         bp.python().parent.mkdir(parents=True, exist_ok=True)
         bp.python().write_bytes(b"")
-        d["host"].write_text("# 假入口\n", "utf-8")
+        for _n in bp._HOST_FILES:
+            (d["root"] / _n).write_text("# 假入口\n", "utf-8")
         d["meta"].write_text(json.dumps({"version": bp.PIN,
                                         "installed_at": "2026-12-30 00:00:00"}), "utf-8")
         st = bp.state()
         check("齐了 → installed", st["status"] == "installed", str(st))
         check("installed 报出版本与装好时刻",
               st["version"] == bp.PIN and bool(st.get("installed_at")), str(st))
+        # 这条是 2026-12-31 dist 里踩的坑：state 查 host.py，install 拷的是
+        # browser_host.py → 装好了也永远报「装坏了」。
+        check("state 查的入口名就是 install 拷的那个", d["host"].name in bp._HOST_FILES,
+              d["host"].name)
+        (d["root"] / "browser_url.py").unlink()
+        check("缺地址栏脚本 → broken（入口 import 不到它）",
+              bp.state()["status"] == "broken", str(bp.state()))
+        (d["root"] / "browser_url.py").write_text("# 假入口\n", "utf-8")
 
         # ---- 5. 卸载：只删包，浏览数据留着
         d["profile"].mkdir(parents=True, exist_ok=True)
@@ -107,6 +117,38 @@ def main():
         for raw, want in cases:
             got = norm_url(raw)
             check(f"归一：{raw!r} → {want[:44]}", got == want, f"得到 {got}")
+
+        # ---- 10. 建 venv 的解释器：源码树用自己，打包态只认壳根的 python
+        #    打包后 sys.executable 是 Halm.exe，拿它 `-m venv` 会**再拉起一个壳**
+        #    并挂到超时（2026-12-31 dist 里点「安装浏览器」现场撞的坑）。
+        check("源码态：建 venv 用当前解释器", Path(rtenv.own_python()) == Path(sys.executable),
+              rtenv.own_python())
+        shell = work / "shell"
+        (shell / "python").mkdir(parents=True, exist_ok=True)
+        fake_py = shell / "python" / "python.exe"
+        fake_py.write_bytes(b"")
+        old_exe = sys.executable
+        had_frozen = hasattr(sys, "frozen")
+        old_frozen = getattr(sys, "frozen", None)
+        try:
+            sys.executable = str(shell / "Halm.exe")
+            sys.frozen = True
+            got = rtenv.own_python()
+            check("打包态：建 venv 用 <壳根>\\python\\python.exe", Path(got) == fake_py, got)
+            check("打包态：绝不退回 Halm.exe", Path(got).name != "Halm.exe", got)
+            fake_py.unlink()
+            raised = ""
+            try:
+                rtenv.own_python()
+            except rtenv.EnvError as e:
+                raised = str(e)
+            check("打包态：没带 python 就报错，不闷头用 Halm.exe", "python" in raised.lower(), raised)
+        finally:
+            sys.executable = old_exe
+            if had_frozen:
+                sys.frozen = old_frozen
+            else:
+                del sys.frozen
     finally:
         home.ROOT = old_root
         shutil.rmtree(work, ignore_errors=True)

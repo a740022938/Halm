@@ -57,10 +57,15 @@ def dirs() -> dict:
     # （root 是它的锚点别名之一），于是误报「指向不存在的源码文件」。
     # 叫 pack_dir 既躲开误报，也正好说清它是这套包自己的根。
     pack_dir = Path(home.ROOT) / "engines" / "webview"
+    # `host` 必须是 `_HOST_FILES` 里的真名：install 是按原名拷进去的，state() 也按
+    # 这个名字查。2026-12-31 在 dist 里点「安装浏览器」撞过——install 拷的是
+    # `browser_host.py`，检查点却写着 `host.py`，于是**装好也永远报「装坏了」**：
+    # 日志说「✓ 装好了」，状态行同时说「入口脚本不见了」，浏览器也起不来
+    # （core/browser_client.py 拿 d["host"] 当脚本跑）。
     return {
         "root": pack_dir,
         "runtime": pack_dir / "runtime",
-        "host": pack_dir / "host.py",
+        "host": pack_dir / "browser_host.py",
         "meta": pack_dir / "pack.json",
         "profile": Path(home.ROOT) / "data" / "browser",
     }
@@ -113,7 +118,11 @@ def state() -> dict:
         return out
     if not d["host"].is_file():
         out["status"] = "broken"
-        out["why"] = "浏览器入口脚本不见了（host.py）"
+        out["why"] = "浏览器入口脚本不见了（browser_host.py）"
+        return out
+    if not (d["root"] / "browser_url.py").is_file():
+        out["status"] = "broken"
+        out["why"] = "地址栏脚本不见了（browser_url.py），入口 import 不到它"
         return out
     out["status"] = "installed"
     out["installed_at"] = meta.get("installed_at") or ""

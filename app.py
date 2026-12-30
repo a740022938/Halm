@@ -65,6 +65,12 @@ if __name__ == "__main__":
     # （0xC0000409 / 退出码 -1073740791）——用户看到的是「关窗口时弹了个崩溃框」，
     # 其实一件事没少做。同一个坑在本仓已经复现三次（浏览器进程收尾、截图脚本、
     # tests/test_launchers.py），三次都是硬退修掉的（S7m-2c-13l）。
-    sys.stdout.flush()
-    sys.stderr.flush()
+    # 打包态是 windowed（runw.exe），没有控制台：`sys.stdout`/`sys.stderr` 就是 None，
+    # 直接 flush 会 AttributeError: 'NoneType' object has no attribute 'flush'，
+    # 于是「正常退出」变成弹一个 Unhandled exception 框（2026-12-31 在 dist 里
+    # 点「退出程序」现场撞的）。这里先判空再 flush。
+    if sys.stdout is not None:
+        sys.stdout.flush()
+    if sys.stderr is not None:
+        sys.stderr.flush()
     os._exit(code)

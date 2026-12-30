@@ -156,6 +156,18 @@ print("已剔除插头：", ", ".join(dropped) or "（本来就没有）")
 '@
 & $Py -c $PyPure (Join-Path $Dist "config\config.json")
 
+Step "带建环境用的 python"
+# 打包态 `sys.executable` 是 Halm.exe；拿它 `-m venv` 会**再拉起一个壳实例**并挂住
+# （2026-12-31 在 dist 里点「安装浏览器」现场撞过）。所以壳根本身照一份母本解释器
+# （约 45 MB / 1217 文件），`core/infra/engine/runtime_env.own_python()` 只认它。
+# 引擎 runtime（ComfyUI 那类）和浏览器包建 venv 都走这一份。
+$PyBase = Join-Path $Root "venv\_base\python313"
+if (-not (Test-Path -LiteralPath (Join-Path $PyBase "python.exe"))) { throw "找不到母本解释器：$PyBase" }
+$PyDst = Join-Path $Dist "python"
+& robocopy $PyBase $PyDst /E /NFL /NDL /NJH /NJS /NP /R:1 /W:1 | Out-Null
+if ($LASTEXITCODE -ge 8) { throw "拷母本解释器失败（robocopy exit $LASTEXITCODE）" }
+Write-Host "已带 python：$PyBase → $PyDst"
+
 Step "接引擎"
 if ($Engines -eq "link") {
     $SrcEng = Join-Path $Root "engines\freedl"
