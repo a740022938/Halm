@@ -232,6 +232,31 @@ class _Uninstall(QThread):
         self.done.emit(self.name, True, "", freed)
 
 
+class _Sizing(QThread):
+    """把「这一版占多大」挪出 UI 线程（S7c-9）。
+
+    几万个小文件的 `os.walk` 在真机上要几分钟；开引擎中心那一秒被它堵住的时候，
+    用户看到的就是「点了没反应」。签名在扫**之前**取：扫的过程中目录若被写，签名
+    就对不上，下次自然重扫——宁可多算一遍，也不能把算到一半的数当准数存下来。
+    """
+
+    done = Signal(dict)                  # {path: {"sig": [...], "size": 字节}}
+
+    def __init__(self, paths, parent=None):
+        super().__init__(parent)
+        self._paths = [str(p) for p in paths]
+        self.stop = threading.Event()
+
+    def run(self) -> None:
+        book = {}
+        for p in self._paths:
+            if self.stop.is_set():       # 关页/退出时别硬撑：目录之间就能收工
+                return
+            sig = ov.dir_sig(p)
+            book[p] = {"sig": sig, "size": ov.dir_bytes(p)}
+        self.done.emit(book)
+
+
 class _AfterInstall(QThread):
     """装完之后的三件事：**切过去 → 清旧版 → 若在跑就重启**（S7m-2c-6）。
 
@@ -315,6 +340,7 @@ class EngineCenter(QDialog):
         self._mdl = None                # 正在补模型的那一台（S7m-2c-13r）
         self._after = None              # 装完在后台切/清/重启
         self._probe = None
+        self._sz = None                 # 算目录大小的线程（S7c-9）：开页不许被几万个小文件堵住
         self._closing = False
 
         self._draw()
@@ -446,8 +472,8 @@ class EngineCenter(QDialog):
 
     # ---------- 重建 ----------
 
-    def _briefs(self) -> list:
-        items = ov.describe_all(self.reg, self.mgr)
+    def _briefs(self, cache=None, scan=True) -> list:
+        items = ov.describe_all(self.reg, self.mgr, cache, scan)
         for d in items:
             d["values"] = self.mgr.load_params(d["name"])
             e = self.reg.get(d["name"])
@@ -464,7 +490,14 @@ class EngineCenter(QDialog):
             d["models"] = mp.status(d["name"], self.cfg)
         return items
 
-    def _rebuild(self) -> None:
+    def _rebuild(self, scan: bool = False) -> None:
+        """重建一页卡片。
+
+        `scan=False` 时目录大小只读缓存、拿不到就写「算着…」——开页这一下一次都
+        不许走进 `os.walk`：一版引擎里的 CUDA 包几万个小文件，能把 UI 线程堵几分钟
+        （S7c-9）。算过的一版只要签名没变就永远命中，所以正常开页是瞬时的；没算过
+        的交给 `_size_now` 后台补，补完回主线程再重构一次（那时全命中，很快）。
+        """
         while self.cards_box.count():
             it = self.cards_box.takeAt(0)
             w = it.widget()
@@ -472,7 +505,9 @@ class EngineCenter(QDialog):
                 w.setParent(None)
                 w.deleteLater()
         self.cards = {}
-        items = self._briefs()
+        cache = ov.load_cache(self._cache_file())
+        items = self._briefs(cache=cache, scan=scan)
+        ov.save_cache(self._cache_file(), cache)
         self._items = items
         # 探活只探「装上了版本」的那几台：没装的连端口都没人听，探了纯等着超时
         self._urls = {d["name"]: d["url"] for d in items if d.get("installed") and d.get("url")}
@@ -507,6 +542,40 @@ class EngineCenter(QDialog):
             if extra else
             "没有其它本机端点——想接别处起的服务，去设置里加一条 provider 或一个启动器。")
         self._paint_stats(items)
+        # 只在**真露脸之后**才算大小：构造里就算，测试和「只建来取数」的场景会跟着扫真盘
+        if self.isVisible() and any(d.get("sizing") for d in items):
+            self._size_now()
+
+    def showEvent(self, e) -> None:             # noqa: N802
+        super().showEvent(e)
+        if any(d.get("sizing") for d in self._items):
+            self._size_now()
+
+    def _cache_file(self) -> str:
+        """目录大小缓存落 `var/cache`（engines 的兄弟目录，跟日志一个地方）。"""
+        return str(Path(str(self.mgr.root)).parent / "var" / "cache" / "dirsize.json")
+
+    def _size_now(self) -> None:
+        """把没算过的大小交后台补：UI 线程一次都不碰那几万个文件。"""
+        if self._closing:
+            return
+        if self._sz is not None and self._sz.isRunning():
+            return                       # 上一批还在算，别叠着起
+        paths = [str(r["path"]) for d in self._items for r in (d.get("versions") or [])]
+        if not paths:
+            return
+        self._sz = _Sizing(paths, self)
+        self._sz.done.connect(self._on_sized)
+        self._sz.start()
+
+    def _on_sized(self, book: dict) -> None:
+        """后台算完：并进缓存落盘，再重构一页（此时全命中，不会再起线程）。"""
+        if self._closing:
+            return
+        cache = ov.load_cache(self._cache_file())
+        cache.update(book or {})
+        ov.save_cache(self._cache_file(), cache)
+        self._rebuild()
 
     def _paint_stats(self, items) -> None:
         t = ov.totals(items)
@@ -1093,7 +1162,8 @@ class EngineCenter(QDialog):
         p = self._probe
         if p is not None and p.isRunning():
             p.wait(ms)
-        for t in (self._chk, self._dl, self._mdl, self._after, getattr(self, "_un", None)):
+        for t in (self._chk, self._dl, self._mdl, self._after,
+                  getattr(self, "_un", None), getattr(self, "_sz", None)):
             if t is not None and t.isRunning():
                 if hasattr(t, "stop"):
                     t.stop.set()                 # 让它自己收尾，别硬 kill
