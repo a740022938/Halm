@@ -153,6 +153,7 @@ def build_sidebar(w) -> QWidget:
     w.sidebar.observe.connect(w._observe)
     w.sidebar.browser.connect(w._browser)
     w.sidebar.imagegen.connect(w._imagegen)
+    w.sidebar.videogen.connect(w._videogen)
     return w.sidebar
 
 

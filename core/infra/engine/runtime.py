@@ -38,13 +38,17 @@ class EngineProcess:
     """一台自管引擎的进程句柄 + 起 / 停 / 健康。三个方法签名正好喂给 supervisor.Service。"""
 
     def __init__(self, engine, manager=None, timeout: float = 5.0, values: dict = None,
-                 log_dir=None, roots=None):
+                 log_dir=None, roots=None, extra=None):
         self.engine = engine
         self.manager = manager
         self.timeout = float(timeout or 5.0)
         self.values = values        # 可调参数；None = 读 manager 上存的那份
         self.log_dir = Path(log_dir) if log_dir else (config.DATA_DIR / "logs")
         self.roots = list(roots) if roots else None   # 模型根（None = 起时才读配置）
+        # 启动时临时覆盖的那几个参数（S7m-2c-13o）：同一台 sd-server 出图一套、出视频一套。
+        # **只在这一次 start 里有效**，`host.start(name, extra=...)` 用完就清掉——
+        # 否则下一次出图会莫名其妙带着视频的模型。
+        self.extra = list(extra) if extra else None
         self._proc = None
 
     # ---------- 输出落盘 ----------
@@ -109,11 +113,17 @@ class EngineProcess:
         return out
 
     def _tail(self) -> list:
-        """args + 可调参数拼出来的那一段（两边的拼法只有一套，走 params.build_args）。"""
+        """args + 可调参数拼出来的那一段（两边的拼法只有一套，走 params.build_args）。
+
+        `self.extra`（出视频那套）在这一层覆盖：同名键换掉、新键追加，见
+        `params.override_args`。清单本身一个字都不改。
+        """
         mf = self.engine.manifest
         if not mf.params:
-            return list(mf.args)
-        return pm.build_args(mf.params, self._values(), mf.args)
+            tail = list(mf.args)
+        else:
+            tail = pm.build_args(mf.params, self._values(), mf.args)
+        return pm.override_args(tail, self.extra) if self.extra else tail
 
     def command(self):
         """拼起这台引擎的命令行。激活指针的 server_path 优先，回退 manifest.exe。
@@ -198,6 +208,21 @@ class EngineProcess:
 
     def alive(self) -> bool:
         return self._proc is not None and self._proc.poll() is None
+
+    def cmdline(self) -> list:
+        """这台引擎进程**现在实际在跑**的那条命令行；没起就返回空表（S7m-2c-13o）。
+
+        为什么要有它：同一台 sd-server 会被两套参数起（出图的 H3 / 出视频的 LTX），
+        光看「端口在听」分不出这次是哪一套——视频页要据此判断「要不要重起一次」。
+        读的是进程自己的 argv，不是我们记的账，所以壳重启过后留下的孤儿也认得出。
+        """
+        p = self._proc
+        if p is None or p.poll() is not None:
+            return []
+        args = getattr(p, "args", None)
+        if isinstance(args, (list, tuple)):
+            return [str(a) for a in args]
+        return [str(args)] if args else []
 
     def healthy(self) -> bool:
         mf = self.engine.manifest

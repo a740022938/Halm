@@ -120,9 +120,10 @@ ZH = {
     "tidy_memory": "整记忆",
     # ---- 系统状态（core/tools/system/system.py）----
     "system_report": "系统报告",
-    # ---- 本地出图（tools/image/imagegen.py 插件）----
+    # ---- 本地出图 / 出视频（core/tools/media/genimg.py、vidgen.py）----
     "image_generate": "文生图",
     "image_edit": "图生图改",
+    "video_generate": "文生视频",
     "image_ops": "图片处理",
     "chart_make": "出图表",
     # ---- 浏览器（mcp/browser_server.py）----

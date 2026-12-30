@@ -72,6 +72,7 @@ class Sidebar(QFrame):
     observe = Signal()
     browser = Signal()
     imagegen = Signal()
+    videogen = Signal()
     session_selected = Signal(str)
     session_delete = Signal(str)
     session_export = Signal(str)
@@ -192,16 +193,27 @@ class Sidebar(QFrame):
         self.gen_btn.setToolTip("自己定尺寸/步数/种子出图（和 AI 出图共用同一条链路、同一张卡，\n"
                                 "谁在出图另一边就排队）")
         self.gen_btn.clicked.connect(lambda: self.imagegen.emit())
+        self.vid_btn = kit.button("出视频", "tab")
+        self.vid_btn.setToolTip("自己定尺寸/帧数/种子出片（能看进度、能中途停；\n"
+                                "和 AI 出视频、出图共用同一张卡，谁在动另一边就排队）")
+        self.vid_btn.clicked.connect(lambda: self.videogen.emit())
+        for b in (self.browse_btn, self.gen_btn, self.vid_btn):
+            b.setMinimumHeight(28)
+            b.setMinimumWidth(0)
+            row2.add(b, 1)
+        v.addWidget(row2)
+
+        row3 = kit.Band(spacing=6)
         self.mcp_btn = kit.button("插件", "tab")
         self.mcp_btn.setToolTip("第三方插件应用：打开设置里那一页，装/卸/探工具/配权限")
         self.mcp_btn.clicked.connect(lambda: self.mcp_manage.emit())
         self.set_btn = kit.button("设置", "tab")
         self.set_btn.clicked.connect(lambda: self.settings.emit())
-        for b in (self.browse_btn, self.gen_btn, self.mcp_btn, self.set_btn):
+        for b in (self.mcp_btn, self.set_btn):
             b.setMinimumHeight(28)
             b.setMinimumWidth(0)
-            row2.add(b, 1)
-        v.addWidget(row2)
+            row3.add(b, 1)
+        v.addWidget(row3)
 
     # ---------- 数据 ----------
 

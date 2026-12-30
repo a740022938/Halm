@@ -289,6 +289,26 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         win.raise_()
         win.activateWindow()
 
+    # ---------- 出视频页 ----------
+
+    def _videogen(self) -> None:
+        """开自己操作的出视频页。非模态、常驻复用（13o）。
+
+        跟 AI 那条 `video_generate` 工具**同一条链路、同一把锁**（core/videogen.py），
+        也跟出图页抢同一张卡：谁在跑，另一边就排队。
+        """
+        win = getattr(self, "vid_win", None)
+        if win is None:
+            from ui.views.videogen import open_videogen
+            win = open_videogen(self)
+            self.vid_win = win
+        page = getattr(win, "_page", None)
+        if page is not None:
+            page.refresh()
+        win.show()
+        win.raise_()
+        win.activateWindow()
+
     # ---------- 配置 ----------
 
     def _window_size(self):

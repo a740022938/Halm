@@ -147,8 +147,21 @@ class EngineHost:
 
     # ---------- 起停 ----------
 
-    def start(self, name: str) -> sv.Booted:
-        r = self.sup.start(name)
+    def start(self, name: str, extra=None) -> sv.Booted:
+        """起这台引擎。`extra` = 这一次临时覆盖的参数（S7m-2c-13o，出视频用）。
+
+        覆盖只活到这一条命令拼出来为止：`Popen` 一落地就清掉。所以「出完视频再出图」
+        不会带着视频那套模型——**同一次 start 之外的任何路径都不受影响**。
+        """
+        proc = self._procs.get(name)
+        old = getattr(proc, "extra", None) if proc is not None else None
+        if proc is not None:
+            proc.extra = list(extra) if extra else None
+        try:
+            r = self.sup.start(name)
+        finally:
+            if proc is not None:
+                proc.extra = old
         if r.ok:
             self._t0[name] = time.monotonic()
         else:
@@ -157,6 +170,11 @@ class EngineHost:
             if tail:
                 r["error"] = f"{r['error']}｜{tail[-1]}"[:400]
         return r
+
+    def cmdline(self, name: str) -> list:
+        """这台引擎此刻在跑的命令行（判断「现在用的是哪套参数」用）；没起回空表。"""
+        p = self._procs.get(name)
+        return p.cmdline() if p is not None else []
 
     def stop(self, name: str) -> None:
         self.sup.stop(name)

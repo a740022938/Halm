@@ -107,7 +107,11 @@ chk("没有反引号", "`" not in out)
 chk("描述跟中文名重复的不再写一遍", "key_input（敲键盘）  敲键盘" not in out)
 chk("行首不带多余空白以外的怪字符", all(ln == ln.strip() or ln.startswith("  ")
                                     for ln in out.split("\n")), "")
-chk("长度可控（<4000 字，卡片不会被截断）", len(out) < 4000, len(out))
+# 上限跟工具数挂钩，别写死一个数字：每加一个工具就必然涨一行（约 40 字），
+# 写死 4000 会变成「想加工具先改测试」，而真正要防的是**单行描述失控**——
+# 每行 40 字 + 头/分组/空行的固定开销就是这个式子。
+_cap = 800 + 40 * len(treg.REGISTRY)
+chk(f"长度可控（<{_cap} 字，卡片不会被截断）", len(out) < _cap, len(out))
 
 print("— MCP 工具算进来（模拟注册一个远端） —")
 treg.register_remote("mcp__fake__hello", "示例：打个招呼。",

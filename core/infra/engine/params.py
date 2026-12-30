@@ -212,6 +212,73 @@ def split_args(text: str) -> list:
     return out
 
 
+_KEY_RE = None
+
+
+def _is_key(tok: str) -> bool:
+    """这段 tok 是不是一个参数名（`-m` / `--vae`）。
+
+    **只认「横线 + 字母开头」**：`-1`（负数）、`0.5`（裸值）、`D:\\x.gguf`（路径）
+    都不是参数名。识图这一步决定了「同名覆盖」能不能只动那一个词，所以宁严不宽。
+    """
+    global _KEY_RE
+    if _KEY_RE is None:
+        import re
+        _KEY_RE = re.compile(r"^-{1,2}[A-Za-z][A-Za-z0-9_\-]*$")
+    return bool(_KEY_RE.match(tok or ""))
+
+
+def override_args(tail, extra) -> list:
+    """把 `extra` 里的参数**覆盖**到 `tail` 上：同名的换掉，新名的追加（S7m-2c-13o）。
+
+    同一台 sd-server 要干两件不同的事（出图用 H3 那套、出视频用 LTX-2.3 那套），
+    两套的模型/VAE/文本编码器全不一样。manifest 只能写一套，于是启动时临时覆盖：
+    `-m`、`--vae`、`--llm` 这类**同名键**换成视频那套，`--embeddings-connectors`、
+    `--audio-vae` 这类 manifest 里没有的键**追加**到后面。
+
+    **为什么要删掉旧键的值再追加**，而不是原地替换：`-m a.gguf` 变 `-m b.gguf`
+    看着简单，但 `--model` 这类既有 `flag value` 又有 `flag=value` 写法的键，
+    原地改容易漏掉它后面的值（例如 `-m` 后面跟了两个参数时就错位了）。整段摘掉再
+    统一追加，位置干净，也便于一眼看懂。
+
+    `extra` 里认不出的裸词（前面没有参数名）原样追加，不吞——宁可让引擎自己报错。
+    """
+    tail = [str(x) for x in (tail or ())]
+    extra = [str(x) for x in (extra or ())]
+    if not extra:
+        return list(tail)
+
+    pairs: list = []                       # [(名字 or None, [值...])]
+    cur = None
+    for tok in extra:
+        if _is_key(tok):
+            cur = [tok, []]
+            pairs.append(cur)
+        elif cur is None:
+            pairs.append([None, [tok]])    # 裸词：原样往后放
+        else:
+            cur[1].append(tok)
+
+    names = {k for k, _ in pairs if k}
+    out: list = []
+    i = 0
+    while i < len(tail):
+        tok = tail[i]
+        if _is_key(tok) and tok in names:
+            i += 1
+            while i < len(tail) and not _is_key(tail[i]):
+                i += 1
+            continue                       # 整段（名字 + 它的值）都摘掉
+        out.append(tok)
+        i += 1
+
+    for k, vals in pairs:
+        if k:
+            out.append(k)
+        out.extend(vals)
+    return out
+
+
 def build_args(params, values=None, base=()) -> list:
     """基础参数 + 可调参数 → 真正的 argv 尾巴。
 

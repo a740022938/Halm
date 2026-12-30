@@ -8,9 +8,9 @@
 
 1. **机制层**：五件在 `_framework/`，根下没有同名旧副本，门面只给名字不给模块，
    机制层不 import agent / ui / 任何能力域；
-2. **域结构**：域必须是这 8 个，各带 `__init__.py`，模块总数 46，`builtin/` 已不存在；
+2. **域结构**：域必须是这 8 个，各带 `__init__.py`，模块总数 47，`builtin/` 已不存在；
 3. **域纪律**：域之间不互相 import（现存 8 处共享辅助是白名单，新增必须显式加白并写理由）；
-4. **装载**：`domains()` 认得这 8 个域，`load_builtin()` 报错 0、工具数 94；
+4. **装载**：`domains()` 认得这 8 个域，`load_builtin()` 报错 0、工具数 95；
 5. **不牵连**：单导入机制层入口不会牵出任何能力域模块。
 """
 import ast
@@ -38,7 +38,7 @@ TOOLS_DIR = ROOT / "core" / "tools"
 DOMAINS = {
     "fs": 8,        # fs / fsbatch / pack / search / text / inspect / diff / codec
     "office": 8,    # office / office_patch / pdf / ppt / chart / translate / mail / query
-    "media": 4,     # media / convert / image_ops / genimg（13m：文生图）
+    "media": 5,     # media / convert / image_ops / genimg（13m）/ vidgen（13o）
     "web": 4,       # web / net / download / netdiag
     "desktop": 3,   # desktop / ui / shortcut
     "dev": 4,       # pyexec / git / packexe / shell
@@ -103,7 +103,7 @@ for dom, want in DOMAINS.items():
     mods = [f for f in (TOOLS_DIR / dom).glob("*.py") if f.name != "__init__.py"]
     total_mods += len(mods)
     ok(len(mods) == want, f"{dom}/ 有 {want} 个工具模块（实际 {len(mods)}）")
-ok(total_mods == 46, f"工具模块总数 46（实际 {total_mods}）")
+ok(total_mods == 47, f"工具模块总数 47（实际 {total_mods}）")
 
 print("域纪律：不互相 import")
 found = set()
@@ -127,7 +127,7 @@ ok(domains() == sorted(DOMAINS), f"domains() 认得 8 个域（{domains()}）")
 errs = load_builtin()
 ok(not errs, "load_builtin() 报错 0" + (f"（{errs[:3]}）" if errs else ""))
 n = len(T.REGISTRY)
-ok(n == 94, f"内置工具 94 个（实际 {n}）")
+ok(n == 95, f"内置工具 95 个（实际 {n}）")
 
 print("不牵连")
 code = ("import sys;sys.path.insert(0,r'%s');import core.tools._framework.loader as L;"
