@@ -114,7 +114,7 @@ class BrowserPage(QWidget):
             self.head.setProperty("state", "bad")
             self._enable(False)
         else:
-            self.head.setText("浏览器包还没装（在「设置 · 浏览器」里一次装好，约 400MB，"
+            self.head.setText("浏览器包还没装（在「设置 · 浏览器」里一次装好，约 662 MB，"
                               "装在 engines/webview，随时可卸）")
             self.head.setProperty("state", "none")
             self._enable(False)

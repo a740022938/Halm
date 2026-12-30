@@ -117,7 +117,9 @@ class BrowserPanel(QWidget):
             self.reinstall_btn.setEnabled(True)
             self.uninstall_btn.setEnabled(True)
         else:
-            self.head.setText("未安装（没装就没有浏览器，装了才占 400MB）")
+            # 别在这里写「约 400MB」——实测装完是 662 MB，两句对不上会让人以为装漏了。
+            # 具体体积由下面那段说明（实测 662 MB）负责，这里只讲状态。
+            self.head.setText("未安装（没装就没有浏览器；装好约 662 MB）")
             self.head.setProperty("state", "none")
             self.install_btn.setEnabled(True)
             self.reinstall_btn.setEnabled(False)

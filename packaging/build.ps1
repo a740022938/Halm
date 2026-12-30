@@ -52,7 +52,24 @@ if (-not (Test-Path -LiteralPath $Py)) { throw "找不到解释器：$Py" }
 function Step($msg) { Write-Host ""; Write-Host "== $msg ==" -ForegroundColor Cyan }
 
 Step "清场"
-if (Test-Path -LiteralPath $Out) { Remove-Item -LiteralPath $Out -Recurse -Force }
+# 上一次的壳如果刚被杀掉，浏览器包的 WebEngine 子进程还要一两秒才放句柄，
+# 这时候直接删 data\browser\cache 会报「目录不是空的」（2026-12-31 撞过两次）。
+# 所以重试三轮，别让人肉再跑一遍。
+if (Test-Path -LiteralPath $Out) {
+    $cleared = $false
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        try {
+            Remove-Item -LiteralPath $Out -Recurse -Force -ErrorAction Stop
+            $cleared = $true
+            break
+        } catch {
+            Write-Host ("清场第 {0} 次没成（{1}），等 2 秒再来" -f $attempt, $_.Exception.Message) -ForegroundColor Yellow
+            Get-Process Halm -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep -Seconds 2
+        }
+    }
+    if (-not $cleared) { throw "清场失败：$Out 删不掉，先关掉所有 Halm / 浏览器窗口再试" }
+}
 New-Item -ItemType Directory -Path $Out -Force | Out-Null
 
 Step "打主壳（Halm.exe）"
@@ -182,6 +199,80 @@ if ($Engines -eq "link") {
 } else {
     Write-Host "按参数不接引擎（模拟只装壳的新机器）"
 }
+
+Step "瘦身（剔用不上的部件）"
+# S7m-2c-13t：壳里有一大块是「装进来了，但一行都没调」的东西。
+# 最大的三笔：pymupdf 自带的 12 个 .onnx 排版/表格识别模型（48 MB，core/ocr.py
+# 只用它渲染 PDF 页面，从不做 AI 布局分析）、Qt 七国语言翻译（7 MB）、
+# Qml+Quick+Pdf+虚拟键盘那一套（17 MB，纯 Widgets 壳用不上）。
+# 下面按文件层落刀，spec 的 excludes 只是提前少收集，两道一起才稳。
+$Internal = Join-Path $Dist "_internal"
+$sizeBefore = (Get-ChildItem -LiteralPath $Dist -Recurse -File -ErrorAction SilentlyContinue |
+               Measure-Object -Property Length -Sum).Sum
+
+$Mu = Join-Path $Internal "pymupdf"
+if (Test-Path -LiteralPath $Mu) {
+    # pymupdf\layout：16 个 .onnx（48.9 MB），是 PyMuPDF 的 AI 版面/表格识别模型，
+    #   只有在调 `Page.get_layout()` 时才延迟导入（源码里 `_optional_modules` 那一套）。
+    #   core/ocr.py 只用 pymupdf 把 PDF 页渲染成图，一辈子走不到那儿。
+    # pymupdf\mupdf-devel：6.5 MB 的 C 头文件和导入库，运行时只认 dll。
+    foreach ($d in @("layout", "mupdf-devel")) {
+        $p = Join-Path $Mu $d
+        if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force }
+    }
+    foreach ($n in @("mupdfcpp64.lib")) {
+        $p = Join-Path $Mu $n
+        if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force }
+    }
+}
+
+$Tr = Join-Path $Internal "PySide6\translations"
+if (Test-Path -LiteralPath $Tr) {
+    Get-ChildItem -LiteralPath $Tr -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -notmatch "_zh_CN\.qm$" } |
+        Remove-Item -Force
+}
+
+$Img = Join-Path $Internal "PySide6\plugins\imageformats"
+if (Test-Path -LiteralPath $Img) {
+    # qpdf.dll 是把 PDF 当图片渲染的插件，它依赖已剔掉的 Qt6Pdf，留着只会刷加载失败
+    foreach ($n in @("qicns.dll", "qtga.dll", "qtiff.dll", "qwbmp.dll", "qpdf.dll")) {
+        $p = Join-Path $Img $n
+        if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force }
+    }
+}
+
+$Sk = Join-Path $Internal "PySide6"
+if (Test-Path -LiteralPath $Sk) {
+    Get-ChildItem -LiteralPath $Sk -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match "^(Qt6(Qml|Quick|Pdf|VirtualKeyboard)\w*|Qt(Qml|Quick|Pdf)\w*)\.(dll|pyd)$" } |
+        Remove-Item -Force
+}
+
+# 自检：这几样是壳的命根子（界面 / 媒体播放 / 软件 OpenGL 兜底 / 平台插件）。
+# 删多了一个，宁可当场打包失败，也别等到装到别人机器上才炸。
+$must = @(
+    "PySide6\Qt6Core.dll", "PySide6\Qt6Gui.dll", "PySide6\Qt6Widgets.dll",
+    "PySide6\Qt6Network.dll", "PySide6\Qt6Multimedia.dll", "PySide6\Qt6Svg.dll",
+    "PySide6\QtCore.pyd", "PySide6\QtGui.pyd", "PySide6\QtWidgets.pyd",
+    "PySide6\QtMultimedia.pyd", "PySide6\QtNetwork.pyd",
+    "PySide6\avcodec-63.dll", "PySide6\avformat-63.dll", "PySide6\avutil-61.dll",
+    "PySide6\opengl32sw.dll",
+    "PySide6\plugins\platforms\qwindows.dll",
+    "PySide6\plugins\imageformats\qjpeg.dll",
+    "PySide6\plugins\imageformats\qico.dll",
+    "PySide6\plugins\multimedia\ffmpegmediaplugin.dll",
+    "shiboken6\Shiboken.pyd", "python313.dll",
+    # pymupdf 砍掉 layout/mupdf-devel 后，内核本体这三样一个都不能少。
+    # 注意 __init__.py 不在这里：纯 Python 部分在 PYZ 里，磁盘上只剩二进制。
+    "pymupdf\_mupdf.pyd", "pymupdf\_extra.pyd", "pymupdf\mupdfcpp64.dll"
+)
+$miss = @($must | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Internal $_)) })
+if ($miss.Count -gt 0) { throw ("瘦身误删了必需件：" + ($miss -join ", ")) }
+
+$sizeAfter = (Get-ChildItem -LiteralPath $Dist -Recurse -File -ErrorAction SilentlyContinue |
+              Measure-Object -Property Length -Sum).Sum
+Write-Host ("瘦身省下 {0:N1} MB（{1:N1} → {2:N1} MB）" -f (($sizeBefore - $sizeAfter) / 1MB), ($sizeBefore / 1MB), ($sizeAfter / 1MB))
 
 Step "体积"
 $size = (Get-ChildItem -LiteralPath $Dist -Recurse -File -ErrorAction SilentlyContinue |

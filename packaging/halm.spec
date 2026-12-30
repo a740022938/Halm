@@ -70,6 +70,18 @@ a = Analysis(
         "tkinter",
         "unittest",          # 只在测试里用
         "pytest",
+        # ---- 瘦身（S7m-2c-13t）----
+        # 壳是纯 Widgets 应用：没有任何 QQmlApplicationEngine / QQuickView。
+        # 产物里那套 Qml+Quick（Qt6Qml 系 12.8 MB）是 Qt6VirtualKeyboard 拖进来的，
+        # 而虚拟键盘是触摸屏软键盘，桌面壳用不上。
+        "PySide6.QtQml",
+        "PySide6.QtQuick",
+        "PySide6.QtQuickWidgets",
+        "PySide6.QtQuickControls2",
+        "PySide6.QtVirtualKeyboard",
+        # QtPdf 4.4 MB：壳里 PDF 走 pymupdf 渲染，没人 import QtPdf。
+        "PySide6.QtPdf",
+        "PySide6.QtPdfWidgets",
     ],
     noarchive=False,
     optimize=0,
