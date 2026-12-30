@@ -113,6 +113,6 @@
   "health": "/health",
   "cwd": "${ROOT}",
   "deps": [],
-  "stop": "kill",
+  "stop": "ctrl_c",
   "note": "参数照 C:\\llama.cpp\\start-model.ps1 + presets.json 迁过来（2026-12-30）；实测最优值在 presets 里，换档点卡片上的「预设」。"
 }

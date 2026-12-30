@@ -22,7 +22,8 @@
     cwd      工作目录（可选，支持占位）
     deps     起它之前要先起谁（名字列表；supervisor 逆序关）
     env      额外环境变量（可选）
-    stop     怎么停：kill（默认）/ ctrl_c / 自定义说明（只作注释，不执行）
+    stop     怎么停：ctrl_c（默认，先发 Ctrl+Break 请它自己收尾）/ kill（不试，直接硬杀）/
+             manual（只能人手动关，壳不碰）。S7m-2c-13p 起 ctrl_c 是真的会执行了
     note     一句话说明（给界面 tooltip）
 
 **占位**只认两个：`${ROOT}`＝仓库根，`${MODELS}`＝模型目录（默认 `D:\\AI-Models`，
@@ -182,7 +183,7 @@ class Manifest:
     cwd: str = ""
     deps: tuple = ()
     env: dict = field(default_factory=dict)
-    stop: str = "kill"
+    stop: str = "ctrl_c"
     note: str = ""
     path: str = ""          # 这份 manifest 自己的路径（排障用）
     presets: dict = field(default_factory=dict)   # 预设：{key: {"label","note","values"}}
@@ -206,7 +207,7 @@ class Manifest:
         kind = str(raw.get("kind") or "other").strip()
         if kind not in KINDS:
             raise ManifestError(f"{name}：kind 只能是 {'/'.join(KINDS)}，给的是 {kind!r}")
-        stop = str(raw.get("stop") or "kill").strip()
+        stop = str(raw.get("stop") or "ctrl_c").strip()
         if stop not in STOPS:
             raise ManifestError(f"{name}：stop 只能是 {'/'.join(STOPS)}，给的是 {stop!r}")
         port = raw.get("port") or 0

@@ -27,11 +27,127 @@ from core.infra.engine import runtime_env as envm
 from core.infra.supervisor import NEVER, Service
 
 _CREATIONFLAGS = 0
+_CREATIONFLAGS_GRACEFUL = 0
 if os.name == "nt":
     _CREATIONFLAGS = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | \
         getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    # 想让引擎自己收尾就得让它继承壳的 console（见 ensure_console），所以不带 NO_WINDOW
+    _CREATIONFLAGS_GRACEFUL = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+
+_CONSOLE_STATE = {"ok": None}         # None=还没试；True=壳有一份（隐藏的）console 可继承
 
 _READY_STATES = ("ok", "loading")     # 端口有应答就算「活着」；loading 是模型还在加载，别重拉
+
+
+def ensure_console() -> bool:
+    """壳给自己拿一份**隐藏 console**，好让引擎继承它（S7m-2c-13p）。
+
+    为什么非得绕这一圈：Windows 上想让引擎「自己收尾」，唯一通用的路是 `CTRL_BREAK`，
+    而事件只能发给**同一个 console 里的进程**。实测（2026-12-31）：`CREATE_NO_WINDOW`
+    起的引擎有它自己那份 console，事件怎么发都进不去（API 返回成功、进程纹丝不动），
+    于是只剩 `terminate()` = `TerminateProcess` = 硬杀。
+
+    壳（GUI）本来没有 console，`AllocConsole()` 拿一份再把窗口 `SW_HIDE` 藏起来：
+    界面上看不到任何黑框，引擎却能继承它，Ctrl+Break 才送得到。
+    拿不到（系统策略挡了、或环境里没有 conhost）就返回 False，调用方保持原来的
+    `CREATE_NO_WINDOW` 起法——**宁可不优雅，也不能闪出黑窗**。
+    """
+    if os.name != "nt":
+        _CONSOLE_STATE["ok"] = False
+        return False
+    if _CONSOLE_STATE["ok"] is not None:
+        return bool(_CONSOLE_STATE["ok"])
+    ok = False
+    try:
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.GetConsoleWindow.restype = ctypes.c_void_p
+        k32.AllocConsole.argtypes = []
+        k32.AllocConsole.restype = ctypes.c_bool
+        if k32.GetConsoleWindow():
+            ok = True                                    # 从命令行起的，本来就有一份
+        elif k32.AllocConsole():
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            user32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            user32.ShowWindow.restype = ctypes.c_bool
+            hwnd = k32.GetConsoleWindow()
+            if hwnd:
+                user32.ShowWindow(hwnd, 0)               # SW_HIDE：藏起来，别露黑框
+            ok = True
+    except (OSError, AttributeError):                    # silent-ok: 拿不到 console 就退回旧的硬停起法，别影响起引擎
+        ok = False
+    _CONSOLE_STATE["ok"] = ok
+    try:
+        from core.infra import logging as lg
+        lg.log(f"引擎优雅退出：{'可用（引擎继承壳的隐藏 console）' if ok else '不可用（引擎只能硬停，不会有黑窗）'}")
+    except (ImportError, OSError):              # silent-ok: 日志写不进去不该影响起引擎
+        pass
+    return ok
+
+
+def flags_for(stop: str, console_ok: bool) -> int:
+    """起引擎用哪套 creationflags：**能优雅停 + 拿得到 console** 才不用 NO_WINDOW。"""
+    if str(stop or "").lower() != "kill" and console_ok:
+        return _CREATIONFLAGS_GRACEFUL
+    return _CREATIONFLAGS
+
+
+def ctrl_break(pid: int) -> bool:
+    """给自管引擎发一次 CTRL_BREAK，请它**自己收尾**（S7m-2c-13p）。
+
+    为什么绕这一圈：Windows 上 `Popen.terminate()` 就是 `TerminateProcess` —— **硬杀**，
+    跟我以前在 PowerShell 里 `Stop-Process -Force` 是同一性质。引擎被硬杀时 CUDA 上下文
+    和显存未必收干净，反复几次会把显卡驱动推进 `CM_PROB_FAILED_POST_START`（12-31 那次
+    就是这么栽的）。让它自己走退出路径，才会释放显存、写完文件尾。
+
+    实测（2026-12-31，两台现役引擎）：
+        llama-server 收到 CTRL_BREAK → 打 `cleaning up before exit...`、退出码 0，**真优雅**；
+        sd-server    收到 CTRL_BREAK → 0xC000013A 直接倒（它没写 handler），不算优雅但也算换了条路；
+        `CREATE_NO_WINDOW` 起的进程 → 事件送不进去（它有自己那份 console），只能硬杀。
+
+    两条路都试：
+        一、子进程自带 console → `AttachConsole(pid)` 进去，往那份 console 全组发；
+        二、父子同 console（壳用 `ensure_console` 拿的隐藏 console）→ 直接按进程组发。
+    返回 True = 事件确实送进去了（不代表它一定退，退没退由调用方 wait 判）。
+    """
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        # 签名必须显式写：默认按 int 收，ATTACH_PARENT_PROCESS(0xFFFFFFFF) 会 OverflowError
+        k32.AttachConsole.argtypes = [ctypes.c_uint]
+        k32.AttachConsole.restype = ctypes.c_bool
+        k32.FreeConsole.argtypes = []
+        k32.FreeConsole.restype = ctypes.c_bool
+        k32.GenerateConsoleCtrlEvent.argtypes = [ctypes.c_uint, ctypes.c_uint]
+        k32.GenerateConsoleCtrlEvent.restype = ctypes.c_bool
+        k32.SetConsoleCtrlHandler.argtypes = [ctypes.c_void_p, ctypes.c_bool]
+        k32.SetConsoleCtrlHandler.restype = ctypes.c_bool
+        parent = 0xFFFFFFFF                          # ATTACH_PARENT_PROCESS
+        kid = int(pid)
+
+        # 路一：进它自己的那份 console
+        k32.FreeConsole()
+        if k32.AttachConsole(kid):
+            k32.SetConsoleCtrlHandler(None, True)    # 别让事件绕回来打死自己
+            ok = bool(k32.GenerateConsoleCtrlEvent(1, 0))   # 1 = CTRL_BREAK_EVENT，0 = 那份 console 全组
+            k32.SetConsoleCtrlHandler(None, False)
+            k32.FreeConsole()
+            k32.AttachConsole(parent)
+            if ok:
+                return True
+        else:
+            k32.AttachConsole(parent)                # 回自己的 console
+
+        # 路二：父子同一个 console，直接按进程组发（只发给它那组，不波及自己）
+        k32.SetConsoleCtrlHandler(None, True)
+        ok = bool(k32.GenerateConsoleCtrlEvent(1, kid))
+        k32.SetConsoleCtrlHandler(None, False)
+        return ok
+    except (OSError, AttributeError):                # silent-ok: 送不进去就退回硬停，别把这台引擎卡在退出流程里
+        return False
+
 
 
 class EngineProcess:
@@ -189,22 +305,43 @@ class EngineProcess:
             self._proc = subprocess.Popen(
                 cmd, cwd=cwd, env=env,
                 stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
-                creationflags=_CREATIONFLAGS)
+                creationflags=flags_for(getattr(self.engine.manifest, "stop", ""), ensure_console()))
         finally:
             if out is not subprocess.DEVNULL:
                 out.close()              # 子进程已继承句柄，父进程这一份可以放掉
 
     def stop(self):
-        if self._proc is None:
+        """停这台引擎：**先请它自己收尾，再谈硬停**（S7m-2c-13p）。
+
+        四级序 —— Ctrl+Break → terminate → kill。清单里显式写 `stop: kill` 的引擎
+        （已知不认 Ctrl 的）跳过第一级，保持它原来的行为。
+        """
+        p = self._proc
+        if p is None:
             return
-        if self._proc.poll() is None:
-            self._proc.terminate()
+        if p.poll() is None:
+            mode = str(getattr(self.engine.manifest, "stop", "") or "").lower()
+            if mode != "kill" and self._ask_nicely(p):
+                self._proc = None
+                return
+            p.terminate()
             try:
-                self._proc.wait(timeout=self.timeout)
+                p.wait(timeout=self.timeout)
             except subprocess.TimeoutExpired:
-                self._proc.kill()
-                self._proc.wait(timeout=self.timeout)
+                p.kill()
+                p.wait(timeout=self.timeout)
         self._proc = None
+
+    def _ask_nicely(self, p) -> bool:
+        """发 Ctrl+Break 并等它自己退。等的时间比平常长：sd.cpp 收尾要释放 CUDA、写完尾部。"""
+        if not ctrl_break(p.pid):
+            return False
+        grace = max(self.timeout, 15.0)
+        try:
+            p.wait(timeout=grace)
+            return True
+        except subprocess.TimeoutExpired:            # silent-ok: 它 15 秒没退就交给调用方降级（terminate→kill），这里不必再报
+            return False
 
     def alive(self) -> bool:
         return self._proc is not None and self._proc.poll() is None

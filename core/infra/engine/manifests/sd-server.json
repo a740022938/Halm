@@ -50,6 +50,6 @@
   "health": "/sdapi/v1/sd-models",
   "cwd": "${ROOT}",
   "deps": [],
-  "stop": "kill",
+  "stop": "ctrl_c",
   "note": "400a530 起 sd-server 用 --listen-ip/--listen-port（老写法 --listen/--port 会被当错参、打印 usage 就退）；起服务器时会先校验模型，所以清单里的模型/VAE/编码器必须都是真文件。出图走 /sdapi/v1/txt2img。"
 }

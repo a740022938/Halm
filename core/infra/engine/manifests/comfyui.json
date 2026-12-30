@@ -50,6 +50,6 @@
   "health": "/system_stats",
   "cwd": "${ROOT}/engines/comfyui/src/ComfyUI",
   "deps": [],
-  "stop": "kill",
+  "stop": "ctrl_c",
   "note": "出图后端（Python 工程）：源码在 engines/comfyui/src/ComfyUI（带 .git，升级就是 git pull），运行环境是 engines/comfyui/runtime 里独立的一套 venv——不跟壳的 venv 共用依赖。它的 requirements 只写 torch 不带版本，走普通 pypi 镜像会拿到 +cpu 版（实测踩过：torch 2.16.0+cpu，cuda_ok False），所以第一条 pip 单独走 cu126 索引（阿里镜像 208ms，官方 pytorch.org 兜底）。端口用 8189，避开 sd-server 的 8188。它不支持 --width/--height，出图尺寸在它自己的工作流里定。"
 }
