@@ -24,6 +24,16 @@ HIDDEN = []
 for _pkg in ("core", "ui", "mcp", "tools"):
     HIDDEN += collect_submodules(_pkg)
 
+# `core.browser_host` 是**浏览器包自己那个进程**的入口，壳从不 import 它——
+# 它是以「真文件」身份被 datas 拷进 `_internal/core/`、再由包内那套 venv 的 python
+# 当脚本跑的（见 core/browser_pack.py）。
+# 但上面这行 `collect_submodules("core")` 会把它收进 hiddenimports，PyInstaller 顺着
+# 它的 `from PySide6.QtWebEngineWidgets import ...` 把整个 WebEngine 内核拖进产物：
+# Qt6WebEngineCore.dll 194.8 MB + qtwebengine_devtools_resources.debug.pak 72.3 MB
+# （S7m-2c-13l 实测：产物从 370 MB 级涨到 819 MB，一点用没有）。
+# 所以显式剔除。壳里没有任何地方真 import QtWebEngine（只有注释和字符串）。
+HIDDEN = [m for m in HIDDEN if m != "core.browser_host"]
+
 a = Analysis(
     [str(ROOT / "app.py")],
     pathex=[str(ROOT)],
