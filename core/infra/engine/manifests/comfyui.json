@@ -15,9 +15,12 @@
          "https://download.pytorch.org/whl/cu126"
        ]},
       "-r src/ComfyUI/requirements.txt",
-      {"args": ["requests"]}
+      {"args": ["requests"]},
+      {"args": ["gguf>=0.13.0", "protobuf"]}
     ],
-    "index": "https://pypi.tuna.tsinghua.edu.cn/simple"
+    "index": "https://pypi.tuna.tsinghua.edu.cn/simple",
+    "patches": "comfyui",
+    "model_root": "D:/AI-Models/image"
   },
   "args": [
     "--listen", "127.0.0.1",

@@ -35,6 +35,8 @@
 from __future__ import annotations
 
 import json
+import hashlib
+import importlib
 import os
 import re
 import shutil
@@ -82,7 +84,7 @@ def state(manager, name: str) -> dict:
     """
     py = python_of(manager, name)
     out = {"installed": False, "path": str(root_of(manager, name)),
-           "python": "", "created": "", "commands": [], "error": ""}
+           "python": "", "created": "", "commands": [], "stamps": {}, "patches": {}, "error": ""}
     sp = state_path(manager, name)
     try:
         with open(sp, "r", encoding="utf-8") as f:
@@ -200,15 +202,33 @@ def install(manager, name: str, runtime, log=None, stop_event=None,
     # 环境已经在的时候不是直接返回，而是**只补清单里还没装过的那几条**：
     # 加了插件、引擎升版要求新依赖，都是「环境已装、清单多一条」的场景，
     # 让用户为此卸掉 2.5GB 的 torch 重装一遍说不过去。
-    done_before = set()
+    #
+    # 判断不只是看命令字符串，还看 `-r` 指的那个文件变了没：引擎升版时
+    # `-r requirements.txt` 一个字都没改，内容却多了一堆包（v0.50 多了前端包、
+    # 工作流模板、SQLAlchemy、alembic、av…），只比字符串就会「全都装过了」跳过。
+    done_before = {}
     if not fresh:
         rec0 = state(manager, name)
-        done_before = {str(x) for x in (rec0.get("commands") or [])}
-        todo0 = [_text(c) for c in cmds if _text(c) not in done_before]
+        old_stamps = rec0.get("stamps") or {}
+        for line in (rec0.get("commands") or []):
+            done_before[str(line)] = str(old_stamps.get(str(line)) or "")
+        engine_home0 = str(Path(manager.engine_dir(name)))
+        todo0 = []
+        for c in cmds:
+            line = _text(c)
+            if line not in done_before:
+                todo0.append(line)
+            elif (done_before[line] or "") != _stamp(engine_home0, _args_of(c)):
+                todo0.append(line)          # 文件变了（升级了源码），得再跑一遍
         if not todo0:
             log("环境就绪，清单里的 %d 条依赖都装过了：%s" % (len(cmds), root))
+            patched = _apply_patches(engine_home0, get, log)
+            if patched:
+                rec0 = dict(rec0)
+                rec0["patches"] = patched
+                _write_state(manager, name, rec0)
             return rec0
-        log("环境已在：%s。清单里有 %d 条没装过，接着补：" % (root, len(todo0)))
+        log("环境已在：%s。清单里有 %d 条要装/要刷：" % (root, len(todo0)))
         for t in todo0:
             log("  + %s" % t)
         index0 = str(get("index", "") or "")
@@ -243,10 +263,12 @@ def install(manager, name: str, runtime, log=None, stop_event=None,
     #   `src/ComfyUI/requirements.txt` 这种相对引擎目录的路径。真装时踩过这一脚：
     #   cwd 指到 runtime/ 里，pip 报 "Could not open requirements file"。
     engine_home = str(Path(manager.engine_dir(name)))
-    todo = ([_text(c) for c in cmds] if fresh
-            else [_text(c) for c in cmds if _text(c) not in done_before])
+    todo = [_text(c) for c in cmds if fresh or
+            _text(c) not in done_before or
+            (done_before.get(_text(c)) or "") != _stamp(engine_home, _args_of(c))]
     on_stage(3, 3, "装依赖" if todo else "收尾")
-    done_cmds = sorted(done_before)
+    done_cmds = list(done_before)
+    stamps = dict(done_before)
     for i, item in enumerate(cmds):
         # 每条可以是 "参数串"，也可以是 {"args": [...], "index": [...]}。
         # 自带源的就是自带源，**失败了也不退到通用镜像**：cu126 的 torch 换到
@@ -258,15 +280,26 @@ def install(manager, name: str, runtime, log=None, stop_event=None,
         if not args:
             continue
         line = " ".join(str(a) for a in args)
-        if not fresh and line in done_before:
-            continue                      # 上一轮装过，这轮不动它
+        if not fresh and line in done_before and \
+                (done_before[line] or "") == _stamp(engine_home, args):
+            continue                      # 上一轮装过、文件也没变，这轮不动它
         pool = own if own else list(indexes)
         ok = False
         last = ""
         for idx in pool:
+            # 通用条目一次就把其余镜像都挂成 extra-index：清华缺的包（比如
+            # comfyui-workflow-templates-media-assets）能从 pypi 补上，不用整条
+            # 换源重来一遍——真踩过：整条换到阿里源后，某个 whl 的 CDN 卡死，
+            # 五分钟一个字不输出。自带索引的条目不许挂 extra（cu126 混进 pypi
+            # 的 CPU 版就白装了）。
+            head = [str(py), "-m", "pip", "install", "--disable-pip-version-check",
+                    "-i", idx]
+            if not own:
+                for extra in FALLBACK_INDEX:
+                    if extra != idx:
+                        head += ["--extra-index-url", extra]
             log("── pip %s（源 %s）" % (line, idx))
-            rc = _run([str(py), "-m", "pip", "install", "--disable-pip-version-check",
-                       "-i", idx] + [str(a) for a in args], log, stop_event,
+            rc = _run(head + [str(a) for a in args], log, stop_event,
                       cwd=engine_home, timeout=7200)
             if rc == 0:
                 ok = True
@@ -278,13 +311,43 @@ def install(manager, name: str, runtime, log=None, stop_event=None,
         if not ok:
             raise EnvError(f"装依赖失败：pip {line}（{last}）")
         done_cmds.append(line)
+        stamps[line] = _stamp(engine_home, args)
 
     rec = {"python": _version_of(py), "base": base, "entry": str(get("entry", "")),
-           "commands": done_cmds, "created": time.strftime("%Y-%m-%d %H:%M:%S"),
+           "commands": done_cmds, "stamps": stamps,
+           "patches": _apply_patches(engine_home, get, log),
+           "created": time.strftime("%Y-%m-%d %H:%M:%S"),
            "index": indexes[0] if indexes else ""}
     _write_state(manager, name, rec)
     log("环境就绪：Python %s" % rec["python"])
     return state(manager, name)
+
+
+def _apply_patches(engine_home: str, get, log) -> dict:
+    """装完依赖把引擎源码补丁重打一遍，返回每处的结果。
+
+    **为什么每次都重打**：补丁改的是 `engines/<name>/src/...` 里的源码，而
+    engines/ 不入版本库——重装环境、把源码 git pull 升版，补丁就没了。补丁
+    一丢，ComfyUI 就是「服务能起、点出图报错」，而且报的是很难懂的张量维度错。
+    manifest 的 runtime.patches 写模块名（如 "comfyui"），模块放
+    `core/infra/engine/patches/` 下，入版本库。
+
+    补丁失败不抛错、不阻断安装：环境本身是好的，装完能起服务。但结果要写进
+    state 的 patches 字段并在日志里明说，免得又变成没人知道的静默降级。
+    """
+    name = str(get("patches", "") or "")
+    if not name:
+        return {}
+    try:
+        mod = importlib.import_module("core.infra.engine.patches." + name)
+        out = mod.apply(engine_home, str(get("model_root", "") or ""), log=log) or {}
+        if out:
+            log("源码补丁：%s" % "、".join("%s=%s" % (k, v) for k, v in out.items()))
+        return out
+    except Exception as e:                                  # 补丁不该拖垮装环境
+        err = "%s: %s" % (type(e).__name__, e)
+        log("源码补丁没打上（环境本身可用）：%s" % err)
+        return {"error": err}
 
 
 def _split(args: str) -> list:
@@ -297,6 +360,43 @@ def _text(item) -> str:
     if isinstance(item, dict):
         return " ".join(str(a) for a in (item.get("args") or ()))
     return str(item)
+
+
+def _args_of(item) -> list:
+    """取一条 pip 步骤的参数列表（字符串按空白拆，对象取 args）。"""
+    if isinstance(item, dict):
+        return [str(a) for a in (item.get("args") or [])]
+    return _split(item)
+
+
+def _stamp(engine_home: str, args) -> str:
+    """这条 pip 参数里 `-r` 指向的文件的「大小+修改时间」，短哈希。
+
+    用来回答「requirements 变了没」：引擎升版时命令字符串一个字不改，
+    文件内容却会多出一堆包。只比命令串就会当成「装过了」直接跳过。
+    """
+    parts = []
+    args = [str(a) for a in (args or [])]
+    for i, a in enumerate(args):
+        p = ""
+        if a in ("-r", "--requirement") and i + 1 < len(args):
+            p = args[i + 1]
+        elif a.startswith("--requirement="):
+            p = a.split("=", 1)[1]
+        elif a.startswith("-r") and len(a) > 2:
+            p = a[2:]
+        if not p:
+            continue
+        fp = Path(engine_home) / p
+        try:
+            st = fp.stat()
+            # 用纳秒：同一秒内改两次文件，秒级精度看不出变化，会误判成「没变」
+            parts.append("%s:%d:%d" % (fp.name, st.st_size, st.st_mtime_ns))
+        except OSError:                   # silent-ok: 文件不在就记一条，下次还会重跑
+            parts.append("%s:missing" % fp.name)
+    if not parts:
+        return ""
+    return hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:12]
 
 
 def _version_of(py: Path) -> str:

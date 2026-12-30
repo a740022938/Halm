@@ -178,7 +178,68 @@ def main():
           not [x for x in lc if x.startswith("── pip")], lc)
     check("清单没变时给的是「都装过了」",
           any("都装过了" in x for x in lc), lc)
+
+    # ── 11. 引擎升版：requirements 内容变了，同一串命令也得再跑一遍 ──
+    #    真升 ComfyUI 时踩过：v0.41 → v0.50 的 requirements 多了前端包、工作流模板、
+    #    SQLAlchemy 一大堆，但命令字符串一个字没变，只比字符串就「装过了」跳过，
+    #    起来直接 ImportError。
+    (mgr.engine_dir(name4) / "src" / "req4.txt").write_text("six\n# 升版后多了一行\n",
+                                                            encoding="utf-8")
+    le = []
+    envm.install(mgr, name4, rt_b, log=le.append)
+    ran = [x for x in le if x.startswith("── pip")]
+    check("requirements 内容变了会重跑 -r 那条",
+          any("-r src/req4.txt" in x for x in ran), ran)
+    check("其它条不跟着重跑", len(ran) == 1, ran)
+    check("重跑后 stamps 记下了新的", 
+          bool((envm.state(mgr, name4).get("stamps") or {}).get("-r src/req4.txt")))
     envm.remove(mgr, name4)
+
+    # ── 12. 源码补丁：装完自动打、重装能重打、重复打不叠加 ──
+    #    补丁改的是 engines/<name>/src 下的源码，而 engines/ 不入版本库：重装、
+    #    把源码 git pull 升版之后补丁就没了，ComfyUI 立刻从「能出图」退回
+    #    「服务能起、点出图报张量维度错」。所以补丁必须每次装完重打一遍。
+    from core.infra.engine.patches import comfyui as patchmod
+    name5 = "patcheng"
+    home5 = mgr.engine_dir(name5)
+    src5 = home5 / "src" / "ComfyUI"
+    gg5 = src5 / "custom_nodes" / "ComfyUI-GGUF"
+    (src5 / "comfy").mkdir(parents=True)
+    gg5.mkdir(parents=True)
+    # 摆一份「上游原版」：补丁要能从这里打上去，不是只在已打过的文件上空转
+    (src5 / "comfy" / "sd.py").write_text("HEAD = 1\n" + patchmod.SD_OLD + "\n", encoding="utf-8")
+    (gg5 / "loader.py").write_text('IMG_ARCH_LIST = {"flux", "sd1", "sdxl"}\n' + patchmod.GGUF_OLD + "\n",
+                                   encoding="utf-8")
+    rt_p = mf.parse_runtime({"kind": "venv", "python": "", "entry": "main.py", "pip": [],
+                             "patches": "comfyui", "model_root": "D:/no-such-place"}, owner=name5)
+    check("runtime 能带上 patches / model_root",
+          rt_p.patches == "comfyui" and rt_p.model_root == "D:/no-such-place")
+    stp = envm.install(mgr, name5, rt_p, log=lambda s: None)
+    pp = stp.get("patches") or {}
+    check("装完自动打了补丁", pp.get("gguf") == "已打上" and pp.get("sd") == "已打上", str(pp))
+    check("补丁真写进了源码",
+          patchmod.MARK_SD in (src5 / "comfy" / "sd.py").read_text(encoding="utf-8"))
+    check("架构白名单加了 flux3",
+          '"flux3"' in (gg5 / "loader.py").read_text(encoding="utf-8"))
+    stp2 = envm.install(mgr, name5, rt_p, log=lambda s: None)
+    pp2 = stp2.get("patches") or {}
+    check("重装时报已打过、不叠加",
+          pp2.get("gguf") == "已打过" and pp2.get("sd") == "已打过", str(pp2))
+    check("补丁没被写两遍",
+          (src5 / "comfy" / "sd.py").read_text(encoding="utf-8").count(patchmod.MARK_SD) == 1)
+    envm.remove(mgr, name5)
+
+    # ── 13. 补丁对不上源码时不硬改（上游升版改了这几行，就别乱写） ──
+    name6 = "patchbad"
+    bad6 = mgr.engine_dir(name6) / "src" / "ComfyUI" / "comfy"
+    bad6.mkdir(parents=True)
+    (bad6 / "sd.py").write_text("def detect_te_model(sd):\n    return 'upstream-changed'\n",
+                                encoding="utf-8")
+    out6 = patchmod.apply(mgr.engine_dir(name6), "", log=lambda s: None)
+    check("源码变了就报「对不上」、不动文件",
+          out6.get("sd") == "对不上" and
+          "upstream-changed" in (bad6 / "sd.py").read_text(encoding="utf-8"), str(out6))
+    shutil.rmtree(mgr.engine_dir(name6), ignore_errors=True)
 
     # ── 9. 不写 runtime 就是 native ────────────────────────
     m2 = mf.Manifest.loads({"name": "llama", "kind": "llm", "exe": "x.exe"}, path="l.json")

@@ -60,10 +60,13 @@ class Runtime:
     entry: str = ""             # 相对环境根目录的入口脚本（如 ComfyUI/main.py）
     pip: tuple = ()             # 逐条 pip install：str，或 {"args": [...], "index": [...]}
     index: str = ""             # 整段共用的 pip 镜像
+    patches: str = ""           # 装完要打的源码补丁模块名（core/infra/engine/patches/<名>.py）
+    model_root: str = ""        # 本机模型目录，注入引擎的额外搜索路径
 
     def brief(self) -> dict:
         return {"kind": self.kind, "python": self.python, "entry": self.entry,
-                "pip": [pip_text(x) for x in self.pip], "index": self.index}
+                "pip": [pip_text(x) for x in self.pip], "index": self.index,
+                "patches": self.patches, "model_root": self.model_root}
 
 
 def pip_text(item) -> str:
@@ -112,7 +115,9 @@ def parse_runtime(raw, owner: str = "") -> Runtime:
                    python=str(raw.get("python") or "").strip(),
                    entry=str(raw.get("entry") or "").strip(),
                    pip=tuple(parse_pip_one(x, owner, i) for i, x in enumerate(pip)),
-                   index=str(raw.get("index") or "").strip())
+                   index=str(raw.get("index") or "").strip(),
+                   patches=str(raw.get("patches") or "").strip(),
+                   model_root=str(raw.get("model_root") or "").strip())
 
 
 
