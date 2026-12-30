@@ -51,7 +51,41 @@ if (-not (Test-Path -LiteralPath $Py)) { throw "找不到解释器：$Py" }
 
 function Step($msg) { Write-Host ""; Write-Host "== $msg ==" -ForegroundColor Cyan }
 
-Step "清场"
+# 引擎包搬家用。$SkipLinks 只搬真目录：engines\freedl 是 junction，
+# 每次打包都由「接引擎」那步重建，搬来搬去没意义还容易踩 reparse point 的坑。
+function Move-EngineItems($From, $To, [switch]$SkipLinks) {
+    if (-not (Test-Path -LiteralPath $From)) { return 0 }
+    New-Item -ItemType Directory -Path $To -Force | Out-Null
+    $moved = 0
+    Get-ChildItem -LiteralPath $From -Force | ForEach-Object {
+        if ($SkipLinks -and ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+            Write-Host ("  跳过链接：{0}" -f $_.Name)
+            return
+        }
+        Move-Item -LiteralPath $_.FullName -Destination $To -Force
+        $moved++
+    }
+    return $moved
+}
+
+$EngKeep = Join-Path $Root "build\engines-keep"
+
+Step "清场（引擎包先搬出去，打完再搬回来）"
+# 上一版装过的引擎包不该跟着清场一起删：sd-server 1.3 GB、浏览器包 662 MB，
+# 每打一次包就重下一次谁也受不了（13s / 13t 两轮都吃了这个亏）。
+# 所以清场前把 dist\Halm\engines 下的真目录搬到 build\engines-keep——它在
+# $Out 之外，躲得开 Remove-Item $Out -Recurse；打完再搬回去。
+if (Test-Path -LiteralPath $EngKeep) {
+    # 上次打包中途挂了，引擎包还留在 keep 里：先并回旧产物，再统一走下面的流程
+    $back = Move-EngineItems $EngKeep (Join-Path $Dist "engines")
+    if ($back -gt 0) { Write-Host ("上次留存的引擎包已并回：{0} 项" -f $back) -ForegroundColor Yellow }
+    Remove-Item -LiteralPath $EngKeep -Recurse -Force -ErrorAction SilentlyContinue
+}
+if (Test-Path -LiteralPath (Join-Path $Dist "engines")) {
+    $movedOut = Move-EngineItems (Join-Path $Dist "engines") $EngKeep -SkipLinks
+    if ($movedOut -gt 0) { Write-Host ("引擎包已搬出 {0} 项 → {1}" -f $movedOut, $EngKeep) }
+    else { Write-Host "没有装过引擎包（干净壳）" }
+}
 # 上一次的壳如果刚被杀掉，浏览器包的 WebEngine 子进程还要一两秒才放句柄，
 # 这时候直接删 data\browser\cache 会报「目录不是空的」（2026-12-31 撞过两次）。
 # 所以重试三轮，别让人肉再跑一遍。
@@ -184,6 +218,17 @@ $PyDst = Join-Path $Dist "python"
 & robocopy $PyBase $PyDst /E /NFL /NDL /NJH /NJS /NP /R:1 /W:1 | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "拷母本解释器失败（robocopy exit $LASTEXITCODE）" }
 Write-Host "已带 python：$PyBase → $PyDst"
+
+Step "把留存的引擎包搬回"
+# 和「清场」里搬出去那一步配对：装过的引擎包原样回来，重打包不用重下。
+if (Test-Path -LiteralPath $EngKeep) {
+    $backIn = Move-EngineItems $EngKeep (Join-Path $Dist "engines")
+    Remove-Item -LiteralPath $EngKeep -Recurse -Force -ErrorAction SilentlyContinue
+    if ($backIn -gt 0) { Write-Host ("搬回 {0} 项引擎包（这次不用重下）" -f $backIn) -ForegroundColor Green }
+    else { Write-Host "留存的引擎包是空的" }
+} else {
+    Write-Host "没有留存的引擎包（干净壳）"
+}
 
 Step "接引擎"
 if ($Engines -eq "link") {
