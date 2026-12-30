@@ -23,6 +23,7 @@ from core.infra import config
 from core.infra import engine
 from core.infra.engine import models as md
 from core.infra.engine import params as pm
+from core.infra.engine import runtime_env as envm
 from core.infra.supervisor import NEVER, Service
 
 _CREATIONFLAGS = 0
@@ -118,9 +119,21 @@ class EngineProcess:
         """拼起这台引擎的命令行。激活指针的 server_path 优先，回退 manifest.exe。
 
         返回 list 或 None（None = 没装这一版、exe 又不存在，起不了）。
+
+        S7m-2c-13 起多一支：manifest 写了 `runtime` 的引擎（ComfyUI 这类 Python
+        工程），命令是「环境里的解释器 + 入口脚本 + 参数」。环境没装就返回 None，
+        `start()` 会把 `runtime_env.check()` 那句话抛给人看。
         """
         mf = self.engine.manifest
         tail = self._tail()
+        rt = getattr(mf, "runtime", None)
+        if rt and self.manager:
+            py = envm.python_of(self.manager, mf.name)
+            if py.is_file():
+                entry = str(getattr(rt, "entry", "") or "")
+                path = (Path(self.manager.engine_dir(mf.name)) / entry) if entry else None
+                if path is None or path.is_file():
+                    return [str(py), "-s", str(path), *tail]
         if self.manager:
             ptr = self.manager.current(mf.name)
             if ptr and ptr.get("tag") and ptr.get("variant") and mf.binary:
@@ -137,7 +150,14 @@ class EngineProcess:
     def start(self):
         cmd = self.command()
         if not cmd:
-            raise RuntimeError(
+            hint = ""
+            if self.manager:
+                try:
+                    hint = envm.check(self.manager, self.engine.manifest.name,
+                                      getattr(self.engine.manifest, "runtime", None))
+                except Exception:        # silent-ok: 体检本身出错不该盖掉真正的起不来原因
+                    hint = ""
+            raise RuntimeError(hint or
                 f"{self.engine.name}：没有可用的 server_path（没装这一版，或 exe 不在）")
         if self._proc is not None and self._proc.poll() is None:
             return                       # 已经在跑，别重复起

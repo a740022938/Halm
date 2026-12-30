@@ -434,6 +434,8 @@ class EngineCenter(QDialog):
                 "install": lambda n=name: self._install(n),
                 "uninstall": lambda n=name: self._uninstall(n),
                 "preset": lambda k, n=name: self._preset(n, k),
+                "env_install": lambda n=name: self._env_install(n),
+                "open_src": lambda n=name: self._open_src(n),
             })
             card.set_release(self._releases.get(name))
             st, detail = self._states.get(name, ("down", ""))
@@ -569,20 +571,39 @@ class EngineCenter(QDialog):
             return
         mf = e.manifest
         ps = mf.params
-        if not ps:
+        if not ps and not getattr(mf, "runtime", None):
             self._say(f"「{name}」的清单里没写 params：这台不开放参数")
             return
         brief = next((d for d in self._items if d["name"] == name), {})
         from ui.dialogs.engine_params import ParamsDialog
         page = ParamsDialog(brief, ps, self.mgr.load_params(name), self,
-                            roots=self.model_roots(), on_add_root=self._add_model_root)
+                            roots=self.model_roots(), on_add_root=self._add_model_root,
+                            manager=self.mgr)
         if not page.exec():
+            # 只装了环境、没改参数：也要刷新（卡上的提示可能变了）
+            self._rebuild()
             return
         vals = page.values()
         self.mgr.save_params(name, vals)
         self._rebuild()
         self._say(f"「{name}」的参数存下了。"
                   f"{'这几项要重启引擎才生效——点「停止」再「启动」。' if self._states.get(name, ('down',''))[0] == 'ok' else '下次启动就按新参数跑。'}")
+
+    def _env_install(self, name: str) -> None:
+        """卡上「安装环境」（S7m-2c-13）：Python 引擎那一颗按钮。"""
+        e = self.reg.get(name)
+        if e is None:
+            return
+        rt = getattr(e.manifest, "runtime", None)
+        if not rt:
+            self._say(f"「{name}」是单 exe 引擎，不需要 Python 环境")
+            return
+        from ui.dialogs.env_install import EnvInstallDialog
+        dlg = EnvInstallDialog(self.mgr, name, rt,
+                               label=e.manifest.label or name, parent=self)
+        dlg.installed.connect(lambda _ok: self._rebuild())
+        dlg.exec()
+        self._rebuild()
 
     def model_roots(self) -> list:
         """模型根（首根是配置里的 models_dir，后面是用户加的盘）。"""
@@ -609,6 +630,15 @@ class EngineCenter(QDialog):
 
     def _open_dir(self, name: str) -> None:
         d = self.mgr.engine_dir(name)
+        d.mkdir(parents=True, exist_ok=True)
+        try:
+            os.startfile(str(d))        # noqa: S606 用户点开的目录，不是执行
+        except OSError as e:
+            self._say(f"打不开 {d}：{e}")
+
+    def _open_src(self, name: str) -> None:
+        """环境型引擎的「打开源码」（S7m-2c-13）：落到 engines/<名>/src/。"""
+        d = self.mgr.engine_dir(name) / "src"
         d.mkdir(parents=True, exist_ok=True)
         try:
             os.startfile(str(d))        # noqa: S606 用户点开的目录，不是执行

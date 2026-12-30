@@ -14,7 +14,7 @@
 from __future__ import annotations
 
 from PySide6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QLabel,
-                               QLineEdit, QVBoxLayout)
+                               QLineEdit, QMessageBox, QVBoxLayout)
 
 from core import tokens
 from core.infra.engine import params as pm
@@ -35,7 +35,7 @@ class ParamsDialog(QDialog):
     """一台引擎的参数页。`params` 是 `[Param, ...]`，`values` 是当前值。"""
 
     def __init__(self, brief: dict, params: tuple = (), values: dict = None,
-                 parent=None, roots=None, on_add_root=None):
+                 parent=None, roots=None, on_add_root=None, manager=None):
         super().__init__(parent)
         brief = dict(brief or {})
         self.brief = brief                  # kind 要留着：模型下拉按它筛后缀
@@ -44,6 +44,7 @@ class ParamsDialog(QDialog):
         self._picks = {}                    # key -> 模型下拉（type=="model" 那几项）
         self.roots = list(roots or [])      # 模型根（S7m-2c-9）
         self.on_add_root = on_add_root      # 回调：把一个目录加进配置，返回新的根列表
+        self.manager = manager              # 要安装运行环境就得有它（S7m-2c-13）
         self.setWindowTitle(f"调整参数 · {brief.get('label') or brief.get('name')}")
         self.setMinimumWidth(720)
 
@@ -65,6 +66,9 @@ class ParamsDialog(QDialog):
         head.add(col)
         head.stretch()
         root.addWidget(head)
+        env_card = self._env_block()
+        if env_card is not None:
+            root.addWidget(env_card)
         root.addWidget(_lab(
             "这些行由清单里的 params 段生成——换一台引擎就是另一套，界面代码不用改。"
             "改完点「保存」，壳会先停旧的、再按新值起新的。", "muted", wrap=True))
@@ -91,6 +95,89 @@ class ParamsDialog(QDialog):
         save.clicked.connect(self.accept)
         foot.add(save)
         root.addWidget(foot)
+
+    # ---------- 运行环境（S7m-2c-13） ----------
+
+    def _env_block(self):
+        """manifest 带 runtime 才长这一块：状态 + 安装 / 重装 / 卸载。
+
+        单 exe 的引擎（llama / sd）没有 runtime，这里返回 None，参数页跟以前一样。
+        """
+        rt = (self.brief or {}).get("runtime")
+        if not rt or self.manager is None:
+            return None
+        self._env_rt = rt
+        self._env_name = str(self.brief.get("name") or "")
+        card = kit.Card()
+
+        self._env_dot = QLabel("●")
+        self._env_dot.setObjectName("engineDot")
+        self._env_dot.setFixedWidth(16)
+        self._env_text = _lab("", "")
+        self._env_btn = kit.button("安装环境", "primary")
+        self._env_btn.clicked.connect(self._env_install)
+        self._env_rm = kit.button("卸载", "ghost")
+        self._env_rm.clicked.connect(self._env_remove)
+        row = kit.Band(spacing=8)
+        row.add(self._env_dot)
+        row.add(self._env_text)
+        row.stretch()
+        row.add(self._env_btn)
+        row.add(self._env_rm)
+        card.add_row("Python 环境", row,
+                     hint="这台是 Python 工程：环境装在 engines/<名>/runtime/，"
+                          "跟壳自己的 venv 完全分开（不共用依赖）")
+        if rt.get("entry"):
+            card.add_row("入口", _lab(str(rt["entry"]), "muted"),
+                         hint="相对 engines/<名>/ 的启动脚本（如 src/ComfyUI/main.py）")
+        if rt.get("pip"):
+            card.add_row("依赖", _lab(" · ".join(str(x) for x in rt["pip"]), "muted"),
+                         hint="装环境时逐条跑的 pip 命令")
+        self._refresh_env()
+        return card
+
+    def _refresh_env(self):
+        from core.infra.engine import runtime_env as envm
+        if not hasattr(self, "_env_dot"):
+            return
+        st = envm.state(self.manager, self._env_name)
+        ok = bool(st.get("installed"))
+        self._env_dot.setProperty("state", "ok" if ok else "warn")
+        self._env_dot.style().unpolish(self._env_dot)
+        self._env_dot.style().polish(self._env_dot)
+        self._env_text.setText(("已就绪 · Python " + (st.get("python") or "?"))
+                               if ok else "未安装")
+        self._env_text.setObjectName("" if ok else "muted")
+        self._env_text.style().unpolish(self._env_text)
+        self._env_text.style().polish(self._env_text)
+        self._env_btn.setText("重装" if ok else "安装环境")
+        self._env_rm.setVisible(ok)
+        tt = str(st.get("path") or "")
+        if tt:
+            self._env_text.setToolTip(tt)
+
+    def _env_install(self):
+        from ui.dialogs.env_install import EnvInstallDialog
+        dlg = EnvInstallDialog(self.manager, self._env_name, self._env_rt,
+                               label=str(self.brief.get("label") or self._env_name),
+                               parent=self)
+        dlg.installed.connect(lambda _ok: self._refresh_env())
+        dlg.exec()
+        self._refresh_env()
+
+    def _env_remove(self):
+        from core.infra.engine import runtime_env as envm
+        lab = str(self.brief.get("label") or self._env_name)
+        ans = QMessageBox.question(
+            self, "卸载运行环境",
+            f"把「{lab}」的 Python 环境整个删掉？\n\n"
+            f"{envm.root_of(self.manager, self._env_name)}\n\n"
+            "引擎本体不动，但删掉之后这台起不来，要重新装。",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if ans != QMessageBox.Yes:
+            return
+        envm.remove(self.manager, self._env_name)
+        self._refresh_env()
 
     # ---------- 控件 ----------
 

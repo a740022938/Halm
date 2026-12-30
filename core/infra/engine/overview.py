@@ -13,6 +13,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from core.infra.engine import runtime_env
+
 _UNITS = (("GB", 1024 ** 3), ("MB", 1024 ** 2), ("KB", 1024))
 
 
@@ -72,11 +74,19 @@ def describe(engine, manager) -> dict:
            "params": [p.brief() for p in mf.params],
            "args": list(mf.args),
            "release": mf.release.brief() if mf.release else None,
+           "runtime": mf.runtime.brief() if getattr(mf, "runtime", None) else None,
+           "env": None,
            "current": None, "versions": [], "installed": False,
            "server_path": "", "server_ok": False, "used": 0, "used_text": "0 B"}
 
     if manager is None:
         return out
+
+    if out["runtime"]:
+        try:
+            out["env"] = runtime_env.state(manager, mf.name)
+        except Exception:                # silent-ok: 环境状态读不出来不该让整张卡画不出来
+            out["env"] = None
 
     ptr = manager.current(mf.name)
     cur = manager.current_version(mf.name)

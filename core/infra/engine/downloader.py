@@ -480,32 +480,13 @@ def download_engine(urls, dest, sha256=None, threads=8, on_tick=None,
                     stop_event=None, timeout=30):
     """按顺序试 urls（镜像回退），下载到 dest 并校验 sha256。
 
-    返回 (ok, detail)。ok=True 表示 dest 已就位且（给了 sha256 时）校验通过。
+    **S7m-2c-12 起这里只是门面的转发**：真正的四级腿（多线程 Range → 镜像 →
+    单连接 → curl）在 `core.infra.fetch.get`，本函数保留原签名，所有老调用点与
+    测试不用动。延迟 import 是为了让 fetch 能在模块级引用本模块（避免循环）。
     """
-    errors = []
-    for url in urls or []:
-        try:
-            fd = FileDownloader(url, dest, threads=threads, on_tick=on_tick,
-                                stop_event=stop_event, timeout=timeout)
-            if not fd.run():
-                return False, "已停止"
-            if sha256:
-                v = verify_sha256(dest, sha256)
-                if v is False:
-                    try:
-                        os.remove(dest)
-                    except OSError:      # silent-ok: 清脏文件失败，下次覆盖，不影响正确性
-                        pass
-                    errors.append("%s sha256 不匹配" % url)
-                    continue
-            return True, url
-        except Unsupported as e:
-            errors.append("%s: %s" % (url, e))
-            continue
-        except Exception as e:
-            errors.append("%s: %s" % (url, e))
-            continue
-    return False, ("；".join(errors) or "没有可用的下载源")
+    from core.infra import fetch
+    return fetch.get(urls, dest, sha256=sha256, threads=threads, on_tick=on_tick,
+                     stop_event=stop_event, timeout=timeout)
 
 
 def extract_zip(zip_path, dest_dir):

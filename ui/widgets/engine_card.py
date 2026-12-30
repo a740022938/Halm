@@ -133,6 +133,12 @@ class EngineCard(kit.Card):
                 w.setParent(None)
                 w.deleteLater()
 
+        # 这台是不是「要 Python 环境」的那种（S7m-2c-13）：是的话头图的语义
+        # 从「装一版引擎」变成「装环境」——它压根没有版本目录可装。
+        self.env = b.get("runtime") or None
+        self.env_ok = bool((self.env or {}) and (b.get("env") or {}).get("installed"))
+        self.ready = self.env_ok if self.env else bool(b.get("installed"))
+
         head = kit.Band(spacing=10)
         self.dot = QLabel(_LAMP["down"])
         self.dot.setObjectName("engineDot")
@@ -158,9 +164,15 @@ class EngineCard(kit.Card):
         self.uptime.setObjectName("muted")
         head.add(self.uptime)
 
-        self.go = kit.button("停止" if b.get("installed") else "启动",
-                             "ghost" if b.get("installed") else "primary")
-        if not b.get("installed"):
+        self.go = kit.button("停止" if self.ready else "启动",
+                             "ghost" if self.ready else "primary")
+        if self.env and not self.env_ok:
+            self.go.setText("安装环境")
+            self.go.setEnabled(True)
+            self.go.setToolTip("点它给这台建一套独立的 Python 环境（装在 "
+                               f"engines/{b.get('name')}/runtime/，不碰壳自己的 venv）")
+            self.go.clicked.connect(lambda: self._call("env_install"))
+        elif not self.ready:
             self.go.setEnabled(False)
             self.go.setToolTip("还没装这一版：先把引擎包放进 "
                                f"engines/{b.get('name')}/<tag>-<variant>/（S7m-2c-4 接下载）")
@@ -197,12 +209,28 @@ class EngineCard(kit.Card):
             g.addWidget(_kv("探活"), 0, 5)
             g.addWidget(self.probe, 0, 6)
 
-        model = model_of(b) or model_arg(b.get("args"))
-        g.addWidget(_kv("模型"), 1, 0)
-        mlab = _val(os.path.basename(model) if model else "—")
-        if model:
-            mlab.setToolTip(model)
-        g.addWidget(mlab, 1, 1, 1, 3)
+        if self.env:
+            # 环境型引擎：这一行说「环境」，不说「模型」——它要的不是 gguf，是解释器与包
+            g.addWidget(_kv("环境"), 1, 0)
+            env_st = (b.get("env") or {})
+            if self.env_ok:
+                self.env_text = _val("● 已就绪 · Python %s" % (env_st.get("python") or "?"))
+                self.env_text.setProperty("tone", "ok")
+            else:
+                bits = ["未安装"]
+                n = len(self.env.get("pip") or ())
+                bits.append(f"要跑 {n} 条 pip 安装" if n else "建个空环境即可")
+                self.env_text = _val("○ " + " · ".join(bits))
+                self.env_text.setProperty("tone", "warn")
+            self.env_text.setToolTip(str(env_st.get("path") or ""))
+            g.addWidget(self.env_text, 1, 1, 1, 3)
+        else:
+            model = model_of(b) or model_arg(b.get("args"))
+            g.addWidget(_kv("模型"), 1, 0)
+            mlab = _val(os.path.basename(model) if model else "—")
+            if model:
+                mlab.setToolTip(model)
+            g.addWidget(mlab, 1, 1, 1, 3)
         self.where = QLabel(self._where())
         self.where.setObjectName("muted")
         g.addWidget(self.where, 1, 5, 1, 2)
@@ -247,8 +275,15 @@ class EngineCard(kit.Card):
         self.params_btn.setEnabled(bool(b.get("params")))
         if not b.get("params"):
             self.params_btn.setToolTip("这台引擎的 manifest 里没写 params 段")
-        self.ver_btn = kit.button("切换版本…", "ghost")
-        self.ver_btn.setEnabled(bool(b.get("versions")))
+        if self.env:
+            # 环境型引擎没有「哪一版」：这颗按钮换成打开源码目录
+            self.ver_btn = kit.button("打开源码", "ghost")
+            self.ver_btn.setToolTip("源码在 engines/%s/src/（带 .git，升级就是 git pull）"
+                                    % b.get("name"))
+            self.ver_btn.clicked.connect(lambda: self._call("open_src"))
+        else:
+            self.ver_btn = kit.button("切换版本…", "ghost")
+            self.ver_btn.setEnabled(bool(b.get("versions")))
         line.add(self.params_btn)
         line.add(self.ver_btn)
         self.add(line)
@@ -288,18 +323,26 @@ class EngineCard(kit.Card):
     def _subtitle(self) -> str:
         b = self.brief
         bits = [str(b.get("name") or "")]
-        cur = b.get("current") or {}
-        if cur.get("tag"):
-            bits.append(f"{cur['tag']} · {cur['variant']}")
+        if getattr(self, "env", None):
+            # 环境型引擎：源码在不在、环境装没装，比「哪一版」有用
+            bits.append("Python 工程")
+            bits.append("环境已就绪" if self.env_ok else "环境未装")
         else:
-            bits.append("还没选版本" if b.get("installed") else "还没装")
-        if b.get("binary") and cur.get("server_ok") is False:
-            bits.append("exe 不在")
+            cur = b.get("current") or {}
+            if cur.get("tag"):
+                bits.append(f"{cur['tag']} · {cur['variant']}")
+            else:
+                bits.append("还没选版本" if b.get("installed") else "还没装")
+            if b.get("binary") and cur.get("server_ok") is False:
+                bits.append("exe 不在")
         return " · ".join(bits)
 
     def _where(self) -> str:
         """右上那格：装了就说装了几版 / 占多大，没装就说该往哪放。"""
         b = self.brief
+        if self.env:
+            return ("环境在 engines/%s/runtime" % b.get("name")) if not self.env_ok \
+                else "源码 %s" % ((self.env.get("entry") or "").rsplit("/", 1)[0] or "—")
         if not b.get("installed"):
             return "往 engines/%s/ 里放一版" % b.get("name")
         return f"{len(b.get('versions') or [])} 版 · {b.get('used_text') or '—'}"
@@ -451,13 +494,18 @@ class EngineCard(kit.Card):
         self.dot.style().unpolish(self.dot)
         self.dot.style().polish(self.dot)
         text = _TEXT.get(st, "已停止")
-        if not installed and st == "down":
+        if self.env:
+            text = "未装环境" if not self.env_ok else _TEXT.get(st, "已停止")
+        elif not installed and st == "down":
             text = "未安装"
         self.state.setText(text)
         self.state.setProperty("state", st)
         self.state.style().unpolish(self.state)
         self.state.style().polish(self.state)
-        self.go.setText("停止" if st == "ok" else "启动")
+        if self.env and not self.env_ok:
+            self.go.setText("安装环境")
+        else:
+            self.go.setText("停止" if st == "ok" else "启动")
         if st == "ok":
             self.uptime.setText(self._uptime)
             # 通了就说「正常」：原先这一格在运行中固定写「—」，看着像没探到（2c-7 真件图里发现的）

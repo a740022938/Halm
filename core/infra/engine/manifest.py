@@ -46,6 +46,47 @@ class ManifestError(ValueError):
     """manifest 写错了。带上文件名与原因，别只说「格式不对」。"""
 
 
+RUNTIME_KINDS = ("venv",)
+
+
+@dataclass
+class Runtime:
+    """这台引擎要的 Python 环境（S7m-2c-13，`core.infra.engine.runtime_env` 消费）。
+
+    不写这段就是 `native`（单 exe，llama-server / sd-server 都这样）。
+    """
+    kind: str = "venv"
+    python: str = ""            # 空 = 用壳自己的解释器
+    entry: str = ""             # 相对环境根目录的入口脚本（如 ComfyUI/main.py）
+    pip: tuple = ()             # 逐条 pip install 的参数
+    index: str = ""             # pip 镜像
+
+    def brief(self) -> dict:
+        return {"kind": self.kind, "python": self.python, "entry": self.entry,
+                "pip": list(self.pip), "index": self.index}
+
+
+def parse_runtime(raw, owner: str = "") -> Runtime:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ManifestError(f"{owner}：runtime 必须是对象")
+    kind = str(raw.get("kind") or "venv").strip()
+    if kind not in RUNTIME_KINDS:
+        raise ManifestError(f"{owner}：runtime.kind 只能是 {'/'.join(RUNTIME_KINDS)}，给的是 {kind!r}")
+    pip = raw.get("pip") or []
+    if isinstance(pip, str):
+        pip = [pip]
+    if not isinstance(pip, list):
+        raise ManifestError(f"{owner}：runtime.pip 必须是列表")
+    return Runtime(kind=kind,
+                   python=str(raw.get("python") or "").strip(),
+                   entry=str(raw.get("entry") or "").strip(),
+                   pip=tuple(str(x) for x in pip),
+                   index=str(raw.get("index") or "").strip())
+
+
+
 def _expand(text: str, root: Path, models: Path) -> str:
     if not isinstance(text, str):
         return text
@@ -111,6 +152,7 @@ class Manifest:
     note: str = ""
     path: str = ""          # 这份 manifest 自己的路径（排障用）
     presets: dict = field(default_factory=dict)   # 预设：{key: {"label","note","values"}}
+    runtime: object = None  # 要 Python 环境就写（Runtime），单 exe 不写
 
     # ---------- 读 ----------
 
@@ -154,6 +196,10 @@ class Manifest:
         if not isinstance(env, dict):
             raise ManifestError(f"{name}：env 必须是对象")
         presets = _presets(raw.get("presets"), params, name)
+        try:
+            runtime = parse_runtime(raw.get("runtime"), owner=name)
+        except ManifestError:
+            raise
         return cls(
             name=name,
             label=str(raw.get("label") or name),
@@ -172,6 +218,7 @@ class Manifest:
             note=str(raw.get("note") or ""),
             path=str(path),
             presets=presets,
+            runtime=runtime,
         )
 
     # ---------- 问 ----------
@@ -200,6 +247,7 @@ class Manifest:
                 "params": [p.brief() for p in self.params],
                 "presets": [{"key": k, "label": v["label"], "note": v["note"]}
                             for k, v in self.presets.items()],
+                "runtime": self.runtime.brief() if self.runtime else None,
                 "release": self.release.brief() if self.release else None}
 
     def preset(self, key: str) -> dict:

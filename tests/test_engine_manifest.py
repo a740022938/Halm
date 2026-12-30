@@ -117,19 +117,41 @@ chk("成环指出环在哪", ok, detail)
 
 # ---------- 6. 现役两台侧车与老 API ----------
 builtin = Registry().load()
-chk("仓库里两份声明都读得进", builtin.names() == ["llama-server", "sd-server"],
-    str(builtin.names()))
+chk("仓库里三份声明都读得进",
+    builtin.names() == ["comfyui", "llama-server", "sd-server"], str(builtin.names()))
 chk("仓库声明没有错账", builtin.errors() == [], str(builtin.errors()))
 sd = builtin.get("sd-server")
 # 2c-10 真装真跑之后改的事实：sd.cpp 出图自己就够了（400a530 实测起→请求→出图全程
 # 不需要 llama-server 在旁边），所以 deps 从 [] 走，不再挂「等大模型先起」这条假依赖。
 chk("sd-server 不声明假依赖（出图自己就够）", sd.manifest.deps == (), str(sd.manifest.deps))
 chk("仓库声明的顺序能排出来（没有依赖也要按名字排稳）",
-    builtin.order() == ["llama-server", "sd-server"], str(builtin.order()))
+    builtin.order() == ["comfyui", "llama-server", "sd-server"], str(builtin.order()))
 chk("老 API 还在（health/is_local_url/managed）",
     callable(engine.health) and callable(engine.is_local_url) and callable(engine.managed))
 chk("本机地址判定没变", engine.is_local_url("http://127.0.0.1:8686/v1") is True
     and engine.is_local_url("https://api.example.com/v1") is False)
+
+# ---------- 7. comfyui 的参数真能被它自己的 argparse 吃下（S7m-2c-13） ----------
+# 这一条是被真坑逼出来的：清单里先写了 --width/--height（ComfyUI 根本不支持），
+# 真起会 unrecognized arguments 秒退；preview 又写成 CamelCase（它只认小写）。
+# 只读 manifest 看不出这类错，只有拿它自己的 parser 过一遍才知道。
+cm = builtin.get("comfyui")
+src = ROOT / "engines" / "comfyui" / "src" / "ComfyUI"
+if cm and (src / "comfy" / "cli_args.py").is_file():
+    import subprocess
+    from core.infra.engine import params as pm
+    tail = pm.build_args(cm.manifest.params, {}, list(cm.manifest.args))
+    probe = ("import sys; sys.argv=%r; import comfy.options as o; "
+             "o.enable_args_parsing(); import comfy.cli_args as c; "
+             "print(c.args.port)" % (["main.py"] + tail))
+    r = subprocess.run([sys.executable, "-c", probe], cwd=str(src),
+                       capture_output=True, text=True)
+    chk("comfyui 参数被它自己的 argparse 接受", r.returncode == 0,
+        (r.stderr or "").strip().splitlines()[-1] if r.returncode else "退出码 0")
+    chk("它认的端口就是清单写的 8189", (r.stdout or "").strip() == "8189",
+        (r.stdout or "").strip())
+else:
+    chk("comfyui 源码不在本机，跳过参数真验（不算失败）", True)
 
 ok = all(checks)
 print(f"\n引擎 manifest 测试 {sum(checks)}/{len(checks)}:", "通过" if ok else "失败")
