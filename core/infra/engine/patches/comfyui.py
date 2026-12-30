@@ -25,10 +25,13 @@
 """
 
 from pathlib import Path
+import re
 
 MARK_GGUF = 'FLUX.2 / FLUX.3 的 sd.cpp 量化 gguf 不带 general.architecture'
 MARK_SD = '只带语言部分的 Qwen3-VL'
 MARK_YAML = 'halm_ai_models:'
+MARK_MINIMAX = 'arch_str = "minimax"'
+MARK_TEXT = 'H3 的 Qwen3-VL-32B 编码器也是无 arch 的 gguf'
 
 GGUF_OLD = '''        compat = "sd.cpp" if arch_str is None else arch_str
         # import here to avoid changes to convert.py breaking regular models
@@ -109,35 +112,51 @@ def _sd(home: Path, log) -> str:
 
 
 def _yaml(home: Path, model_root: str, log) -> str:
-    """把本机模型目录挂进引擎。已有同名配置就只核对，不改内容。"""
+    """把本机模型目录挂进引擎，按类别分目录。
+
+    自己生成的会跟随结构更新（比如换了分类目录），手写的不动。
+    """
     f = home / "src/ComfyUI/extra_model_paths.yaml"
     if not model_root:
         log("  · 模型目录：清单没写 model_root，跳过")
         return "未配置"
     root = str(model_root).replace("\\", "/").rstrip("/")
-    if f.is_file():
-        text = f.read_text(encoding="utf-8")
-        if ("base_path: " + root) in text:
-            log("  · extra_model_paths.yaml：已指向 %s" % root)
-            return "已存在"
-        log("  · extra_model_paths.yaml：已有但指向别处，保留原样不改（请在引擎设置里看）")
-        return "已存在(不同)"
     base = Path(root)
     lines = [
         "# 由 Halm 生成：把本机模型目录挂进引擎，不复制文件、不动源目录。",
         "# 删掉这一份，引擎就只认自己 models/ 下的东西（那里是空的）。",
-        "# common/ 里混放了编码器与 vae，列表会混着出，按文件名选，选错会在加载时报维度不对。",
+        "# 按类别分目录：编码器与 vae 各归各位，下拉列表不再混着出。",
+        "# common/ 仍留给 sd-server 用；这里是硬链接，同一份数据。",
         "",
         "halm_ai_models:",
         "    base_path: " + root,
         "",
     ]
-    for key, sub in (("diffusion_models", "flux3-image-klein"), ("text_encoders", "common"),
-                     ("vae", "common"), ("loras", "loras")):
+    # 扩散模型分散在各自目录里（每种模型一套），一个 key 挂多行路径。
+    multi = [d for d in ("flux3-image-klein", "minimax-h3-image", "ltx-2.3",
+                         "qwen-image-edit", "sulphur-3") if (base / d).is_dir()]
+    if multi:
+        lines += ["    diffusion_models: |"]
+        lines += ["        " + d for d in multi]
+        lines += [""]
+    for key, sub in (("text_encoders", "text_encoders"), ("vae", "vae"), ("loras", "loras")):
         if (base / sub).is_dir():
             lines += ["    %s: %s" % (key, sub), ""]
-    f.write_text("\n".join(lines), encoding="utf-8")
-    log("  · extra_model_paths.yaml：已生成，指向 %s" % root)
+    want = "\n".join(lines)
+
+    if f.is_file():
+        text = f.read_text(encoding="utf-8")
+        if text.strip() == want.strip():
+            log("  · extra_model_paths.yaml：已是最新结构")
+            return "已存在"
+        if "# 由 Halm 生成" in text:
+            f.write_text(want, encoding="utf-8")
+            log("  · extra_model_paths.yaml：按分类目录重写（原来是混放的 common）")
+            return "已更新"
+        log("  · extra_model_paths.yaml：已有手写配置，保留原样不改")
+        return "已存在(手写)"
+    f.write_text(want, encoding="utf-8")
+    log("  · extra_model_paths.yaml：已生成（分类目录）")
     return "已生成"
 
 
