@@ -20,6 +20,13 @@ import re
 from pathlib import Path
 
 SUFFIXES = (".gguf", ".safetensors", ".ckpt", ".pt", ".onnx", ".bin")
+# 按引擎类型只列它真吃得下的：llama 只吃 gguf，出图那台 gguf + safetensors + ckpt/pt。
+# 没登记的类型（other / 空）给 None = 全列，不替它猜。
+SUFFIX_KINDS = {
+    "llm": (".gguf",),
+    "image": (".gguf", ".safetensors", ".ckpt", ".pt"),
+    "audio": (".gguf", ".safetensors", ".onnx", ".bin"),
+}
 SHARD = re.compile(r"-(?P<i>\d{5})-of-(?P<n>\d{5})\.gguf$", re.I)
 SKIP_DIRS = {"downloads", "cache", "caches", "tmp", "temp", "__pycache__",
              "node_modules", ".git", ".cache"}
@@ -49,8 +56,14 @@ def roots(cfg=None) -> list[Path]:
     return out
 
 
-def _walk(root: Path, depth: int):
+def suffixes_for(kind: str = ""):
+    """这台引擎该看哪些后缀；`None` 表示不筛（没登记的类型全给）。"""
+    return SUFFIX_KINDS.get(str(kind or "").strip().lower())
+
+
+def _walk(root: Path, depth: int, suffixes=None):
     """在 root 下找模型文件，最多挖 depth 层；跳过缓存/隐藏/下载暂存目录。"""
+    take = tuple(suffixes) if suffixes else SUFFIXES
     base = len(root.parts)
     for cur, dirs, files in os.walk(root):
         cur_p = Path(cur)
@@ -60,16 +73,17 @@ def _walk(root: Path, depth: int):
                    and level < depth]
         for fn in files:
             low = fn.lower()
-            if not low.endswith(SUFFIXES):
+            if not low.endswith(take):
                 continue
             yield cur_p / fn
 
 
-def scan(roots_=None, depth: int = None, limit: int = None) -> list[dict]:
+def scan(roots_=None, depth: int = None, limit: int = None, suffixes=None) -> list[dict]:
     """扫出这些目录里能当模型喂给引擎的文件。第一根里的排在前面，再按名字。
 
     每个条目：`{path, name, stem, size, size_text, root, folder, shards}`。
     分片模型只出第一片，`shards` 记总片数（>1 时界面标「分片 1/N」）。
+    `suffixes` 给了就只收这些后缀（见 `suffixes_for`），不给收全部。
     """
     roots_ = [Path(p) for p in (roots_ if roots_ is not None else roots())]
     depth = _depth if depth is None else int(depth)
@@ -80,7 +94,7 @@ def scan(roots_=None, depth: int = None, limit: int = None) -> list[dict]:
         if not root.is_dir():
             continue                    # silent-ok: 不在的根（没插的盘）当场跳过，界面另有提示
         try:
-            files = list(_walk(root, depth))
+            files = list(_walk(root, depth, suffixes))
         except OSError:                 # silent-ok: 某个目录读不了，不影响别的根
             continue
         for f in files:
@@ -172,4 +186,4 @@ def brief(path) -> dict:
             "folder": str(p.parent)}
 
 
-__all__ = ["SUFFIXES", "roots", "scan", "resolve", "brief"]
+__all__ = ["SUFFIXES", "SUFFIX_KINDS", "suffixes_for", "roots", "scan", "resolve", "brief"]

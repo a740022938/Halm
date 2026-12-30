@@ -355,6 +355,23 @@ chk("下拉里扫到了那个模型", _cb.currentData() == str(_tmp / "m.gguf"),
 chk("存的是短名，读出来是真路径",
     _pg.values()["model"] == str(_tmp / "m.gguf"), _pg.values())
 
+# 按引擎类型筛后缀（2c-11）：llama 只该看见 .gguf，safetensors 别混进来
+(_tmp / "s.safetensors").write_bytes(b"\0" * 1024)
+_pg_all = ParamsDialog({"name": "demo", "kind": "other"}, _ps, {"model": "m"}, None,
+                       roots=[_tmp])
+_pg_llm = ParamsDialog({"name": "demo", "kind": "llm"}, _ps, {"model": "m"}, None,
+                       roots=[_tmp])
+_pg_img = ParamsDialog({"name": "demo", "kind": "image"}, _ps, {"model": "m"}, None,
+                       roots=[_tmp])
+_chk_tail = lambda pg: [pg._picks["model"].itemData(i)                # noqa: E731
+                        for i in range(pg._picks["model"].count())]
+chk("没写 kind 时两个后缀都列（不替它猜）",
+    any(x.endswith(".safetensors") for x in _chk_tail(_pg_all)), _chk_tail(_pg_all))
+chk("llm 那台的下拉里没有 safetensors",
+    not any(x.endswith(".safetensors") for x in _chk_tail(_pg_llm)), _chk_tail(_pg_llm))
+chk("image 那台的下拉里有 safetensors",
+    any(x.endswith(".safetensors") for x in _chk_tail(_pg_img)), _chk_tail(_pg_img))
+
 _saved = {}
 _real_save, _real_load = config.save, config.load
 config.save = lambda c: _saved.update(c or {})

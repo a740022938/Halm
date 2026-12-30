@@ -22,7 +22,13 @@ class NoteMixin:
             return
         if getattr(self, "_note_sticky", False) and hold:
             return
-        self.composer_hint.setText(f"● {text}")
+        # 提示位在底栏那行小字右边，整句放得下；只在真长的时候省一段，全文进 tooltip。
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QFontMetrics
+        fm = QFontMetrics(self.composer_hint.font())
+        shown = fm.elidedText(text, Qt.ElideRight, 600)
+        self.composer_hint.setText(f"● {shown}")
+        self.composer_hint.setToolTip(text if shown != text else "")
         self.composer_hint.show()
         self._note_sticky = (hold == 0)
         # 每次说话都换一个号：6 秒内又来了新的，旧定时器到点发现号变了，

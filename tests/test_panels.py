@@ -137,12 +137,20 @@ chk("find 瞎串给 known=False",
 
 # ---------- 6. 接线护栏：主窗口不再自己 new 视图页 ----------
 mw = (ROOT / "ui" / "shell" / "main_window.py").read_text(encoding="utf-8")
+# S7n-1：摆件代码搬进 ui/shell/layout.py，主窗只剩转调——两处合起来看才算数
+lay = (ROOT / "ui" / "shell" / "layout.py").read_text(encoding="utf-8")
 chk("主窗口不再直接 import 视图页",
     not any(f"from ui.views.{m} import" in mw for m in
             ("plan", "jobs", "autonomous", "info")))
 chk("主窗口不再自己 new 视图页",
     not any(f"{cls}(" in mw for cls in ("PlanPanel", "JobsPanel", "AutonomousPanel", "InfoPanel")))
-chk("主窗口从注册表取面板", "PANELS.make(" in mw and "panels_builtin()" in mw)
+chk("面板一律从注册表取（主窗 + layout 两处合看）",
+    "PANELS.make(" in lay and "panels_builtin()" in mw)
+chk("摆件的事不在主窗里了（只剩一行转调）",
+    "_layout.build_ui(self)" in mw and "QSplitter(" not in mw)
+_bar_src = lay.split("def build_bar(w)")[1].split("def build_panels(w)")[0]
+chk("提示位在底栏那行、不在输入行（搬走过一次，别再搬回去）",
+    "composer_hint" not in _bar_src and lay.count("w.composer_hint") >= 2)
 
 ok = all(checks)
 print(f"\n面板与门面测试 {sum(checks)}/{len(checks)}:", "通过" if ok else "失败")

@@ -158,6 +158,25 @@ chk("都没给就读配置（首根是 models_dir）",
     str(EngineHost._roots_for(None, None)[0]) == str(Path(
         md.roots()[0])))
 
+# ---- 7. 按引擎类型筛后缀（2c-11） ----
+print()
+print("— 按引擎类型筛后缀 —")
+chk("llm 只吃 .gguf", md.suffixes_for("llm") == (".gguf",), md.suffixes_for("llm"))
+chk("image 认得 safetensors", ".safetensors" in (md.suffixes_for("image") or ()),
+    md.suffixes_for("image"))
+chk("没登记的类型不筛（None）", md.suffixes_for("other") is None, md.suffixes_for("other"))
+chk("大小写/空格不影响", md.suffixes_for(" LLM ") == (".gguf",), md.suffixes_for(" LLM "))
+_llm = md.scan([A, B], suffixes=md.suffixes_for("llm"))
+_img = md.scan([A, B], suffixes=md.suffixes_for("image"))
+_all = md.scan([A, B])
+chk("llm 那台的下拉里没有 safetensors",
+    not any(x["name"].lower().endswith(".safetensors") for x in _llm),
+    [x["name"] for x in _llm])
+chk("image 那台的下拉里有那份 flux",
+    any(x["name"].endswith("flux1-fill-dev.safetensors") for x in _img),
+    [x["name"] for x in _img])
+chk("不给 suffixes 时还是全收", len(_all) > len(_llm), f"全 {len(_all)} / llm {len(_llm)}")
+
 print()
 if not all(checks):
     print(f"有失败（{checks.count(False)} 个）")

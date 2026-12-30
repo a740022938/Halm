@@ -38,6 +38,7 @@ class ParamsDialog(QDialog):
                  parent=None, roots=None, on_add_root=None):
         super().__init__(parent)
         brief = dict(brief or {})
+        self.brief = brief                  # kind 要留着：模型下拉按它筛后缀
         self.ps = tuple(params or ())
         self._fields = {}
         self._picks = {}                    # key -> 模型下拉（type=="model" 那几项）
@@ -168,14 +169,16 @@ class ParamsDialog(QDialog):
         keep = keep or str(cb.currentData() or "")
         cb.blockSignals(True)
         cb.clear()
-        got = md.scan(self.roots)
+        take = md.suffixes_for(self.brief.get("kind"))
+        got = md.scan(self.roots, suffixes=take)
         for m in got:
             text = f"{m['stem']}  ·  {m['size_text']}  ·  {m['root']}"
             if m.get("shards", 1) > 1:
                 text += f"（共 {m['shards']} 片）"
             cb.addItem(text, m["path"])
         if not got:
-            cb.addItem("（这些目录里没扫到模型）", "")
+            hint = " / ".join(take) if take else "全部后缀"
+            cb.addItem(f"（这些目录里没扫到 {hint} 的模型）", "")
         # 存的是短名（IQ2_XS）时，得先解析成路径才跟 data 对得上
         want = md.resolve(keep, self.roots) if keep else ""
         idx = cb.findData(want) if want else -1
