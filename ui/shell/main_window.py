@@ -268,6 +268,27 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         win.raise_()
         win.activateWindow()
 
+    # ---------- 出图页 ----------
+
+    def _imagegen(self) -> None:
+        """开自己操作的出图页。非模态、常驻复用。
+
+        它和 AI 那条 `image_generate` 工具是**同一条链路、同一把锁**（core/imagegen.py），
+        所以这里正在出一张时，AI 那边会排队；反过来也一样。窗口不冻：
+        出图在后台线程里跑，切回去聊天照常（只是大模型这会儿可能被停工了）。
+        """
+        win = getattr(self, "gen_win", None)
+        if win is None:
+            from ui.views.imagegen import open_imagegen
+            win = open_imagegen(self)
+            self.gen_win = win
+        page = getattr(win, "_page", None)
+        if page is not None:
+            page.refresh()
+        win.show()
+        win.raise_()
+        win.activateWindow()
+
     # ---------- 配置 ----------
 
     def _window_size(self):

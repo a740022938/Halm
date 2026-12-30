@@ -360,7 +360,9 @@ foreach ($f in $files) {
     $out = & $py -X utf8 $f.FullName 2>&1
     $code = $LASTEXITCODE
     $txt = ($out -join "`n")
-    $tail = (@($out) | Where-Object { "$_".Trim() } | Select-Object -Last 1)
+    # 末尾这段可能是 ErrorRecord（脚本把 stderr 也接进来了）：直接留着，后面一拼字符串就炸，
+    # 会把「这次红了哪几个」整张清单吞掉（13m 真踩过）。所以当场转成字符串。
+    $tail = ((@($out) | Where-Object { "$_".Trim() } | Select-Object -Last 1) -join " ")
 
     $n = [regex]::Match($txt, "FAIL\s*(\d+)")
     # 只看两个硬信号：进程退出码、明确的 FAIL 计数。
@@ -380,7 +382,9 @@ foreach ($f in $files) {
         $out2 = & $py -X utf8 $f.FullName 2>&1
         $code2 = $LASTEXITCODE
         $txt2 = ($out2 -join "`n")
-        $tail2 = (@($out2) | Where-Object { "$_".Trim() } | Select-Object -Last 1)
+        $tail2 = ((@($out2) | Where-Object { "$_".Trim() } | Select-Object -Last 1) -join " ")
+        $tail = "$tail"
+        $tail2 = "$tail2"
         $n2 = [regex]::Match($txt2, "FAIL\s*(\d+)")
         $failed2 = ($code2 -ne 0) -or ($n2.Success -and [int]$n2.Groups[1].Value -gt 0)
         if (-not $failed2) {

@@ -71,6 +71,7 @@ class Sidebar(QFrame):
     capability = Signal()
     observe = Signal()
     browser = Signal()
+    imagegen = Signal()
     session_selected = Signal(str)
     session_delete = Signal(str)
     session_export = Signal(str)
@@ -162,9 +163,9 @@ class Sidebar(QFrame):
 
         # 底部那一行入口：它们都是「低频，但必须一眼找得到」。
         # 竖着摞的时候，最下面那颗永远贴着窗口边缘，像被挤出去的。
-        # 五颗平铺在 220 宽里，每颗约 38px——两字标题 12 号正好放得下，
-        # 三字以上就会裁字（`tab` 变体的由来见 S7o-14）。
-        tabs = kit.Band(spacing=6)
+        # 13m 起 7 颗了：一行铺开每颗只有 26px，两字标题 12 号就会被裁字，
+        # 所以分两行——上行「指挥这台机」，下行「壳里的工具 + 设置」。
+        row1 = kit.Band(spacing=6)
         self.auto_btn = kit.button("自治", "tab")
         self.auto_btn.setToolTip("开一个独立长任务会话：自动规划→动手→客观验收→不过回炉，"
                                  "直到验收通过或触护栏停下")
@@ -176,21 +177,31 @@ class Sidebar(QFrame):
         self.obs_btn.setToolTip("最近几轮各花了多少、哪一步慢、哪个地方出过错码；"
                                 "码可一键翻全链路")
         self.obs_btn.clicked.connect(lambda: self.observe.emit())
+        for b in (self.auto_btn, self.cap_btn, self.obs_btn):
+            b.setMinimumHeight(28)
+            b.setMinimumWidth(0)
+            row1.add(b, 1)
+        v.addWidget(row1)
+
+        row2 = kit.Band(spacing=6)
         self.browse_btn = kit.button("浏览", "tab")
         self.browse_btn.setToolTip("打开壳里的浏览器：地址栏指挥它，也能自己在那窗口里点\n"
                                    "（第一次用要在 设置 · 浏览器 里装一次，约 660MB）")
         self.browse_btn.clicked.connect(lambda: self.browser.emit())
+        self.gen_btn = kit.button("出图", "tab")
+        self.gen_btn.setToolTip("自己定尺寸/步数/种子出图（和 AI 出图共用同一条链路、同一张卡，\n"
+                                "谁在出图另一边就排队）")
+        self.gen_btn.clicked.connect(lambda: self.imagegen.emit())
         self.mcp_btn = kit.button("插件", "tab")
         self.mcp_btn.setToolTip("第三方插件应用：打开设置里那一页，装/卸/探工具/配权限")
         self.mcp_btn.clicked.connect(lambda: self.mcp_manage.emit())
         self.set_btn = kit.button("设置", "tab")
         self.set_btn.clicked.connect(lambda: self.settings.emit())
-        for b in (self.auto_btn, self.cap_btn, self.obs_btn, self.browse_btn,
-                  self.mcp_btn, self.set_btn):
+        for b in (self.browse_btn, self.gen_btn, self.mcp_btn, self.set_btn):
             b.setMinimumHeight(28)
             b.setMinimumWidth(0)
-            tabs.add(b, 1)
-        v.addWidget(tabs)
+            row2.add(b, 1)
+        v.addWidget(row2)
 
     # ---------- 数据 ----------
 

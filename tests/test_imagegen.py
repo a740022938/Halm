@@ -1,35 +1,29 @@
-"""本地出图薄封装的回归：注册 / 拼装 / 解析 / 闸门拦截，不真起引擎。
+"""出图链路（core/imagegen.py + core/tools/media/genimg.py）的硬规矩。
 
-真起 sd-cli 吃显存、约 2 分钟一条，这里只验：
-  1. 两个工具注册进 image 组、exec 档；
-  2. 命令行参数拼装对（空值不传、尺寸/种子/LoRA 都落到对应位）；
-  3. 从 cli 输出里解析产物路径；
-  4. 空提示词 / 参考图不存在 / 路径越界 都被拦在起进程之前。
+**不真起引擎、不真出图**：这里只钉住「参数怎么归一、卡怎么轮转、回执说什么、错在哪停」。
+真出图的验证在 `scripts/shots/shot_genimg.py`（首张要 170 秒，不进回归）。
+
+这一刀替掉的是旧 `tools/image/imagegen.py`（起 `D:\\AI-Models\\sd-shell` 的子进程）。
+它已经被删：出图现在归壳自己——`sd-server` 常驻引擎 + 单卡轮转，不依赖外部目录。
 """
 from __future__ import annotations
 
-import importlib.util
-import os
+import base64
+import contextlib
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-from core.tools._framework import registry  # noqa: E402
-
-# 出图工具已挪到 tools/image/ 插件位（进程内薄封装），按 loader 同样的方式加载它。
-_plugin = ROOT / "tools" / "image" / "imagegen.py"
-_spec = importlib.util.spec_from_file_location("test_imagegen_plugin", _plugin)
-imagegen = importlib.util.module_from_spec(_spec)
-sys.modules["test_imagegen_plugin"] = imagegen
-_spec.loader.exec_module(imagegen)
+from core import imagegen                       # noqa: E402
+from core.tools._framework.loader import load_builtin      # noqa: E402
+from core.tools._framework import registry                   # noqa: E402
+from core.tools.media import genimg                          # noqa: E402
 
 PASS = FAIL = 0
-OLD_WORK = registry.WORK_DIR
 
 
 def ok(cond, what: str, extra: str = "") -> None:
@@ -42,89 +36,238 @@ def ok(cond, what: str, extra: str = "") -> None:
         print(f"  FAIL {what}   {extra}")
 
 
+def png_bytes() -> bytes:
+    return b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+
+
+def b64(data: bytes) -> str:
+    return base64.b64encode(data).decode()
+
+
+def turn_ctx(paused=(), started=True):
+    @contextlib.contextmanager
+    def ctx(*a, **k):
+        yield {"paused": list(paused), "started": started}
+    return ctx()
+
+
+def fake_manifest(name):
+    m = mock.Mock()
+    m.kind = "llm" if name == "llama-server" else "image"
+    m.port = 8686 if name == "llama-server" else 8188
+    m.params = []
+    return m
+
+
+def gen_with(tmp: str, post, **kw) -> dict:
+    with mock.patch.object(imagegen, "_out_dir", lambda: Path(tmp)), \
+            mock.patch.object(imagegen, "_post", post), \
+            mock.patch.object(imagegen, "gpu_turn", lambda *a, **k2: turn_ctx()):
+        return imagegen.generate(**kw)
+
+
 def main() -> int:
-    tmp = Path(tempfile.mkdtemp(prefix="img-"))
-    registry.configure({"work_dir": str(tmp), "extra_roots": [], "access": "full"})
+    tmp = tempfile.mkdtemp(prefix="gen-")
 
-    print("— 工具注册 —")
-    for name in ("image_generate", "image_edit"):
-        t = registry.REGISTRY.get(name)
-        ok(t is not None, f"{name} 已注册", name)
-        if t:
-            ok(t.group == "image", f"{name} 归 image 组", t.group)
-            ok(t.mode == "exec", f"{name} 是 exec 档", t.mode)
+    print("— 注册：老外部插件位已退场，内置的接手 —")
+    load_builtin()
+    t = registry.REGISTRY.get("image_generate")
+    ok(t is not None, "image_generate 已注册")
+    ok(t is not None and t.func.__module__ == "core.tools.media.genimg",
+       "注册的是内置那一份（不是 tools/ 下的插件）",
+       getattr(getattr(t, "func", None), "__module__", ""))
+    ok(not any((ROOT / "tools" / "image").glob("*.py")), "旧 tools/image 已删（不留 .py）")
+    ok(t is not None and t.mode == "write", "write 档（本域 caps 含 write）")
 
-    print("— 命令行拼装 —")
-    argv = imagegen._build_argv("一只猫", "", "", 768, 1360, 6, 1.0, -1, "", 1.0)
-    ok("--prompt" in argv and argv[argv.index("--prompt") + 1] == "一只猫", "提示词落 -p")
-    ok("--width" in argv and argv[argv.index("--width") + 1] == "768", "宽落下")
-    ok("--height" in argv and argv[argv.index("--height") + 1] == "1360", "高落下")
-    ok("--steps" in argv, "步数落下")
-    ok("--cfg" in argv, "CFG 落下")
-    ok("--seed" in argv, "种子落下")
-    ok("--negative" not in argv, "空负向不传")
-    ok("--init-image" not in argv, "文生图不传参考图")
-    ok("--lora" not in argv, "空 LoRA 不传目录标签")
+    print("— 参数归一：0 就听引擎的，给了就听请求的 —")
+    post = mock.Mock(return_value={"images": [b64(png_bytes())]})
+    res = gen_with(tmp, post, prompt="一颗苹果")
+    sent = post.call_args[0][1]
+    ok((res["w"], res["h"]) == (512, 512), "默认尺寸来自 manifest", (res["w"], res["h"]))
+    ok(sent["steps"] == 4, "默认 4 步（H3 蒸馏版）", sent.get("steps"))
+    ok("seed" not in sent, "没给种子就不传（让引擎随机）")
 
-    ref = tmp / "ref.png"
-    ref.write_bytes(b"x")
-    argv = imagegen._build_argv("改成雨天", "模糊", str(ref), 0, 0, 8, 1.0, 42,
-                                "cat", 0.8)
-    ok(argv[argv.index("--init-image") + 1] == str(ref), "参考图落 -i")
-    ok(argv[argv.index("--negative") + 1] == "模糊", "负向落下")
-    ok(argv[argv.index("--seed") + 1] == "42", "固定种子落下")
-    ok(argv[argv.index("--lora") + 1] == "cat", "LoRA 名落下")
-    ok(argv[argv.index("--lora-weight") + 1] == "0.8", "LoRA 权重落下")
-    ok("--width" not in argv and "--height" not in argv, "尺寸给 0 时不传（用引擎默认）")
+    post = mock.Mock(return_value={"images": [b64(png_bytes())]})
+    res = gen_with(tmp, post, prompt="横图", width=768, height=432, steps=6, cfg=2.5)
+    sent = post.call_args[0][1]
+    ok((res["w"], res["h"]) == (768, 432), "请求级宽高生效", (res["w"], res["h"]))
+    ok(sent["cfg_scale"] == 2.5 and sent["steps"] == 6, "cfg/步数按请求走", sent)
 
-    print("— 产物路径解析 —")
-    out = "采样中…\nOUTPUT: D:\\AI-Models\\sd-shell\\outputs\\h3-image\\a.png\n"
-    ok(imagegen._pick_output(out) == r"D:\AI-Models\sd-shell\outputs\h3-image\a.png",
-       "末段 OUTPUT 行取得到", imagegen._pick_output(out))
-    ok(imagegen._pick_output("没有产物行") == "", "找不到返回空串")
+    print("— 多张：种子要岔开，文件不能互相盖 —")
+    post = mock.Mock(return_value={"images": [b64(png_bytes())]})
+    res = gen_with(tmp, post, prompt="三张", seed=7, count=3)
+    seeds = [c[0][1]["seed"] for c in post.call_args_list]
+    ok(seeds == [7, 8, 9], "同一次连出，种子逐个 +1", seeds)
+    names = [Path(p).name for p in res["paths"]]
+    ok(len(names) == len(set(names)) == 3, "三张落在三个文件上", names)
+    ok(all(Path(p).is_file() for p in res["paths"]), "文件真的写下去了")
 
-    print("— 闸门拦截（不起进程）—")
-    ok("不能为空" in imagegen.image_generate("   "), "空提示词被拦")
-    ok("不存在" in imagegen.image_edit(str(tmp / "没有.png"), "改一下"), "参考图不存在被拦")
+    print("— 图怎么解：base64 / data-url / 坏数据 —")
+    raw = png_bytes()
+    ok(imagegen._one_image({"images": [b64(raw)]}) == raw, "裸 base64 解得开")
+    ok(imagegen._one_image({"images": ["data:image/png;base64," + b64(raw)]}) == raw,
+       "data-url 前缀被剥掉")
+    for bad in ({"images": []}, {"images": ["@@@not base64@@@"]}):
+        try:
+            imagegen._one_image(bad)
+            ok(False, f"坏数据应报错 {bad}")
+        except imagegen.ImageError:
+            ok(True, "坏数据报 ImageError（不写半截文件）")
+
+    print("— 空提示词：起引擎之前就拦住 —")
+    turn = mock.Mock(side_effect=lambda *a, **k: turn_ctx())
+    with mock.patch.object(imagegen, "gpu_turn", turn):
+        try:
+            imagegen.generate("   ")
+            ok(False, "空提示词应报错")
+        except imagegen.ImageError:
+            ok(True, "空提示词报 ImageError")
+    ok(turn.call_count == 0, "空提示词时一次都没去碰引擎", turn.call_count)
+
+    print("— 单卡轮转：停大模型 → 起出图 → 出完关掉 → 拉回大模型 —")
+    # 引擎"在不在跑"要跟着 start/stop 真变化，否则测不到「出完把引擎关掉」这一刀
+    running = {"sd-server": False, "boot_ok": True}
+    host = mock.Mock()
+
+    def _alive(name):
+        return bool(running.get(name, False))
+
+    def _start(name):
+        if name == "sd-server":
+            if not running["boot_ok"]:
+                return {"ok": False, "error": "退出码 1"}
+            running[name] = True
+        return {"ok": True}
+
+    def _stop(name):
+        running[name] = False
+
+    host.alive.side_effect = _alive
+    host.start.side_effect = _start
+    host.stop.side_effect = _stop
+    host.running.side_effect = lambda: [n for n in ("llama-server", "sd-server") if running.get(n)]
+    resumed = []
+
+    def _record_resume(names, lock_held=False):
+        resumed.append(list(names))
+        return [{"name": n, "ok": True, "error": ""} for n in names]
+
+    patches = [
+        mock.patch.object(imagegen.EngineHost, "instance", classmethod(lambda cls: host)),
+        mock.patch.object(imagegen, "manifest", fake_manifest),
+        mock.patch.object(imagegen, "_resume_async", lambda names: resumed.append(list(names))),
+        mock.patch.object(imagegen, "_resume", _record_resume),
+    ]
+    for p in patches:
+        p.start()
     try:
-        imagegen.image_edit("D:\\Windows\\not-exist.png", "改")
-        ok(False, "越界路径应被闸门拦")
-    except PermissionError:
-        ok(True, "越界路径抛闸门错误")
-    except Exception as e:  # noqa: BLE001
-        ok(False, "越界抛的是闸门错误", f"{type(e).__name__}: {e}")
+        # llm 在跑，出图引擎不在
+        running["llama-server"] = True
+        with imagegen.gpu_turn("sd-server") as info:
+            ok(info["paused"] == ["llama-server"], "进临界区前把 llm 停了", info["paused"])
+            ok(running["sd-server"] is True, "临界区里出图引擎在跑")
+        ok(running["sd-server"] is False, "出完把出图引擎关了（显存还回去）")
+        ok(running["llama-server"] is False, "llm 此刻是真停的（后台线程才拉）")
+        ok(resumed == [["llama-server"]], "出完把 llm 丢给后台拉回", resumed)
 
-    print("— 链路不在位降级（sd-shell 缺失返回人话，不起进程）—")
-    orig_py, orig_cli = imagegen.SD_PY, imagegen.SD_CLI
-    imagegen.SD_PY = tmp / "no" / "py.exe"
-    imagegen.SD_CLI = tmp / "no" / "cli.py"
-    try:
-        msg = imagegen.image_generate("一只猫")
-        ok("链路不在位" in msg, "sd-shell 缺失返回人话", msg[:60])
+        resumed.clear()
+        running["llama-server"] = True
+        try:
+            with imagegen.gpu_turn("sd-server"):
+                raise RuntimeError("出图炸了")
+        except RuntimeError:
+            pass
+        ok(resumed == [["llama-server"]], "出图中途报错，llm 照样拉回来", resumed)
+
+        resumed.clear()
+        running["llama-server"] = True
+        running["boot_ok"] = False
+        try:
+            with imagegen.gpu_turn("sd-server"):
+                pass
+            ok(False, "引擎起不来应报错")
+        except imagegen.ImageError as e:
+            ok("退出码 1" in str(e), "引擎起不来说明原因", str(e)[:60])
+        ok(resumed == [["llama-server"]],
+           "引擎起不来也把 llm 还回去（同步拉，不等后台）", resumed)
+
+        running["boot_ok"] = True
+        running["sd-server"] = True
+        host.start.reset_mock()
+        with imagegen.gpu_turn("sd-server"):
+            pass
+        ok(("sd-server" not in [c[0][0] for c in host.start.call_args_list]),
+           "引擎已在跑就不重复起")
+
+        # 「留着引擎」这条得分开验：有大模型要拉回时不许留（一张卡装不下两个），
+        # 没有大模型时才真留——不然下一张还要再等 170 秒加载。
+        running["llama-server"] = True
+        running["sd-server"] = False
+        resumed.clear()
+        with imagegen.gpu_turn("sd-server", keep=True) as info:
+            ok(info["kept"] is False and info["keep_denied"] is True,
+               "有大模型要拉回时，keep 被否掉", info)
+        ok(running["sd-server"] is False, "否掉 keep 时引擎照样关")
+
+        running["llama-server"] = False
+        running["sd-server"] = False
+        with imagegen.gpu_turn("sd-server", keep=True) as info:
+            ok(info["kept"] is True, "没大模型要拉回时，keep 真留下引擎", info)
+        ok(running["sd-server"] is True, "引擎留着（下一张不用重新加载）")
     finally:
-        imagegen.SD_PY, imagegen.SD_CLI = orig_py, orig_cli
+        for p in patches:
+            p.stop()
 
-    print("— 成功路径：桩掉起进程，产物附上 —")
-    prod = tmp / "made.png"
-    prod.write_bytes(b"\x89PNG\r\n\x1a\n")
-    orig_run = imagegen._run_cli
-    imagegen._run_cli = lambda argv, timeout: (0, f"OUTPUT: {prod}")
-    try:
-        msg = imagegen.image_generate("一只猫")
-        ok("完成" in msg and str(prod) in msg, "成功回产物路径", msg)
-        ok("attach:att://" in msg, "产物附给模型看了", msg)
-    finally:
-        imagegen._run_cli = orig_run
+    print("— 状态：说得出「为什么不能出图」 —")
+    with mock.patch.object(imagegen, "manifest", lambda name="": None):
+        st = imagegen.status()
+    ok(not st["ok"] and "没有 sd-server" in st["why"], "没装就直说没装", st["why"])
+    m = mock.Mock(kind="image", port=0, params=[])
+    with mock.patch.object(imagegen, "manifest", lambda name="": m):
+        st = imagegen.status()
+    ok(not st["ok"] and "端口" in st["why"], "没端口也算不能出", st["why"])
 
-    print("— 失败路径：退出码非 0 回尾部日志 —")
-    imagegen._run_cli = lambda argv, timeout: (1, "ERR: 引擎退出码 1\nsome error")
-    try:
-        msg = imagegen.image_generate("一只猫")
-        ok("失败" in msg and "some error" in msg, "失败带回尾部日志", msg)
-    finally:
-        imagegen._run_cli = orig_run
+    # 孤儿引擎：宿主不知道它，但端口占着（上次壳被强杀留下的）——要说出来，
+    # 不能说「能出图」然后绑不上端口、或者默认它没占显存。
+    m2 = mock.Mock(kind="image", port=8189, params=[])
+    host_free = mock.Mock()
+    host_free.alive.return_value = False
+    with mock.patch.object(imagegen, "manifest", lambda name="": m2), \
+            mock.patch.object(imagegen, "_listening", lambda p, timeout=0.35: True), \
+            mock.patch.object(imagegen.EngineHost, "instance", classmethod(lambda cls: host_free)):
+        st = imagegen.status()
+    ok(not st["ok"] and st["stray"] is True, "端口被孤儿占着要认出来", st)
+    ok("占着" in st["why"] and "显存" in st["why"], "并且说清后果（大模型起不来）", st["why"])
+    with mock.patch.object(imagegen, "manifest", lambda name="": m2), \
+            mock.patch.object(imagegen, "_listening", lambda p, timeout=0.35: False), \
+            mock.patch.object(imagegen.EngineHost, "instance", classmethod(lambda cls: host_free)):
+        st = imagegen.status()
+    ok(st["ok"] and st["stray"] is False, "端口没人听就算正常", st)
 
-    registry.set_perm(registry.perm().with_work_dir(OLD_WORK))   # 还原：S7b-5 换快照
+    print("— 回执：产物标记 + 为什么慢 + 卡去哪了 —")
+    fake = {"ok": True, "paths": ["C:/x/a.png", "C:/x/a-2.png"], "count": 2,
+            "w": 512, "h": 512, "steps": 4, "cfg": 1.0, "engine": "sd-server",
+            "seconds": 172.0, "paused": ["llama-server"], "kept": False, "keep_denied": True}
+    with mock.patch.object(imagegen, "status", lambda **k: {"ok": True, "why": ""}), \
+            mock.patch.object(imagegen, "generate", lambda *a, **k: fake), \
+            mock.patch("core.tools.media.genimg.os.path.getsize", lambda p: 1000):
+        out = genimg.image_generate("苹果", count=2)
+    arts = [ln[8:] for ln in out.splitlines() if ln.startswith("__ART__ ")]
+    ok(arts == ["C:/x/a.png", "C:/x/a-2.png"], "两张都出了产物行", arts)
+    ok("首次加载权重" in out, "慢的时候说清是首加载")
+    ok("llama-server" in out, "交代大模型被停过、已拉回")
+    ok("512×512" in out, "回执写明尺寸")
+
+    with mock.patch.object(imagegen, "status", lambda **k: {"ok": False, "why": "没装"}):
+        ok("出不了图" in genimg.image_generate("苹果"), "引擎不可用给人话，不抛栈")
+
+    def boom(*a, **k):
+        raise imagegen.ImageError("连不上出图引擎")
+    with mock.patch.object(imagegen, "status", lambda **k: {"ok": True, "why": ""}), \
+            mock.patch.object(imagegen, "generate", boom):
+        out = genimg.image_generate("苹果")
+    ok("连不上出图引擎" in out and "__ART__" not in out, "失败回一句人话、不出产物行", out[:60])
+
     print(f"\n{PASS} 过 / {FAIL} 挂")
     return 1 if FAIL else 0
 
