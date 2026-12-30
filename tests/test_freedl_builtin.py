@@ -7,6 +7,7 @@
 import importlib.util
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -95,6 +96,77 @@ if fd.ping():
     ok(dt < 3.0, "而且没再拉一个进程（%.2fs）" % dt)
 else:
     print("  --  服务当前没起，跳过幂等这一条（自启另有实测）")
+
+print("— 目录自愈（不靠环境变量）—")
+import importlib                                                    # noqa: E402
+
+sys.path.insert(0, fd.INNER_APP)
+import job as fjob                                                  # noqa: E402
+
+# 抹掉壳传的那两个变量，模拟「打包成 exe 单跑」和「手工从 app 起」这两条路：
+# 它们以前会静默读一份不存在的 config.json → 全默认 → 模型下到系统盘（本机踩过）。
+_saved_env = {k: os.environ.pop(k, None) for k in ("FREEDL_DATA", "FREEDL_ROOT")}
+importlib.reload(fjob)
+eq(os.path.abspath(fjob.BASE), os.path.abspath(fd.INNER_DATA), "没设环境变量也认出数据目录")
+eq(os.path.abspath(fjob.ROOT), os.path.abspath(fd.INNER_ENGINE), "也认出引擎目录（POT/yt-dlp 靠它）")
+eq(os.path.abspath(fjob.HOST), os.path.abspath(ROOT), "认出宿主根")
+ok(bool(fjob.pot_exe()), "POT 可执行文件按引擎目录找得到")
+for _k, _v in _saved_env.items():                                   # 还原，别影响后面几节
+    if _v is not None:
+        os.environ[_k] = _v
+
+print("— 模型落点规则 —")
+eq(os.path.abspath(fjob.model_root({})), os.path.join(os.path.abspath(ROOT), "models"),
+   "配置留空 → 落壳内 models")
+eq(os.path.abspath(fjob.model_root({"hf_dir": os.path.join("Z:", "nope", "models")})),
+   os.path.join(os.path.abspath(ROOT), "models"), "配了个不存在的盘 → 回退壳内")
+eq(os.path.abspath(fjob.model_root({"hf_dir": os.path.abspath(fd.INNER_DATA)})),
+   os.path.abspath(fd.INNER_DATA), "配了个能用的位置 → 就用它，不硬改")
+
+print("— 分片模型算不算「下好了」—")
+import hf as fhf                                                    # noqa: E402
+
+_shard = tempfile.mkdtemp(prefix="freedl-shard-")
+_repo = "Foo/Bar-GGUF"
+_sub = os.path.join(_shard, "Foo__Bar-GGUF")
+os.makedirs(_sub)
+_parts = ["m-00001-of-00002.gguf", "m-00002-of-00002.gguf"]
+_entry = {"path": "m", "size": 300, "parts": _parts}
+_scfg = {"hf_auto_dir": True, "hf_dir": _shard, "download_dir": _shard}
+
+_st = fhf.local_state(_scfg, _repo, _entry)
+eq((_st["exists"], _st["done"], _st["size"]), (False, False, 0), "一片都没有：没齐")
+
+with open(os.path.join(_sub, _parts[0]), "wb") as fpp:
+    fpp.write(b"x" * 100)
+_st = fhf.local_state(_scfg, _repo, _entry)
+eq((_st["exists"], _st["done"], _st["size"]), (False, False, 100),
+   "只下一片：认得出那 100 字节，仍算没齐")
+
+with open(os.path.join(_sub, _parts[1]), "wb") as fpp:
+    fpp.write(b"x" * 200)
+_st = fhf.local_state(_scfg, _repo, _entry)
+eq((_st["exists"], _st["done"], _st["size"]), (True, True, 300), "两片齐了：exists/done 都为真")
+
+with open(os.path.join(_sub, _parts[1]), "wb") as fpp:
+    fpp.write(b"x" * 50)
+_st = fhf.local_state(_scfg, _repo, _entry)
+eq((_st["exists"], _st["done"]), (True, False), "第二片短了一截：在，但不算齐")
+
+_flat = tempfile.mkdtemp(prefix="freedl-flat-")
+for _p in _parts:
+    with open(os.path.join(_flat, _p), "wb") as fpp:
+        fpp.write(b"x" * 150)
+_st = fhf.local_state(_scfg, "Foo/Baz-GGUF", _entry, flat_root=_flat)
+eq((_st["exists"], _st["done"]), (True, True), "新仓库还没归档：平铺在下载目录的那份认得出来")
+
+# 归档处留了半截、平铺处是完整的（升级前下过一回的场景）：该认平铺那份
+_st = fhf.local_state(_scfg, _repo, _entry, flat_root=_flat)
+eq((_st["exists"], _st["done"], _st["size"]), (True, True, 300),
+   "归档处残缺、平铺处完整：取更全的那份")
+
+shutil.rmtree(_shard, ignore_errors=True)
+shutil.rmtree(_flat, ignore_errors=True)
 
 print("\nFreeDL 内置结构测试 %d/%d" % (N[1], N[0]))
 sys.exit(0 if N[1] == N[0] else 1)

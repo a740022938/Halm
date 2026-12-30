@@ -42,7 +42,9 @@ def main():
     cfg["work_dir"] = str(work)
     cfg["access"] = "full"
     tools.configure(cfg)
-    tools.load_all()
+    tools.load_builtin()                    # 先只装内置：这一刻表里还没有 tools/ 下的用户工具
+    n_builtin = len(registry.REGISTRY)      # 留个数给第 19 节核 —— 用户工具不能算进这个数
+    tools.load_all()                        # 再把 tools/ 下的用户工具（出图、视频）补上
 
     # ---- 1. Word：跨 run 的段落替换，格式跟着原来那段走 ----
     print("1. .docx 段落替换")
@@ -416,7 +418,9 @@ def main():
     check("自检没有把 doc_patch 当成空账本", v["ok"] and any("在" in x for x in v["lines"]), v["lines"])
     from core.agent import Agent
     check("产物卡登记了 doc_patch", "doc_patch" in Agent.ARTIFACT_ARGS, list(Agent.ARTIFACT_ARGS))
-    check("内置工具数到 87", len(registry.REGISTRY) == 87, len(registry.REGISTRY))
+    # 数的是「内置」这一层，不含 tools/ 下的用户工具：出图、视频这些是随需求加的，
+    # 拿「内置+用户」的总数当固定值，加一个功能就红一次，而红的原因和这条测试毫无关系。
+    check("内置工具数到 85", n_builtin == 85, n_builtin)
     from core.toolnames import ZH
     check("中文名叫改文档", ZH.get("doc_patch") == "改文档", ZH.get("doc_patch"))
 

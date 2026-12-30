@@ -255,6 +255,50 @@ def local_dest(cfg, repo, path, override=None):
     return os.path.join(override or cfg.get("download_dir") or "", os.path.basename(rel))
 
 
+def local_state(cfg, repo, entry, override=None, flat_root=""):
+    """这份仓库文件在本机到底有没有、齐不齐。
+
+    分片仓库（GGUF 常见 3~12 片）真正落盘的是 part 名，而仓库页给的 path 是
+    合并后的基名——照基名去 isfile 永远找不到，于是「下完了界面还显示未下载」。
+    这里按 part 逐个查，用总字节数对仓库声明的大小判齐：少一片、少一截都算没齐。
+
+    flat_root 传下载目录时，顺带认一下老版本（回退 yt-dlp）平铺在哪的情况。
+    """
+    names = [p for p in (entry.get("parts") or []) if p] or [entry.get("path") or ""]
+
+    def scan(paths):
+        got, missing = 0, 0
+        for p in paths:
+            try:
+                got += os.path.getsize(p)
+            except OSError:
+                missing += 1
+        return got, missing
+
+    paths = [local_dest(cfg, repo, p, override) for p in names]
+    got, missing = scan(paths)
+    used = paths
+    if flat_root:
+        # 老版本回退 yt-dlp 时会把文件平铺进下载目录。两处都可能有一份残缺，
+        # 判据不是「这边有没有」，而是「谁更接近满额」——否则归档处留半截、
+        # 平铺处是完整的，照样会被判成没下完。
+        flat = [os.path.join(flat_root, os.path.basename(p)) for p in names]
+        fgot, fmissing = scan(flat)
+        if fmissing < missing or (fmissing == missing and fgot > got):
+            got, missing, used = fgot, fmissing, flat
+
+    expect = int(entry.get("size") or 0)
+    exists = missing == 0
+    return {
+        "exists": exists,
+        "size": got,
+        "done": bool(exists and expect and got >= expect),
+        "path": os.path.dirname(used[0]) if len(used) > 1 else used[0],
+        "paths": used,
+        "parts": len(entry.get("parts") or []),
+    }
+
+
 def _sha_from_entry(entry):
     """HF 的 LFS 文件才有真 sha256；普通小文件的 oid 是 git sha1，不能用。"""
     lfs = entry.get("lfs") or {}

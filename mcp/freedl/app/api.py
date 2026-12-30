@@ -507,28 +507,13 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": msg, "files": []})
             return
 
-        # 本地是否已有：落点由 hf.local_dest 统一算，和 native_download 同一份规则
+        # 本地是否已有：落点 + 分片判断都收在 hf.local_state 里，和 native_download 同一份规则。
+        # 以前这里只按仓库页给的合并基名 isfile，分片模型下完也永远查不到。
         cfg = job.load_cfg()
         auto = cfg.get("hf_auto_dir", True)
         dl_dir = cfg.get("download_dir") or ""
         for f in res.get("files") or []:
-            dest = hf.local_dest(cfg, repo, f["path"])
-            try:
-                has = os.path.isfile(dest)
-                got = os.path.getsize(dest) if has else 0
-            except Exception:
-                has, got = False, 0
-            if not has and auto:
-                # 老版本回退 yt-dlp 时会把小文件平铺在下载目录，这里认一下
-                flat = os.path.join(dl_dir, f["name"])
-                try:
-                    if os.path.isfile(flat):
-                        dest, has, got = flat, True, os.path.getsize(flat)
-                except Exception:
-                    pass
-            f["local"] = {"exists": has, "size": got,
-                          "done": bool(has and f["size"] and got >= f["size"]),
-                          "path": dest}
+            f["local"] = hf.local_state(cfg, repo, f, flat_root=dl_dir if auto else "")
         self._json(res)
 
     # ------------------------------------------------------------------------- #

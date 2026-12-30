@@ -64,6 +64,11 @@ def _die(msg):
 def main():
     # 1. 加载配置
     cfg = job.load_cfg()
+    # 配置从哪来的要说清：读不到时以前是静默走默认值（模型会悄悄落到系统盘），
+    # 现在至少让人一眼看见「我用的不是你以为的那份配置」。
+    print("配置: %s%s" % (job.CONFIG_PATH,
+                          "" if os.path.isfile(job.CONFIG_PATH) else "（没有这份文件，全部按默认值跑）"),
+          flush=True)
 
     # 2. 初始化数据库
     db.init()

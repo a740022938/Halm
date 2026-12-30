@@ -9,6 +9,10 @@ data/*
 # 但流程是用户资产，要进库
 !data/flows
 
+# 模型权重（几十 G 级，按需下载）：库只留「有哪些模型」的清单，不装文件本身。
+# 只锚根，别把 core/models 之类的代码包也吞掉。
+/models/
+
 # 配置里有 api_key，不进库；模板看 defaults.json
 config/config.json
 config/*.bak*

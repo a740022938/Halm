@@ -24,10 +24,41 @@ import urllib.request
 import uuid
 
 CODE = os.path.dirname(os.path.abspath(__file__))          # 代码目录（index.html 在这）
-# 数据目录：壳内副本用 FREEDL_DATA 指到 halm/data/freedl，源码版自己原地
-BASE = os.environ.get("FREEDL_DATA") or CODE
-# 引擎目录：壳内副本用 FREEDL_ROOT 指到 halm/engines/freedl（里面有 tools/yt-dlp.exe）
-ROOT = os.environ.get("FREEDL_ROOT") or os.path.dirname(CODE)
+
+
+def _resolve_dirs(code):
+    """定准「数据目录 / 引擎目录 / 宿主根」，认不出来才退回原地。
+
+    以前只认 FREEDL_DATA / FREEDL_ROOT 两个环境变量，谁启动谁负责设。忘了设
+    不会报错，只会读一份不存在的 config.json → 全部默认值 → 模型落到系统盘的
+    ~/Downloads（本机实测踩过：8.4G 直冲 C 盘，而配置里写好的 hf_dir 根本没被读）。
+    这种"静默走默认"比报错难查得多，所以壳内布局自己认得出来就自己认：
+
+        <宿主>/mcp/freedl/app      ← 这里（code）
+        <宿主>/data/freedl         ← 数据（config.json / freedl.db）
+        <宿主>/engines/freedl      ← 引擎（tools/yt-dlp.exe、tools/pot…）
+
+    顺序：显式环境变量 > 认壳内布局 > 源码独立版原地。
+    """
+    env_data = (os.environ.get("FREEDL_DATA") or "").strip()
+    env_root = (os.environ.get("FREEDL_ROOT") or "").strip()
+    if env_data or env_root:
+        return env_data or code, env_root or os.path.dirname(code), ""
+
+    host = os.path.dirname(os.path.dirname(os.path.dirname(code)))   # app → freedl → mcp → 宿主
+    data = os.path.join(host, "data", "freedl")
+    engine = os.path.join(host, "engines", "freedl")
+    if os.path.isdir(data) or os.path.isdir(engine):
+        try:
+            os.makedirs(data, exist_ok=True)      # 数据目录可以按需建；引擎目录不能乱造
+        except OSError:
+            pass
+        return data, engine, host
+    return code, os.path.dirname(code), ""
+
+
+# 数据目录 / 引擎目录 / 宿主根（独立版时 HOST 为空串：不替人猜模型该放哪）
+BASE, ROOT, HOST = _resolve_dirs(CODE)
 CONFIG_PATH = os.path.join(BASE, "config.json")
 IS_WIN = os.name == "nt"
 CREATE_NO_WINDOW = 0x08000000 if IS_WIN else 0
@@ -77,6 +108,20 @@ PIP_INDEX = "https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple"
 CFG_LOCK = threading.RLock()
 
 
+def model_root(cfg=None):
+    """模型落盘根：配了能用的就用，否则按壳的布局给 <宿主>/models。
+
+    规则单独留一份，是为了能被测到——塞在 load_cfg 里只能测「本次读出来是什么」，
+    测不到「换台机器/配置留空时该是什么」，而那正是会出事的那个分支。
+    宿主都认不出来（源码独立版）就给空串，让调用方回退下载目录，不替人猜盘符。
+    """
+    cfg = cfg or {}
+    hd = (cfg.get("hf_dir") or "").strip()
+    if hd and os.path.isdir(os.path.dirname(hd) or hd):
+        return hd
+    return os.path.join(HOST, "models") if HOST else ""
+
+
 def load_cfg():
     with CFG_LOCK:
         cfg = dict(DEFAULT_CFG)
@@ -89,6 +134,7 @@ def load_cfg():
         parent = os.path.dirname(d) if d else ""
         if not d or not parent or not os.path.isdir(parent):
             cfg["download_dir"] = DEFAULT_CFG["download_dir"]
+        cfg["hf_dir"] = model_root(cfg)
         fd = cfg.get("ffmpeg_dir") or ""
         if fd and not os.path.isfile(os.path.join(fd, "ffmpeg.exe" if IS_WIN else "ffmpeg")):
             cfg["ffmpeg_dir"] = ""
