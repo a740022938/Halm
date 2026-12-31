@@ -108,7 +108,8 @@ $ExeName = Split-Path $ExeFull -Leaf
 $vms = (& $VBox list vms 2>&1) -join "`n"
 if ($vms -notmatch [regex]::Escape("`"$VmName`"")) { Die "虚拟机 $VmName 没注册（用 VBoxManage list vms 看有什么）" }
 
-$snaps = (& $VBox snapshot $VmName list 2>&1) -join "`n"
+# 7.2 的 snapshot list 默认打 "Name: clean (UUID: ...)"，要 --machinereadable 才有 SnapshotName="clean"
+$snaps = (& $VBox snapshot $VmName list --machinereadable 2>&1) -join "`n"
 $hasSnap = $snaps -match [regex]::Escape("SnapshotName=`"$Snapshot`"")
 
 if ($Reset -and -not $hasSnap) {
@@ -175,15 +176,23 @@ $sw.Stop()
 if ($copyCode -ne 0) { Die "copyto 失败（exit=$copyCode），检查目标路径是否已存在同名目录" }
 Say "拷贝完成 $( [math]::Round($sw.Elapsed.TotalSeconds,1) ) s"
 
-$sz = GuestCmd "for %I in (""$GuestExe"") do @echo SIZE=%~zI" -WantStdout
-$guestSize = if ($sz.out -match "SIZE=(\d+)") { [long]$Matches[1] } else { 0 }
+# copyto 一返回就去查大小读到的是 0（客户机那边还没真正落盘），这里轮询到对上为止
 $hostSize = (Get-Item -LiteralPath $ExeFull).Length
+$guestSize = 0
+$szDeadline = (Get-Date).AddSeconds(180)
+while ((Get-Date) -lt $szDeadline) {
+    $sz = GuestCmd "for %I in ($GuestExe) do @echo SIZE=%~zI" -WantStdout
+    $now = if ($sz.out -match "SIZE=(\d+)") { [long]$Matches[1] } else { 0 }
+    $guestSize = $now
+    if ($now -eq $hostSize) { break }
+    Start-Sleep -Seconds 2
+}
 Check "包体完整" ($guestSize -eq $hostSize) "$guestSize / $hostSize 字节"
 
 # ---------------------------------------------------------------- 5. 静默安装
 Step "静默安装（/S）"
 # 先把上一次的日志清掉，这样后面读到的日志一定属于这一次启动
-GuestCmd "if exist `"$Base\data\logs`" rmdir /s /q `"$Base\data\logs`"" | Out-Null
+GuestCmd "if exist $Base\data\logs rmdir /s /q $Base\data\logs" | Out-Null
 
 $sw = [Diagnostics.Stopwatch]::StartNew()
 $inst = GuestRun -GuestExePath $GuestExe -ArgList @("/S") -TimeoutSec $InstallTimeoutSec
@@ -198,7 +207,10 @@ if ($inst.code -ne 0) {
 # ---------------------------------------------------------------- 6. 落地检查
 Step "落地检查"
 
-$exeOk = GuestCmd "if exist `"$Base\Halm.exe`" (echo EXE_OK) else (echo EXE_MISSING)" -WantStdout
+# 铁律：传给客户机的命令里不能出现双引号。PowerShell 会把内嵌引号转成 \"，
+# VBoxManage 原样交给客户机 cmd，于是 \"C:\...\" 一律被判成不存在——全部检查假红。
+# 好在这些路径都没有空格，直接裸写即可；需要计数的改成本机数行数。
+$exeOk = GuestCmd "if exist $Base\Halm.exe (echo EXE_OK) else (echo EXE_MISSING)" -WantStdout
 Check "主程序在位" ($exeOk.out -match "EXE_OK")
 
 $reg = GuestRun -GuestExePath "C:\Windows\System32\reg.exe" -ArgList @("query", "HKCU\Software\Halm", "/v", "Version") -WantStdout
@@ -206,34 +218,37 @@ $regVer = if ($reg.out -match "Version\s+REG_SZ\s+(\S+)") { $Matches[1] } else {
 $wantVer = if ($ExeName -match '(\d+\.\d+\.\d+)') { $Matches[1] } else { "" }
 Check "注册表版本号" ($regVer -eq $wantVer) "注册表 '$regVer' / 文件名 '$wantVer'"
 
-$cfg = GuestCmd "dir /b `"$Base\config`" 2>nul | find /c /v `"`"" -WantStdout
-$cfgCount = if ($cfg.out -match "(\d+)") { [int]$Matches[1] } else { 0 }
+$cfg = GuestCmd "dir /b $Base\config" -WantStdout
+$cfgCount = @($cfg.out -split "`r?`n" | Where-Object { $_.Trim().Length -gt 0 }).Count
 Check "config 文件数" ($cfgCount -ge 4) "$cfgCount 个"
 
-$dirs = GuestCmd "for %D in (data engines models tools var) do @if exist `"$Base\%D`" echo DIR_%D" -WantStdout
+$dirs = GuestCmd "for %D in (data engines models tools var) do @if exist $Base\%D echo DIR_%D" -WantStdout
 $dirOk = @("data", "engines", "models", "tools", "var") | Where-Object { $dirs.out -match "DIR_$_" }
 Check "用户目录建齐" ($dirOk.Count -eq 5) "$($dirOk.Count)/5"
 
-$lnk = GuestCmd "if exist `"C:\Users\$GuestUser\Desktop\Halm.lnk`" (echo LNK_OK) else (echo LNK_MISSING)" -WantStdout
+$lnk = GuestCmd "if exist C:\Users\$GuestUser\Desktop\Halm.lnk (echo LNK_OK) else (echo LNK_MISSING)" -WantStdout
 Check "桌面快捷方式" ($lnk.out -match "LNK_OK")
 
 # ---------------------------------------------------------------- 7. 启动
 Step "启动主程序"
 # 不 wait：GUI 常驻，等它退出等于等到超时
-GuestRun -GuestExePath "$Base\Halm.exe" -ArgList @() -TimeoutSec 15 | Out-Null
-Start-Sleep -Seconds 20
+# 不能直接 GuestRun -GuestExePath 去拉：那是 vsv 服务的子进程，
+# VBoxManage 一到 --timeout 就把它 terminate 掉，进程检查永远抓到 0 个。
+# 走 start 让它脱离这个进程树，cmd 立即返回。
+GuestCmd "start $Base\Halm.exe" | Out-Null
+Start-Sleep -Seconds 25
 
-$proc = GuestCmd "tasklist /FI `"IMAGENAME eq Halm.exe`" /FO CSV /NH 2>nul | find /c /v `"`"" -WantStdout
-$procCount = if ($proc.out -match "(\d+)") { [int]$Matches[1] } else { 0 }
+$proc = GuestCmd "tasklist" -WantStdout
+$procCount = @($proc.out -split "`r?`n" | Where-Object { $_ -match "Halm\.exe" }).Count
 Check "进程常驻" ($procCount -ge 1) "Halm.exe 实例 $procCount 个"
 
-$port = GuestCmd "netstat -ano | findstr :8765" -WantStdout
+$port = GuestCmd "netstat -ano" -WantStdout
 $listening = ($port.out -match ":8765" -and $port.out -match "LISTENING")
 Check "8765 端口监听" $listening
 
 # 日志：本次启动后 logs 下应该只有一个文件
 New-Item -ItemType Directory -Force -Path $LogDump | Out-Null
-$logName = GuestCmd "dir /b `"$Base\data\logs`" 2>nul" -WantStdout
+$logName = GuestCmd "dir /b $Base\data\logs" -WantStdout
 $logFile = ($logName.out -split "`r?`n" | Where-Object { $_ -match '^agent-\d{8}\.log$' } | Select-Object -First 1)
 $bootLine = ""
 if ($logFile) {
@@ -256,13 +271,15 @@ if ($TestUninstall) {
     GuestRun -GuestExePath "$Base\Uninstall.exe" -ArgList @("/S") -TimeoutSec $InstallTimeoutSec | Out-Null
     Start-Sleep -Seconds 12
 
-    $goneExe = GuestCmd "if exist `"$Base\Halm.exe`" (echo STILL) else (echo GONE)" -WantStdout
-    Check "卸载删掉主程序" ($goneExe.out -match "GONE")
+    $goneExe = GuestCmd "if exist $Base\Halm.exe (echo STILL) else (echo GONE)" -WantStdout
+    # 只有「前面确实装上了、卸载后没有」才算过。否则这台机器本来就没装，会空跑出假通过。
+    $installedBefore = ($exeOk.out -match "EXE_OK")
+    Check "卸载删掉主程序" ($installedBefore -and ($goneExe.out -match "GONE")) $(if (-not $installedBefore) { "前面就没装上，这条不算数" } else { "" })
 
-    $keepCfg = GuestCmd "if exist `"$Base\config\config.json`" (echo CFG_KEPT) else (echo CFG_LOST)" -WantStdout
+    $keepCfg = GuestCmd "if exist $Base\config\config.json (echo CFG_KEPT) else (echo CFG_LOST)" -WantStdout
     Check "卸载保留 config 数据" ($keepCfg.out -match "CFG_KEPT")
 
-    $keepDirs = GuestCmd "for %D in (data models engines tools) do @if exist `"$Base\%D`" echo KEPT_%D" -WantStdout
+    $keepDirs = GuestCmd "for %D in (data models engines tools) do @if exist $Base\%D echo KEPT_%D" -WantStdout
     $keptCount = @("data", "models", "engines", "tools") | Where-Object { $keepDirs.out -match "KEPT_$_" }
     Check "卸载保留用户目录" ($keptCount.Count -eq 4) "$($keptCount.Count)/4"
 }
