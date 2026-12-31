@@ -44,6 +44,35 @@ if __name__ == "__main__":
     except Exception as e:        # noqa: BLE001  silent-ok: 观测层起不来不许挡住启动，原因由下面一行出声
         print(f"[warn] 可观测没挂上：{type(e).__name__}: {e}")
 
+    # 单实例（S8-4）：同一个安装目录只许开一份壳。
+    # 位置必须在**这个 venv 子进程**里：上面那段「切 venv 再起一份自己」的父进程
+    # 抢到锁就立刻退出、锁随进程释放，等于没锁。
+    from core.infra import config, home, single
+    if not single.acquire(config.APP_NAME, root=str(home.ROOT)):
+        if single.activate_existing(config.APP_NAME):
+            print(f"{config.APP_NAME} 已经在运行，已把它切到前台")
+        else:
+            print(f"{config.APP_NAME} 已经在运行（同一目录只开一份）。"
+                  f"确实要再开一份：设 HALM_ALLOW_MULTI=1")
+        sys.exit(0)
+
+    # 出厂重置（S8-7）：设置里点过「恢复出厂」，当时只挂了号就退出——壳那会儿正
+    # 占着会话库、日志、浏览器档案，Windows 上删不掉自己开着的东西。
+    # 这里有三个「必须」：必须在单实例锁**之后**（不能和另一份壳抢同一个 data/）、
+    # 必须在日志开文件**之前**（否则当天的 agent-*.log 还开着，清完剩一条假日志）、
+    # 必须在界面**之前**（会话列表一开始就该是空的）。
+    try:
+        from core import factory
+        from core.infra import logging as runlog
+        if factory.pending():
+            _r = factory.apply_pending(log=print)
+            try:
+                runlog.log("[出厂重置] " + _r.get("summary", ""))
+            except Exception:     # noqa: BLE001  silent-ok: 记不上这条也不许把已经清好的事反过来搞坏
+                pass
+    except Exception as e:        # noqa: BLE001  silent-ok: 清不掉不许挡住起壳，理由由下面一行出声
+        print(f"[warn] 出厂重置没做完：{type(e).__name__}: {e}")
+
     # 诊断底座（S7o-1）：启动横幅 + 未捕获异常钩子 + 清过期日志。
     # 要赶在起界面之前装——起界面过程里崩的那些栈也得留下痕迹。
     # 打包态没有控制台，默认异常处理等于「什么都不留」，用户只看到窗口一闪。
@@ -61,18 +90,6 @@ if __name__ == "__main__":
         qInstallMessageHandler(runlog.qt_message)
     except Exception as e:        # noqa: BLE001  silent-ok: 同上，Qt 告警接不上不许影响起壳
         print(f"[warn] Qt 告警没接进日志：{type(e).__name__}: {e}")
-
-    # 单实例（S8-4）：同一个安装目录只许开一份壳。
-    # 位置必须在**这个 venv 子进程**里：上面那段「切 venv 再起一份自己」的父进程
-    # 抢到锁就立刻退出、锁随进程释放，等于没锁。
-    from core.infra import config, home, single
-    if not single.acquire(config.APP_NAME, root=str(home.ROOT)):
-        if single.activate_existing(config.APP_NAME):
-            print(f"{config.APP_NAME} 已经在运行，已把它切到前台")
-        else:
-            print(f"{config.APP_NAME} 已经在运行（同一目录只开一份）。"
-                  f"确实要再开一份：设 HALM_ALLOW_MULTI=1")
-        sys.exit(0)
 
     from ui.shell.main_window import main
 

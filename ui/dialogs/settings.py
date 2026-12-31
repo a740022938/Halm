@@ -433,14 +433,22 @@ class SettingsDialog(QDialog):
         self.mcp_changed = False
         # --- 存储页：只回答「占了多少、能不能清」，清的是删会话后没人认领的附件 ---
         # 放在最后一页：它是低频维护，不该抢「模型」那页的位置。
+        # S8-7 起这一页多了「重置」一块（两颗按钮、两段说明），600 高的窗口放不下了，
+        # 跟「模型」页一个口径：整页可滚，卡片自己不滚。
         self.storage_page = StoragePanel()
+        page_storage = QScrollArea()
+        page_storage.setObjectName("settingsScroll")
+        page_storage.setWidgetResizable(True)
+        page_storage.setFrameShape(QFrame.NoFrame)
+        page_storage.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        page_storage.setWidget(self.storage_page)
         # --- 浏览器页：按需装、随时卸。壳里不带那 400MB，开关就在这一页 ---
         self.browser_page = BrowserPanel()
         self.tabs.addTab(page_model, "模型")
         self.tabs.addTab(self.tools_page, "工具")
         self.tabs.addTab(self.plug_page, "第三方插件应用")
         self.tabs.addTab(self.browser_page, "浏览器")
-        self.tabs.addTab(self.storage_page, "存储")
+        self.tabs.addTab(page_storage, "存储")
         # 标题跟随当前页签：直达插件页时，窗口名别还停在「设置」
         self.tabs.currentChanged.connect(self._sync_title)
         self._sync_title()

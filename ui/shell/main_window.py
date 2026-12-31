@@ -435,7 +435,10 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
             searxng.stop(self.cfg)
         except Exception:                 # noqa: BLE001  关窗口别为了它报错
             pass
-        self._save_session()
+        # 出厂重置要退的这一下别再把会话写回盘：那份马上就会被清掉，
+        # 写了等于给「新机器」多塞一条旧记录。（S8-7）
+        if not getattr(self, "_factory_resetting", False):
+            self._save_session()
         if getattr(self, "tray", None):
             self.tray.hide()
         super().closeEvent(event)

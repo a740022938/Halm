@@ -14,8 +14,9 @@
 """
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
+from PySide6.QtWidgets import (QApplication, QCheckBox, QLabel, QMessageBox,
+                               QVBoxLayout, QWidget)
 
 from core import attach, profile
 from core.infra import config, diag, store
@@ -55,8 +56,30 @@ def _label(text: str, name: str = "muted") -> QLabel:
     return lb
 
 
+class _FactoryReset(QThread):
+    """备份 + 挂号。几百 MB 要压一阵，压在界面线程里就是「点了没反应」。
+
+    它**不删东西**——只备份、只写 pending 标记；真删在下次启动、界面之前。
+    """
+
+    done = Signal(dict)
+
+    def run(self) -> None:
+        from core import factory
+        try:
+            self.done.emit(factory.reset_all())
+        except Exception as e:               # noqa: BLE001
+            self.done.emit({"ok": False, "why": f"{type(e).__name__}: {e}"})
+
+
 class StoragePanel(QWidget):
     """设置页第四页「存储」。"""
+
+    # 出厂重置已经备份好并挂了号——壳该收摊了（真删在下次启动第一件事）。
+    # 为什么由外面收：壳退出要停引擎、停手机服务、落配置，那是主窗口的活。
+    factory_reset = Signal()
+    # 恢复默认设置：一次快操作，主窗口直接做，做完把设置对话框关掉。
+    reset_settings = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -174,9 +197,52 @@ class StoragePanel(QWidget):
         c3.add(self.lverdict)
         lay.addWidget(c3)
 
+        # ---------- 重置 ----------
+        # 两颗按钮的差别只有一句：**要不要连记录一起丢**。
+        # 默认那颗只动 config.json（密钥/窗口/权限目录/手机端开关回到刚装上时的样子），
+        # 会话、附件、登录态、下载历史一个字节不碰；出厂那颗等于换台新电脑。
+        # 都不背着人做事：默认那颗要重开程序才生效（界面上直接说），
+        # 出厂那颗先备份、再退出，真清发生在下次启动、界面之前。
+        c4 = kit.Card("重置", "两颗按钮的差别只有一句：要不要连记录一起丢。"
+                            "「恢复默认设置」只动设置——服务商与密钥、窗口、权限目录、"
+                            "手机端开关回到刚装上时的样子，会话、附件、浏览器登录态、"
+                            "下载历史一个不动。「恢复出厂设置」等于换台新电脑：那些全清，"
+                            "配置也一起清。两颗都不背着人做事：默认那颗当场重置、重开程序"
+                            "才生效；出厂那颗先备份、再退出，下次打开时才真清。")
+        self.k_set = kit.StatCard("—", "config.json 与它的自动备份")
+        self.k_all = kit.StatCard("—", "会话、附件、登录态、下载历史、日志")
+        kpi4 = kit.Band()
+        kpi4.add(self.k_set, 1)
+        kpi4.add(self.k_all, 1)
+        c4.add(kpi4)
+
+        self.rwhere = _label("", "muted")
+        self.rwhere.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        c4.add(self.rwhere)
+
+        rrow = kit.Band()
+        self.rdefault = kit.button("恢复默认设置", "ghost")
+        self.rdefault.setToolTip("只重置设置，会话和附件不动；重开程序后生效")
+        self.rdefault.clicked.connect(self._ask_reset_settings)
+        # 这一页只有这一颗红的是「真会删记录」的：缓存那颗删了浏览器自己重建，
+        # 出厂这颗删的是你的历史。
+        self.rfactory = kit.button("恢复出厂设置", "danger")
+        self.rfactory.setToolTip("连会话、附件、登录态、下载历史一起清，等于换台新电脑")
+        self.rfactory.clicked.connect(self._ask_reset_all)
+        rrow.add(self.rdefault)
+        rrow.add(self.rfactory)
+        rrow.stretch()
+        c4.add(rrow)
+
+        self.rverdict = _label("", "noticeOk")
+        self.rverdict.hide()
+        c4.add(self.rverdict)
+        lay.addWidget(c4)
+
         lay.addStretch(1)
 
         self._loaded = False
+        self._th = None
 
     def showEvent(self, ev):
         super().showEvent(ev)
@@ -223,6 +289,7 @@ class StoragePanel(QWidget):
         self._total_data = _dir_bytes(config.data_dir())
         self._render_total()
         self._render_logs()
+        self._render_reset()
 
     # ---------- 画 ----------
 
@@ -400,3 +467,93 @@ class StoragePanel(QWidget):
         finally:
             self.export.setEnabled(True)
             self.export.setText("导出诊断包")
+
+    # ---------- 重置 ----------
+
+    def _render_reset(self) -> None:
+        """两颗按钮各会动多少：点之前就得看见数，别点完才知道卖了什么。"""
+        from core import factory
+        try:
+            ps = factory.plan("settings")
+            pa = factory.plan("all")
+        except Exception as e:                   # noqa: BLE001  算不出来就照实说，别拿假数字糊
+            self.k_set.set_value("—")
+            self.k_all.set_value("—")
+            self.rwhere.setText(f"算不出来：{type(e).__name__}: {e}")
+            return
+        self.k_set.set_value(_size(ps["bytes"]) if ps["items"] else "已是默认")
+        self.k_set.cap.setText(
+            f"{ps['files']} 个文件：config.json 与自动备份" if ps["items"]
+            else "没有可重置的设置")
+        self.k_all.set_value(_size(pa["bytes"]) if pa["items"] else "已是空的")
+        self.k_all.cap.setText(f"{pa['files']} 个文件全清" if pa["items"] else "没有记录")
+        self.rwhere.setText(f"两份都会先备份到：{factory.backup_dir()}")
+
+    def _ask_reset_settings(self) -> None:
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle("恢复默认设置")
+        box.setText("设置回到刚装上时的样子。")
+        box.setInformativeText(
+            "会清掉：服务商与已填的密钥、模型名、步数、权限目录、手机端开关、"
+            "界面与通知偏好。\n"
+            "不会动：会话、附件、浏览器登录态、下载历史。\n\n"
+            "清之前先备份一份，路径会告诉你。重开程序后生效。")
+        go = box.addButton("恢复默认", QMessageBox.DestructiveRole)
+        box.addButton("取消", QMessageBox.RejectRole)
+        box.exec()
+        if box.clickedButton() is not go:
+            return
+        self.reset_settings.emit()
+
+    def _ask_reset_all(self) -> None:
+        from core import factory
+        try:
+            pa = factory.plan("all")
+        except Exception as e:                   # noqa: BLE001
+            self._say(self.rverdict, f"算不出来，先不动：{type(e).__name__}: {e}", ok=False)
+            return
+        if not pa["items"]:
+            self._say(self.rverdict, "已经是出厂态，没有可清的记录")
+            return
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Critical)
+        box.setWindowTitle("恢复出厂设置")
+        box.setText("等于把程序当新机器交出去。")
+        box.setInformativeText(
+            f"会清掉 {pa['files']} 个文件（{_size(pa['bytes'])}）：\n"
+            "　会话与对话记录、运行轨迹与记忆、上传的附件、浏览器登录态与缓存、\n"
+            "　下载历史与 YouTube cookies、手机端会话票、日志与临时区、全部设置。\n\n"
+            f"清之前会先备份到壳外面的那个目录（{factory.backup_dir()}），\n"
+            "真要找回还能从 zip 里捞——但程序本身不替你恢复。\n\n"
+            "这一下没有撤销键：清完程序就关，下次打开才是新的。")
+        chk = QCheckBox("我知道会话、附件、登录态、下载历史都会没", self)
+        box.setCheckBox(chk)
+        go = box.addButton("恢复出厂", QMessageBox.DestructiveRole)
+        box.addButton("取消", QMessageBox.RejectRole)
+        go.setEnabled(False)                      # 不勾就不许按：这是唯一一道拦人的门
+        chk.toggled.connect(go.setEnabled)
+        box.exec()
+        if box.clickedButton() is not go:
+            return
+        # 备份几百 MB 要压一阵，压在界面线程里就是「点了没反应」
+        self.rdefault.setEnabled(False)
+        self.rfactory.setEnabled(False)
+        self.rfactory.setText("正在备份…（几百 MB，可能要一分钟）")
+        self._say(self.rverdict, "正在备份，别关程序…")
+        self._th = _FactoryReset(self)
+        self._th.done.connect(self._factory_done)
+        self._th.start()
+
+    def _factory_done(self, r: dict) -> None:
+        self.rfactory.setText("恢复出厂设置")
+        self.rfactory.setEnabled(True)
+        self.rdefault.setEnabled(True)
+        if not r.get("ok"):
+            self._say(self.rverdict,
+                      f"没做成，什么都没清：{r.get('why') or '备份失败'}", ok=False)
+            return
+        self._say(self.rverdict,
+                  f"✓ 备份好了（{r.get('backup')}）。这个程序马上会关上，"
+                  f"下次打开就是新的")
+        self.factory_reset.emit()
