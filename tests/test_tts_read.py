@@ -1,6 +1,8 @@
-"""朗读功能测试：手机端 Web Speech 接线 + 桌面端 Qt 本地语音链路。
+"""朗读功能测试：手机端 v2 的接线 + 桌面端 Qt 本地语音链路。
 
-手机端是纯前端 JS（PAGE 字符串），这里只核锚点都在、接线没断；
+手机端是纯前端 JS（`static/v2/js/app.js`），这里只核「往后端合成、能停、按文件票取」
+三条主轴都在；细口径（截断、二次点击、CSS 类）在 `test_phone_v2.py` 里。
+老的内联页 `page.py` 已在 S9-8c 下线，它那套 `speechSynthesis` / 语音抽屉一并没了。
 桌面端 offscreen 下构造视图，验文本清洗、按钮挂载与打断钩子不炸。
 
 跑法：venv\\Scripts\\python.exe tests\\test_tts_read.py
@@ -18,10 +20,11 @@ sys.path.insert(0, str(ROOT))
 
 from PySide6.QtWidgets import QApplication                     # noqa: E402
 
-from core.phone.static.page import PAGE                               # noqa: E402
 from ui.widgets import chat_view, tts                          # noqa: E402
 
 PASS = FAIL = 0
+
+APPJS = (ROOT / "core" / "phone" / "static" / "v2" / "js" / "app.js").read_text(encoding="utf-8")
 
 
 def ok(cond, name):
@@ -37,35 +40,12 @@ def ok(cond, name):
 def main():
     app = QApplication.instance() or QApplication([])
 
-    print("— 手机端：PAGE 朗读接线 —")
-    for anchor in ("speechSynthesis", "selSpeak", "selVoice", "selRate", "Speaker",
-                   "attachOps", "mdToPlain", "autoRead", "自动朗读新回复", "voiceName",
-                   "voiceRate", "fillVoiceOptions", "_cantonese", "普通话优先"):
-        ok(anchor in PAGE, f"PAGE 含 {anchor}")
-    ok('localStorage.getItem("autoRead")' in PAGE, "自动朗读偏好存 localStorage")
-    ok('localStorage.getItem("voiceName")' in PAGE, "语音选择偏好存 localStorage")
-    ok('localStorage.getItem("voiceRate")' in PAGE, "语速偏好存 localStorage")
-    ok("u.rate = this._webRate" in PAGE, "朗读语速取档位映射")
-    ok('id="voiceDiag"' in PAGE, "抽屉里有语音诊断块")
-    ok("renderVoiceDiag" in PAGE, "语音清单与判定被渲染出来")
-    ok('id="selMode"' in PAGE, "抽屉里有朗读方式下拉")
-    ok('localStorage.getItem("speakMode")' in PAGE, "朗读方式存本地偏好")
-    ok("/api/tts" in PAGE, "朗读走后端合成接口")
-    ok("_playBackend" in PAGE, "后端合成音频被播放")
-    ok("useBackend" in PAGE, "自动判断是否回落后端")
-    ok("_ensureAudio" in PAGE, "后端音频复用挂页面的隐藏节点")
-    ok("appendChild" in PAGE, "音频节点插入文档避免游离元素限制")
-    ok("vs[0] || null" in PAGE, "无普通话时兜底任意语音，先保证出声")
-    ok('"busy"' in PAGE or "busy" in PAGE, "后端合成期按钮置忙碌态")
-    # 合成等待期的文案：早期是「离线合成中」，手机端体验版把复制和朗读合成一排操作后
-    # 改成了按钮上的「⏳ 合成中」。这里钉的是"等待期有明说"，不是那句具体措辞。
-    ok("⏳ 合成中" in PAGE, "等待期提示按钮变成合成中")
-    # 喇叭的挂载点：早期是单独的 attachSpeak(msgEl, bubble)，现在合并进 attachOps——
-    # 一条消息一排操作（复制 + 朗读），live 消息与历史消息都从那一个函数进。
-    ok("attachOps(curMsg, curRaw" in PAGE, "done 后给实时气泡挂朗读")
-    ok("attachOps(wrap, m.content" in PAGE, "历史助手气泡也挂朗读")
-    ok("Speaker.stop()" in PAGE, "发送/新会话/切会话时打断朗读")
-    ok('id="selSpeak"' in PAGE, "抽屉里有朗读下拉")
+    print("— 手机端 v2：朗读接线 —")
+    for anchor in ('"/api/tts"', "new Audio(", '"/file/"', "stopTTS", "TTS_MAX",
+                   "ttsButton", "speak("):
+        ok(anchor in APPJS, f"app.js 含 {anchor}")
+    ok("speechSynthesis" not in APPJS, "朗读只用后端合成，不混浏览器自带 TTS")
+    ok(APPJS.count("ttsButton(") >= 3, "历史与实时两条路都挂朗读钮")
 
     print("— 桌面端：文本清洗 —")
     plain = tts.md_to_plain("**你好** 这是一段 `代码` 示例\n- 条目一\n[链接](http://x)")

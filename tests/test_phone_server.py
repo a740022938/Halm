@@ -37,14 +37,19 @@ def _get(base, path, token=""):
 
 
 def _open_page(base, token):
-    """像手机浏览器那样走一遍：带票进首页 → 跟着 302 → cookie 存进罐子 → 落在 `/`。
+    """像手机浏览器那样走一遍：带票进首页 → 跟着 302 → cookie 存进罐子 → 落在 `/v2`。
 
-    这一步是 S7b-4 之后的**正常入口**：地址栏最后是干净的 `/`，票在 cookie 里。
+    这一步是 S7b-4 之后的**正常入口**：地址栏最后是干净的 `/v2`，票在 cookie 里。
+    S9-8c 老内联页下线后 `/` 也落到同一张页，但换票统一跳到 `/v2`。
     """
     jar = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     r = opener.open(base + "/?token=" + urllib.parse.quote(token), timeout=5)
     return r, jar
+
+
+def _cookie(jar):
+    return "; ".join(f"{c.name}={c.value}" for c in jar)
 
 
 def _post(base, path, body, token):
@@ -130,17 +135,29 @@ def main():
         ct = e.headers.get("Content-Type", "")
         check("POST 401 也是 HTML", e.code == 401 and "text/html" in ct, ct)
 
-    # 对令牌：首页（走真实入口：换票 → 跳转 → 落在干净的 /）
+    # 对令牌：首页（走真实入口：换票 → 跳转 → 落在干净的 /v2）
     r, jar = _open_page(base, token)
     html = r.read().decode("utf-8")
-    check("换票后地址落在不带参数的 /", r.geturl() == base + "/", r.geturl())
+    check("换票后地址落在不带参数的 /v2", r.geturl() == base + "/v2", r.geturl())
     check("罐子里拿到了会话票", any(c.name == "halm" for c in jar), [c.name for c in jar])
-    check("首页 200 且含标题", r.status == 200 and "Agent 手机端" in html, str(r.status))
-    for mark in ("task_phase", "acceptance", "guard", "task_done", "chipTask", "renderTaskDone"):
-        check(f"首页含自治任务渲染钩子 {mark}", mark in html, mark)
-    for mark in ('id="autoSheet"', "refreshAuto", "renderAutoCur", "AUTO_TERMINAL",
-                 'id="autoBtn"', "/api/auto/start", "/api/auto/resume"):
-        check(f"首页含自治任务入口钩子 {mark}", mark in html, mark)
+    check("首页 200 且含标题", r.status == 200 and "<title>Agent</title>" in html, str(r.status))
+    check("骨架里有气泡流与输入框", 'id="feed"' in html and 'id="input"' in html)
+    # 注入点都在 HTML 里（内容和行为在外链 js 里，另取一份验）
+    for mark in ('id="taskList"', 'id="artList"', 'id="sessList"', 'id="engList"'):
+        check(f"首页有 {mark} 容器", mark in html, mark)
+    req = urllib.request.Request(
+        base + "/v2/js/app.js", headers={"Cookie": _cookie(jar)})
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        appjs = resp.read().decode("utf-8")
+    check("app.js 走真接口取得（静态资源带 cookie）", len(appjs) > 20000, str(len(appjs)))
+    for mark in ("task_phase", "acceptance", "guard", "task_done", "loadTasks",
+                 "toggleTaskDetail"):
+        check(f"app.js 含自治任务渲染钩子 {mark}", mark in appjs, mark)
+    for mark in ('id="goalInput"', 'id="goalBtn"'):
+        check(f"首页有派活框 {mark}", mark in html, mark)
+    for mark in ("/api/auto/start", "/api/auto/resume",
+                 "/api/auto/stop", "/api/auto/confirm", "/api/auto/task"):
+        check(f"app.js 含自治任务入口钩子 {mark}", mark in appjs, mark)
 
     # token 在地址栏上：页面与所有应答都得压住 Referer，否则点开外链就把 token
     # 当 Referer 送给对方站点；正文链接必须 rel="noopener noreferrer"。
@@ -149,7 +166,8 @@ def main():
           r.headers.get("Referrer-Policy") == "no-referrer",
           r.headers.get("Referrer-Policy"))
     check("正文外链不带 Referer",
-          'rel="noopener noreferrer"' in html and 'rel="noopener">' not in html)
+          'rel="noopener noreferrer"' in (ROOT / "core" / "phone" / "static" / "v2"
+                                          / "js" / "md.js").read_text(encoding="utf-8"))
 
     # 状态接口
     r = _get(base, "/api/state", token)
@@ -376,7 +394,7 @@ def main():
         check("带票进首页会先跳转", False)
     except urllib.error.HTTPError as e:
         check("带票进首页会先跳转", e.code == 302, str(e.code))
-        check("跳回不带参数的 /", e.headers.get("Location") == "/",
+        check("跳到不带参数的 /v2", e.headers.get("Location") == "/v2",
               e.headers.get("Location"))
         ck = e.headers.get("Set-Cookie", "")
         check("发了会话 cookie", ck.startswith("halm="), ck[:24])
@@ -388,8 +406,8 @@ def main():
     req = urllib.request.Request(base + "/", headers={"Cookie": f"halm={sid}"})
     with urllib.request.urlopen(req, timeout=5) as resp:
         html2 = resp.read().decode("utf-8")
-        check("只带 cookie 直接出首页", resp.status == 200 and "Agent 手机端" in html2,
-              str(resp.status))
+        check("只带 cookie 直接出首页（/ 也落到 v2）",
+              resp.status == 200 and "<title>Agent</title>" in html2, str(resp.status))
     req = urllib.request.Request(base + "/api/state", headers={"Cookie": f"halm={sid}"})
     with urllib.request.urlopen(req, timeout=5) as resp:
         st2 = json.loads(resp.read().decode("utf-8"))

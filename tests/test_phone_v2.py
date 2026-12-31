@@ -2,7 +2,7 @@
 
 为什么钉这些：
 
-* **颜色**——`page.py` 里手写的那 33 处十六进制色（待修 #19）就是没人拦着长出来的。
+* **颜色**——老内联页 `page.py` 里手写的那 33 处十六进制色（待修 #19）就是没人拦着长出来的；
   v2 起颜色只能来自 `core/tokens.py` 生成的 `css/tokens.css`，页面里手写一个 `#xxxxxx`
   这里就红。
 * **三档**——设置里的「跟随系统 / 暗色 / 浅色」是三条 CSS 分支，少一条就有一档点不动。
@@ -110,8 +110,8 @@ got_css = v2_asset("css/app.css")
 ok(bool(got_css) and got_css[1].startswith("text/css"), "能读 css/app.css 且 mime 对")
 got_js = v2_asset("js/md.js")
 ok(bool(got_js) and got_js[1].startswith("text/javascript"), "能读 js/md.js 且 mime 对")
-ok(v2_asset("../page.py") is None, "挡住 ../ 穿越")
-ok(v2_asset("js/../../page.py") is None, "挡住深层穿越")
+ok(v2_asset("../server.py") is None, "挡住 ../ 穿越")
+ok(v2_asset("js/../../server.py") is None, "挡住深层穿越")
 ok(v2_asset("/etc/passwd") is None, "挡住绝对路径")
 ok(v2_asset("js") is None, "目录不算资源")
 ok(v2_asset("js/nope.js") is None, "不存在的文件给 None")

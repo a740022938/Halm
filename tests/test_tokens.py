@@ -5,8 +5,7 @@
 三个月后这套系统就又散成两套了。所以这里钉四件事：
 
 1. 除 `core/tokens.py` 外，`ui/` 里不许出现十六进制颜色字面量；
-   手机端两张页面（老 `page.py` / 新 `static/v2/`）同样算「壳的皮肤」，
-   一起守这条规矩——老页有一笔只许降的额度，原因见 `PHONE_LEGACY_BUDGET`；
+   手机端这一张页面（`static/v2/`）同样算「壳的皮肤」，一起守这条规矩；
 2. `theme.qss()` 生成出来的样式表里也不许有——有就说明有人绕过了 token；
 3. 深浅两套的键必须完全一致（少一个键，切浅色就露底）；
 4. 字阶 / 间距 / 圆角 / 动效时长都是固定档位，且动效有总开关。
@@ -33,8 +32,6 @@ PASS = FAIL = 0
 HEX = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 # 唯一允许写颜色值的地方。列表要短——每多一个，这条护栏就少一分意义。
 ALLOW = {ROOT / "core" / "tokens.py"}
-# 手机端老页的只许降额度（详见 scan_phone 的说明）。改一处减一处，涨了就红。
-PHONE_LEGACY_BUDGET = 31
 BLOCK = re.compile(r"/\*.*?\*/", re.S)
 
 
@@ -93,26 +90,16 @@ def scan() -> list:
 
 
 def scan_phone() -> tuple:
-    """手机端：老页按额度只许降，新页（v2）一处都不许。
+    """手机端：v2 一处都不许手写颜色。
 
     `scan()` 只管 `ui/`，理由是 `core/` 里有「产物内容」的颜色（图表配色、
-    Excel 底色），不属于壳的皮肤。但手机端这两张页面**是**壳的皮肤——
-    `core/phone/static/page.py` 手写着 30 处颜色 + 1 个恰好长得像颜色的
-    id 选择器 `#feed`（待修 #19）。一步拆不完，先给一笔只许降的额度：
-    今天 31，改掉一处减一处，谁新写一处这里当场红。
+    Excel 底色），不属于壳的皮肤。但手机端这张页面**是**壳的皮肤——颜色只能来自
+    `css/tokens.css`（由 `core/tokens.py` 生成）。
+
+    老内联页 `page.py` 曾有 30 处手写色 + 1 个恰好长得像颜色的 `#feed`（待修 #19），
+    所以当年给过一笔只许降的额度；S9-8c 老页下线，额度这项跟着消失。
     """
     bad: list = []
-    legacy = ROOT / "core" / "phone" / "static" / "page.py"
-    n = 0
-    if legacy.is_file():
-        skip = _doc_lines(legacy)
-        for i, line in enumerate(legacy.read_text(encoding="utf-8").splitlines(), 1):
-            if i in skip or line.lstrip().startswith("#"):
-                continue
-            n = n + len(HEX.findall(line))
-        if n > PHONE_LEGACY_BUDGET:
-            bad.append(f"{legacy.relative_to(ROOT)}  手写颜色 {n} 处，"
-                       f"超过额度 {PHONE_LEGACY_BUDGET}")
     v2 = ROOT / "core" / "phone" / "static" / "v2"
     for f in (v2 / "index.html", v2 / "css" / "app.css", v2 / "js" / "app.js",
               v2 / "js" / "api.js"):
@@ -121,7 +108,7 @@ def scan_phone() -> tuple:
         text = BLOCK.sub("", f.read_text(encoding="utf-8"))
         for m in HEX.finditer(text):
             bad.append(f"{f.relative_to(ROOT)}  手写颜色 {m.group(0)}")
-    return bad, n
+    return bad
 
 
 def main() -> int:
@@ -132,10 +119,10 @@ def main() -> int:
     pal_src = (ROOT / "core" / "palette.py").read_text(encoding="utf-8")
     ok(not HEX.search(pal_src), "core/palette.py 自己不存颜色，只读 token")
 
-    print("— 手机端两张页面也在护栏里 —")
-    phone_bad, legacy_n = scan_phone()
+    print("— 手机端这张页面也在护栏里 —")
+    phone_bad = scan_phone()
     ok(not phone_bad,
-       f"手机端没多写颜色（老页 {legacy_n}/{PHONE_LEGACY_BUDGET} 处额度，只许降）"
+       "手机端没手写颜色（全走 tokens.css）"
        + ("" if not phone_bad else "\n        " + "\n        ".join(phone_bad[:6])))
 
     theme.force("dark")

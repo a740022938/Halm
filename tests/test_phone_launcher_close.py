@@ -270,23 +270,26 @@ def main():
         check("关掉之后不再说「正在起」", item.get("state") == "down", str(item))
 
         # ── 5. 页面钩子 ──────────────────────────────────
-        print("5. 页面：关闭按钮 / 会话搜索 / 起没起好")
-        # 首页走真实入口：票换 cookie 再 302 到干净的 `/`（S7b-4）
-        html = _open_page(base, token).read().decode("utf-8")
-        for mark in ("ai-close", "closeLauncher", "/api/launcher/close", "canClose"):
-            check(f"首页含 {mark}", mark in html, mark)
-        for mark in ('id="sessSearch"', "sessGroup", "dayStart"):
-            check(f"首页含会话搜索 {mark}", mark in html, mark)
-        # 点启动之后要盯着端口真应答：计时器 + 超时上限 + 就绪后自动切过去
-        for mark in ("launchTimer", "function paintWatch", "\"正在起，已 \"",
-                     "deadline", "adoptProvider", "/api/switch-provider"):
-            check(f"首页含「起没起好」{mark}", mark in html, mark)
-        check("按钮会变成「起 Ns…」计时器", '"起 " + sec + "s…"' in html)
-        check("冷启动时长按档读后端给的 cold", "l.cold ||" in html and '"Q4_K_M" ? 60 :' not in html)
-        check("正在起的那条自动再问一次", "scheduleLoading" in html
-              and 'data-state="loading"' in html and "}, 2500);" in html)
-        check("正在起时再点会被拦住", "再点会把正在加载的杀掉重来" in html)
-        check("旧的 4 秒一问已换成 2 秒细探", "}, 2000);" in html and "left -= 1" not in html)
+        print("5. 页面：关闭按钮 / 起没起好（v2 口径）")
+        # 首页走真实入口：票换 cookie 再 302 到 /v2（S9-8c 起 `/` 也落到同一张页）
+        idx = _open_page(base, token).read().decode("utf-8")
+        # v2 的胶囊与卡片行为在外链脚本里（老内联页 page.py 已于 S9-8c 下线）
+        appjs = (ROOT / "core" / "phone" / "static" / "v2" / "js"
+                 / "app.js").read_text(encoding="utf-8")
+        for mark in ('id="engList"', 'id="engFetch"'):
+            check(f"首页有引擎卡 {mark}", mark in idx, mark)
+        for mark in ('launcherDo("close"', '"/api/launcher/" + what', "it.canClose",
+                     "shut.disabled = !it.canClose"):
+            check(f"app.js 含关闭钩子 {mark}", mark in appjs, mark)
+        for mark in ("ENG_TEXT", "loading:", "Number(it.cold)", "await fetchEngines(true)"):
+            check(f"app.js 含「起没起好」{mark}", mark in appjs, mark)
+        check("点下去立刻改字并置灰", 'what === "fire" ? "起…" : "关…"' in appjs
+              and "btn.disabled = true" in appjs)
+        check("冷启动时长按后端给的 cold（没有写死档位）",
+              "Number(it.cold)" in appjs and '"Q4_K_M" ? 60 :' not in appjs)
+        # 会话搜索是老页独有（搜索框 + 按天分组），v2 只画最近 12 条；已登记待修 #27
+        check("v2 还没有会话搜索（老页独有，见待修 #27）",
+              "sessSearch" not in idx + appjs)
     finally:
         ps.stop()
         for k in kids:

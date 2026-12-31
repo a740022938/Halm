@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 from core import attach, tools
 from core.infra import config
-from core.phone import PhoneServer, RemoteAgent, page as phone_page  # noqa: E402
+from core.phone import PhoneServer, RemoteAgent                  # noqa: E402
 
 checks = []
 PORT = 8798
@@ -161,16 +161,16 @@ def main():
         except Exception:
             pass
 
-    print("4. 页面不再回填明文")
-    text = phone_page.HTML if hasattr(phone_page, "HTML") else ""
-    if not text:
-        text = (ROOT / "core" / "phone" / "static" / "page.py").read_text(encoding="utf-8")
-    check("页面里没有 inKey.value = settings/s.api_key",
-          "inKey.value = s.api_key" not in text and "inKey.value = settings" not in text)
-    check("有 keyHint（按状态给提示）", "function keyHint" in text)
-    check("提示语说清「留空不改」", "留空不改" in text)
-    check("提示能显示尾号", "key_tail" in text)
-    check("保存仍按表单值提交（空串交给后端判）", "api_key: inKey.value" in text)
+    print("4. 页面不涉密钥（v2 连表单都没有）")
+    # 老内联页有密钥表单（S9-8c 已下线）。v2 故意不做设置页——手机上点错一下就改坏
+    # 桌面环境，报错还看不见。最硬的保证是页面对密钥零涉足：一个字段名都不出现。
+    page_dir = ROOT / "core" / "phone" / "static" / "v2"
+    page_text = "".join(
+        (page_dir / p).read_text(encoding="utf-8")
+        for p in ("index.html", "js/app.js", "js/api.js", "js/md.js")
+    )
+    for word in ("api_key", "inKey", "key_tail", "apiKey"):
+        check(f"页面里没有 {word}", word not in page_text)
 
     ok = sum(1 for c in checks if c)
     print(f"\n密钥表单 {ok}/{len(checks)}: " + ("通过" if ok == len(checks) else "有失败"))

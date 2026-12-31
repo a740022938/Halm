@@ -2,7 +2,7 @@
 
 不引第三方 Web 框架：`http.server.ThreadingHTTPServer` 足够一个单会话手机端。
 路由：
-  GET  /              手机对话页（老页，内嵌 HTML）
+  GET  /              手机对话页（= /v2，老内联页已下线）
   GET  /v2            手机对话页 v2（真静态资源，见 static/v2/）
   GET  /v2/<asset>    v2 的 css/js（带 ETag，改一行只重下那一块）
   GET  /events        SSE 长连接，回流内核事件
@@ -43,7 +43,7 @@ from core.infra import config, events
 from core.phone import netutil
 from core.phone.remote import RemoteAgent
 from core.phone.tokens import COOKIE_NAME, FileTokens, SessionAuth, digest
-from core.phone.static import page, v2_asset, v2_page
+from core.phone.static import v2_asset, v2_page
 
 # 任务详情下发白名单：只给手机端用得上的字段。goal / acceptance 是用户自己写进去的，
 # artifacts 里的 path 会换成 file token；evidence（命令原文 + 本机绝对路径）一律不下发。
@@ -454,11 +454,12 @@ class _Handler(BaseHTTPRequestHandler):
             return
         path = parsed.path
         if path in ("/", "/index.html"):
+            # 老内联页（page.py）已下线：`/` 直接落到 v2。老书签照样能用。
             # 拿入场券进来的第一下：换成 cookie 再跳，地址栏从此干净。
             if self._auth_via() == "token":
-                self._redirect_exchange("/")
+                self._redirect_exchange("/v2")
                 return
-            self._html(page.PAGE)
+            self._html(v2_page())
         elif path in ("/v2", "/v2/"):
             # 新页走同一套换票：跳回干净的 /v2，票照样进 cookie。
             if self._auth_via() == "token":

@@ -93,7 +93,7 @@ def main():
         check("非法编号回 400", st == 400 and "编号" in str(j.get("error")), str((st, j)))
 
         # ── 3. 页面：失败后按磁盘重画列表 ──────────────────────
-        print("3. 页面：失败口令改成 toast + 重拉清单")
+        print("3. 页面：失败口令改成 toast + 重拉清单（v2 口径）")
         # 换票之后地址落在不带参数的 `/`：必须带 cookie 罐子跟一遍 302，
         # 否则跟到 `/` 时手里没票，直接 401（S7b-4 之后这是唯一正常入口）。
         jar = http.cookiejar.CookieJar()
@@ -102,11 +102,17 @@ def main():
         html = opener.open(
             base + "/?token=" + urllib.parse.quote(token), timeout=8
         ).read().decode("utf-8")
-        for mark in ("function refreshSessions", "/api/sessions", "这条会话打不开"):
-            check(f"首页含补救钩子 {mark}", mark in html, mark)
-        check("失败后先报人话、再重拉清单",
-              'toast(j.error || "这条会话打不开");' in html
-              and "refreshSessions();" in html)
+        # v2 的会话列表吃 /api/state 里的 sessions，省掉单独一趟 /api/sessions
+        appjs = (ROOT / "core" / "phone" / "static" / "v2" / "js"
+                 / "app.js").read_text(encoding="utf-8")
+        check("首页有会话列表容器", 'id="sessList"' in html)
+        check("切会话失败报人话", '"切不过去"' in appjs)
+        check("报完人话重拉一遍清单", "toast((e && e.message) || \"切不过去\");"
+              in appjs and "refreshState();" in appjs)
+        # 老页那句「再拉一次清单」在 v2 里由 refreshState 承担：
+        # 它一次把 sessions / personas / 引擎状态都收回来，不用单独打 /api/sessions
+        check("v2 用 refreshState 代替老页 refreshSessions",
+              "function refreshState" in appjs and "function refreshSessions" not in appjs)
     finally:
         ps.stop()
         shutil.rmtree(work, ignore_errors=True)

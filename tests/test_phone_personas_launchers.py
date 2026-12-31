@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 from core import attach, personas, tools
 from core.infra import config, store
-from core.phone import PhoneServer, RemoteAgent, page as phone_page  # noqa: E402
+from core.phone import PhoneServer, RemoteAgent                  # noqa: E402
 
 checks = []
 PORT = 8797
@@ -170,15 +170,20 @@ def main():
               str((st, j)))
 
         # ── 4. 页面钩子 ──────────────────────────────────────
-        print("4. 页面：角色胶囊 / 启动器那节")
-        # 首页走真实入口：票换 cookie 再 302 到干净的 `/`（S7b-4）
-        html = _open_page(base, token).read().decode("utf-8")
-        for mark in ('id="chipPersona"', 'id="personaSheet"', "personaPick",
-                     "applyPersona", "/api/persona"):
-            check(f"首页含角色钩子 {mark}", mark in html, mark)
-        for mark in ('id="launchList"', 'id="launchReload"', "renderLaunchers",
-                     "loadLaunchers", "/api/launcher/fire", "本机启动器"):
-            check(f"首页含启动器钩子 {mark}", mark in html, mark)
+        print("4. 页面：角色胶囊 / 引擎那节")
+        # 首页走真实入口：票换 cookie 再 302 到 /v2（S9-8c 起 `/` 也落到同一张页）
+        idx = _open_page(base, token).read().decode("utf-8")
+        # v2 是「骨架 + js」，胶囊的行为在外链脚本里
+        appjs = (ROOT / "core" / "phone" / "static" / "v2" / "js"
+                 / "app.js").read_text(encoding="utf-8")
+        for mark in ('id="chipRole"', 'id="chipRoleV"'):
+            check(f"首页有角色胶囊 {mark}", mark in idx, mark)
+        for mark in ("chipPersona", "/api/persona", "通用助理"):
+            check(f"app.js 含角色钩子 {mark}", mark in appjs, mark)
+        for mark in ('id="engList"', 'id="engFetch"', "这台电脑的引擎"):
+            check(f"首页有引擎那节 {mark}", mark in idx, mark)
+        for mark in ("launcherDo", '"/api/launcher/" + what', "fetchEngines"):
+            check(f"app.js 含引擎钩子 {mark}", mark in appjs, mark)
 
         # ── 5. 切会话时角色跟着回 ─────────────────────────────
         print("5. 切会话：角色跟着会话走，应答里带回来")

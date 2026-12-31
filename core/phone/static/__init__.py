@@ -1,24 +1,21 @@
-"""手机端静态资源位：老页内联、新页真资源，两份并存。
+"""手机端静态资源位：一张真静态页（`v2/`），老的内联页已下线。
 
-老的 `page.py` 是一张整页（HTML/CSS/JS 全内联）。当年的理由是「一跳加载、断网也能开、
-服务端不依赖任何 CDN」——那会儿只有一个聊天窗，成立。
+历史：老的 `page.py` 是一整张页（HTML/CSS/JS 全内联），理由是「一跳加载、断网也能开、
+服务端不依赖任何 CDN」——那会儿只有一个聊天窗，成立。S9 起新页走 `v2/`：
+`index.html` + `css/` + `js/`，服务端按文件吐、带 ETag，浏览器能分片缓存（改一行只重下
+那一块）；配色从 `core/tokens.py` 生成（`css/tokens.css`，见 `scripts/dev/gen_phone_tokens.py`），
+手机和桌面只有一份颜色来源。
 
-S9 起新页走 `v2/`：`index.html` + `css/` + `js/`，服务端按文件吐、带 ETag，浏览器能
-分片缓存（改一行只重下那一块）；配色从 `core/tokens.py` 生成（`css/tokens.css`，见
-`scripts/dev/gen_phone_tokens.py`），手机和桌面只有一份颜色来源。
-
-**为什么先并存而不直接拆老页**：老页压着 8 支测试、约 380 项断言。一次只改一件事，
-新页跑绿、真机验过之后再把 `/` 指过去（S9-4）。
+S9-8c 起 `/` 也落到 v2，`page.py` 删除——两份并存期只是为了「新页跑绿、真机验过再把 `/`
+指过去」，那一步已经走完了。
 """
 from __future__ import annotations
 
 from pathlib import Path
 
-from core.phone.static.page import PAGE
-
 V2 = Path(__file__).resolve().parent / "v2"
 
-__all__ = ["PAGE", "V2", "MIME", "v2_page", "v2_asset"]
+__all__ = ["V2", "MIME", "v2_page", "v2_asset"]
 
 # 浏览器要的：只放行这几种，别的一律不吐（不给 .py / .pem 之类任何机会）
 MIME = {

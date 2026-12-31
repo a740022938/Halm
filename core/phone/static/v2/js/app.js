@@ -497,6 +497,9 @@
       showTab("chat");
     } catch (e) {
       toast((e && e.message) || "切不过去");
+      // 这条可能在桌面上已经被删了，列表还是旧的：报完人话顺手重拉一遍，
+      // 免得用户对着一具尸体反复点（老页 refreshSessions 的同一件事）
+      refreshState();
     }
   }
 
