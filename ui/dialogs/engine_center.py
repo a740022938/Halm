@@ -81,10 +81,17 @@ class _Probe(QThread):
     def __init__(self, rows: list, parent=None):
         super().__init__(parent)
         self.rows = list(rows or ())
+        # 关页/退出时别硬撑到最后一台（S8-1 #8）：health 不可中断，最坏一台 1 s，
+        # 所以只在**台与台之间**看这个开关——3 台齐探要 3 s，正好把关页的等待卡满。
+        self.stop = threading.Event()
 
     def run(self) -> None:
+        if self.stop.is_set():
+            return                          # 一上来就被叫停：别再白探一轮
         out = {}
         for name, url in self.rows:
+            if self.stop.is_set():
+                return                  # 已经丢下的探活没有意义，让关页先走
             if not url:
                 out[name] = ("down", "没配端口")
                 continue
@@ -105,10 +112,17 @@ class _CheckReleases(QThread):
         super().__init__(parent)
         self.rows = list(rows or ())        # [(name, Release, binary)]
         self.mgr = manager
+        # 关页/退出时别为「版本号」把关窗卡住（S8-1 #8）：`latest` 超时是 10 s/台
+        # 且不可中断，只能在台与台之间看这个开关；这次问不到，下次开页再问。
+        self.stop = threading.Event()
 
     def run(self) -> None:
+        if self.stop.is_set():
+            return                          # 还没开问就被叫停了：一个版本号不值得再问
         out = {}
         for name, rel, _binary in self.rows:
+            if self.stop.is_set():
+                return
             try:
                 info = rl.latest(rel, timeout=10.0)
                 cur = self.mgr.current_version(name)
@@ -533,8 +547,11 @@ class EngineCenter(QDialog):
             self.cards[name] = card
             self.cards_box.addWidget(card)
         self.empty.setVisible(not items)
-        # 三类来源合成一份（S7m-2c-10）：统计与「还有谁在本机跑」都读它，别各数各的
-        self._src = sources.collect(self.reg, self.mgr, self.cfg)
+        # 三类来源合成一份（S7m-2c-10）：统计与「还有谁在本机跑」都读它，别各数各的。
+        # 缓存与「这趟不许扫盘」一并带上（S8-1 #9）：不带就是每一次重建都真 walk
+        # 整个引擎目录，装完/切版/删版本回来都要白等 2.5 s。统计只用到台数与在位数，
+        # 跟大小无关，所以 scan=False 不会让顶上那几颗数变错。
+        self._src = sources.collect(self.reg, self.mgr, self.cfg, cache, scan)
         _t = self._src.get("totals") or {}
         extra = int(_t.get("providers") or 0)
         self.ext_note.setText(
@@ -1153,17 +1170,24 @@ class EngineCenter(QDialog):
 
     # ---------- 收工 ----------
 
-    def shutdown(self, ms: int = 3000) -> None:
-        """关页/退出前把后台线程叫住：线程还在跑就被析构，Qt 会把整个进程带走。"""
+    def shutdown(self, ms: int = 3000, quick_ms: int = 800) -> None:
+        """关页/退出前把后台线程叫住：线程还在跑就被析构，Qt 会把整个进程带走。
+
+        两档等（S8-1 #8）：`quick_ms` 给「丢了也无所谓」的那类——探活、问上游
+        版本、算目录大小，下次开页自会重来，没必要为它们把关窗卡几秒；`ms` 留给
+        真在动盘的那类（装引擎 / 补模型 / 切换 / 卸载），等不到就交给退出链路兜底
+        （下载可续传，半个文件不会白下）。
+        """
         self._closing = True
         for t in (getattr(self, "_timer", None), getattr(self, "_tick", None)):
             if t is not None:
                 t.stop()
-        p = self._probe
-        if p is not None and p.isRunning():
-            p.wait(ms)
-        for t in (self._chk, self._dl, self._mdl, self._after,
-                  getattr(self, "_un", None), getattr(self, "_sz", None)):
+        for t in (self._probe, self._chk, getattr(self, "_sz", None)):
+            if t is not None and t.isRunning():
+                if hasattr(t, "stop"):
+                    t.stop.set()                 # 台与台之间就会收，不必等满超时
+                t.wait(quick_ms)
+        for t in (self._dl, self._mdl, self._after, getattr(self, "_un", None)):
             if t is not None and t.isRunning():
                 if hasattr(t, "stop"):
                     t.stop.set()                 # 让它自己收尾，别硬 kill

@@ -71,9 +71,15 @@ def _endpoint_port(url: str) -> int:
         return 0            # silent-ok: 地址写得不像 URL 就当没端口，界面显示「—」
 
 
-def collect(reg, mgr, cfg: dict) -> dict:
-    """三类来源合成一份。`reg`/`mgr` 就是引擎中心手里那两个，不用另建。"""
-    engines = ov.describe_all(reg, mgr)
+def collect(reg, mgr, cfg: dict, cache=None, scan=True) -> dict:
+    """三类来源合成一份。`reg`/`mgr` 就是引擎中心手里那两个，不用另建。
+
+    `cache` / `scan` 原样透给 `describe_all`：引擎中心那页要把它自己那份目录
+    大小缓存（`var/cache/dirsize.json`）和「这趟不许扫盘」一起带进来。不带的话
+    这一句就会真 walk 整个引擎目录——一版 CUDA 包几万个小文件，开页白等 2.5 s
+    （S8-1 性能复查量出来的 #9，`_rebuild` 全仓 12 处调用都走这里）。
+    """
+    engines = ov.describe_all(reg, mgr, cache, scan)
     for d in engines:
         d["source"] = "engine"
     ls = _launcher_rows(cfg)

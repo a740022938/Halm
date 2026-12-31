@@ -303,6 +303,55 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         """
         return bool(getattr(self, "tray", None)) and self.isVisible()
 
+    def _close_children(self) -> None:
+        """退出前把还开着的子窗、以及它们手里还跑着的线程收一下（S8-1 待修 #8）。
+
+        不通知它们的后果不是「崩框」——`app.py` 末尾那句 `os._exit` 兜着，用户
+        看不到崩溃；丢的是**优雅**：装引擎、下载、扫目录这些线程被整个进程砍在
+        半截，下次开页看到的是「装到 61% 停在那儿」。所以这里分两路找：
+        先按名字叫有 `shutdown()` 的窗收工，再兜底扫一遍还在跑的 QThread
+        （有的页把线程塞在面板里、自己没写 shutdown）。**超时的只留痕，不强杀。**
+        """
+        from PySide6.QtCore import QThread
+        from PySide6.QtWidgets import QApplication, QWidget
+        from core.infra import logging as runlog
+
+        seen: list = []
+        for name in ("observe_win", "observer", "browse_win", "gen_win",
+                     "vid_win", "_cap_dlg"):
+            w = getattr(self, name, None)
+            if w is not None:
+                seen.append(w)
+        # 兜底两路：主窗的全部后代（引擎中心这类框的 parent 是面板，`topLevelWidgets`
+        # 看不到它）+ 没有 parent 的顶层窗（以 None 为 parent 弹出的框）。
+        try:
+            seen.extend(self.findChildren(QWidget))
+            seen.extend(QApplication.topLevelWidgets())
+        except Exception:                 # silent-ok: 拿不到控件树就只剩按名字那一路，退出不许被它挡
+            pass
+        done: set = set()
+        for w in seen:
+            if w is None or w is self or id(w) in done:
+                continue
+            done.add(id(w))
+            fn = getattr(w, "shutdown", None)
+            if not callable(fn):
+                continue
+            try:
+                fn()
+            except Exception as e:        # noqa: BLE001  一个窗收工失败不许挡住别的窗
+                runlog.log(f"[退出] 子窗收工失败（忽略）：{type(w).__name__} · "
+                           f"{type(e).__name__}: {e}")
+        for t in self.findChildren(QThread):
+            if not t.isRunning():
+                continue
+            try:
+                t.requestInterruption()   # 认它的线程先自己收；不认的下面 wait 兜一段
+                if not t.wait(1200):
+                    runlog.log(f"[退出] 线程没收住：{type(t).__name__}，交给硬退")
+            except Exception as e:        # noqa: BLE001
+                runlog.log(f"[退出] 线程收尾出错（忽略）：{type(t).__name__}: {e}")
+
     def closeEvent(self, event) -> None:
         # 托盘驻留：真实 GUI 先弹三选（退出 / 托盘 / 取消）；无头测试或无托盘
         # 直接走下面的退出收口，行为与原来一致。
@@ -333,6 +382,9 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
                 self.worker.wait(3000)
             if self.auto_worker:
                 self.auto_worker.wait(3000)
+        # 子窗先自己收工，再关引擎：它们的线程正在探活/扫盘/装引擎，引擎先关会与
+        # 它们打架；而不管它们，末尾那句 os._exit 会把线程砍在半截（S8-1 待修 #8）。
+        self._close_children()
         # 引擎先关，再关 MCP：引擎占着端口，工具晚一步走才不会撞上「端口还被占着」。
         # 句柄在 EngineHost（进程级单例），这里不收就成孤儿进程占着显存不放。
         try:
