@@ -308,6 +308,31 @@ body {
   line-height: 20px;
 }
 
+/* 上传中 / 传失败：这两种状态以前是「什么都不显示」，人在手机上分不清
+   是传上了、传丢了、还是压根没选。占位就留在原位，失败了也说清是哪一种。 */
+.thumb.busy,
+.thumb.err {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  text-align: center;
+}
+.thumb.busy {
+  background: var(--c-ghost-bg);
+  color: var(--c-muted);
+}
+.thumb.err {
+  background: var(--c-ghost-bg);
+  border-color: var(--c-err);
+  color: var(--c-err);
+}
+.thumb .why {
+  font-size: var(--fs-note);
+  line-height: 1.15;
+  word-break: break-all;
+}
+
 /* ── 胶囊条：思考 / 角色 / 模型（S9-7d，跟桌面底栏同一口径）────
    三颗横排、超宽能横滑；值用粗一档的字，一眼看到现在是什么档。
    颜色只准走 var(--c-*)，本文件不许出现颜色字面量（test_phone_v2 会拦）。 */

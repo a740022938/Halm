@@ -1855,12 +1855,28 @@
     thumbs.innerHTML = "";
     thumbs.hidden = pendingImgs.length === 0;
     pendingImgs.forEach(function (im, i) {
-      const t = el("div", "thumb");
-      const img = document.createElement("img");
-      img.src = im.url;
-      img.alt = im.name || "待发图片";
+      // 三态：传着 / 失败 / 好了。以前只有「好了」一种，其余两种情况界面一动不动，
+      // 人在手机上只会看到「点了没反应」（2026-12-31 20:10 真机原话：「不知是失败了还是成功了」）。
+      const t = el("div", "thumb" + (im.busy ? " busy" : "") + (im.err ? " err" : ""));
+      if (im.busy) {
+        const tip = el("span", "why");
+        tip.textContent = "传…";
+        t.appendChild(tip);
+        t.title = "正在上传：" + (im.name || "");
+      } else if (im.err) {
+        const tip = el("span", "why");
+        tip.textContent = im.err;
+        t.appendChild(tip);
+        t.title = (im.name || "") + "：" + im.err;
+      } else {
+        const img = document.createElement("img");
+        img.src = im.url;
+        img.alt = im.name || "待发图片";
+        t.appendChild(img);
+      }
       const rm = el("button", "rm");
       rm.type = "button";
+      rm.title = "移除这张";
       rm.setAttribute("aria-label", "移除这张");
       rm.textContent = "×";
       rm.addEventListener("click", function () {
@@ -1868,18 +1884,42 @@
         pendingImgs.splice(i, 1);
         renderThumbs();
       });
-      t.appendChild(img);
       t.appendChild(rm);
       thumbs.appendChild(t);
     });
   }
 
+  // 手机端只收图片：后缀白名单与 `core/attach.MIME` 对齐（.heic 不在里面——iPhone 直拍
+  // 常是 HEIC，相册里选「照片」一般会转 JPG，真给了 HEIC 就当场说清，别让它静默消失）。
+  const IMG_EXT = /\.(png|jpe?g|webp|gif|bmp)$/i;
+  const MAX_ONE = 8 * 1024 * 1024;   // 与 server.py 的 MAX_ATTACH 对齐：单张 8 MB
+
   async function pickFiles(files) {
     const list = Array.prototype.slice.call(files || []).slice(0, MAX_IMGS);
     if (!list.length) return;
+    // 先把占位排出来：从相册读一张几 MB 的图要一两秒、再传上去还要几秒，
+    // 这期间界面一动不动，人只会以为「点了没反应」。
+    const slots = list.map(function (f) {
+      const slot = { id: "", url: URL.createObjectURL(f), name: f.name, busy: true, err: "" };
+      pendingImgs.push(slot);
+      return slot;
+    });
+    renderThumbs();
     for (let i = 0; i < list.length; i++) {
       const f = list[i];
-      const url = URL.createObjectURL(f);
+      const slot = slots[i];
+      if (!IMG_EXT.test(f.name || "")) {
+        slot.busy = false;
+        slot.err = "不是图片";
+        renderThumbs();
+        continue;
+      }
+      if (f.size > MAX_ONE) {
+        slot.busy = false;
+        slot.err = Math.max(1, Math.round(f.size / 1048576)) + "MB 太大";
+        renderThumbs();
+        continue;
+      }
       const data = String(await readAsDataURL(f)).split(",")[1] || "";
       let id = "";
       try {
@@ -1888,18 +1928,30 @@
       } catch (e) {
         id = "";
       }
-      if (id) pendingImgs.push({ id: id, url: url, name: f.name });
-      else { URL.revokeObjectURL(url); toast("这张没传上去"); }
+      slot.busy = false;
+      if (id) {
+        slot.id = id;
+      } else {
+        slot.err = "没传上去";
+        URL.revokeObjectURL(slot.url);
+        slot.url = "";
+      }
+      renderThumbs();
     }
-    renderThumbs();
   }
 
   async function send() {
     if (!input) return;
     const text = input.value.trim();
-    const ids = pendingImgs.map(function (i) { return i.id; });
-    const urls = pendingImgs.map(function (i) { return i.url; });
-    if (!text && !ids.length) return;
+    // 只带已经换到 id 的那几张：还在传的、传失败的都不许混进消息里变成空票
+    const ready = pendingImgs.filter(function (i) { return i.id; });
+    const ids = ready.map(function (i) { return i.id; });
+    const urls = ready.map(function (i) { return i.url; });
+    if (!text && !ids.length) {
+      toast(pendingImgs.some(function (i) { return i.busy; })
+        ? "图还在传，等它一下" : "图没传上去，重选一张或者直接说话");
+      return;
+    }
     if (busy) { toast("上一轮还在跑，等它或者点「停下」"); return; }
     input.value = "";
     autoGrow();
