@@ -40,6 +40,7 @@ from pathlib import Path
 
 from core import artifacts, attach, convert, launchers, personas, think, tools, tts as tts_engine
 from core.infra import config, events
+from core.infra.logging import log
 from core.phone import netutil
 from core.phone.remote import RemoteAgent
 from core.phone.tokens import COOKIE_NAME, FileTokens, SessionAuth, digest
@@ -124,10 +125,12 @@ class PhoneServer:
     # 朗读语速档位 → 后端合成 speed（与前端 Web Speech 三档对齐）
     _TTS_SPEED = {"slow": 0.85, "normal": 1.0, "fast": 1.15}
 
-    def tts_synthesize(self, text: str, rate: str = "normal") -> dict:
+    def tts_synthesize(self, text: str, rate: str = "normal",
+                       voice: int = 0) -> dict:
         """离线合成普通话音频并注册成文件；返回 {file, seconds, size, ext}。
 
         缺引擎/模型/空文本抛 RuntimeError，原因是人话。压 mp3 失败回落 wav。
+        `voice` 是说话人编号（sid）：本机模型只有一个音色时传几都夹回 0。
         """
         err = tts_engine.available()
         if err:
@@ -135,7 +138,8 @@ class PhoneServer:
         wav_dir = Path(config.DATA_DIR) / artifacts.ROOT_NAME / "tts"
         wav_dir.mkdir(parents=True, exist_ok=True)
         wav = wav_dir / f"read-{secrets.token_hex(4)}.wav"
-        res = tts_engine.synthesize(text, wav, speed=self._TTS_SPEED.get(rate, 1.0))
+        res = tts_engine.synthesize(text, wav, speed=self._TTS_SPEED.get(rate, 1.0),
+                                    sid=int(voice or 0))
         final = wav
         try:
             mp3 = convert.convert(wav, ".mp3", quality="medium")
@@ -243,9 +247,28 @@ class PhoneServer:
         self._thread.start()
 
     def stop(self) -> None:
-        if self._httpd:
-            self._httpd.shutdown()
-            self._httpd.server_close()
+        """停服务，并把引用清干净（S8-5 / 待修 #20）。
+
+        以前只 `shutdown()` + `server_close()`：对象上还挂着 `_httpd` / `_thread`，
+        看着像「还开着」；重复调 stop 还会对已关的 server 再来一次 `server_close`；
+        以后想在界面上显示「手机服务：运行中 / 已停」，就只能靠猜。
+
+        收口三句：**先摘引用再关**（关的同时有人来读也不会读到半个状态）、
+        线程 join 一秒（daemon 线程本来不会挡退出，这里只是别让调用方看见
+        「关完还在跑」），join 自己不 join 自己。
+        """
+        httpd, self._httpd = self._httpd, None
+        thread, self._thread = self._thread, None
+        if httpd is not None:
+            httpd.shutdown()
+            httpd.server_close()
+        if (thread is not None and thread.is_alive()
+                and thread is not threading.current_thread()):
+            thread.join(timeout=1.0)
+
+    def running(self) -> bool:
+        """服务是不是真在跑（界面显示状态用，别再靠 `_httpd` 猜）。"""
+        return bool(self._httpd is not None and self._thread and self._thread.is_alive())
 
     # ── 地址 ──────────────────────────────────────────────────
 
@@ -399,13 +422,24 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
 
     def _send(self, status: int, body: bytes, ctype: str) -> None:
-        self.send_response(status)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self._safe_headers()
-        self.end_headers()
-        self.wfile.write(body)
+        """回一段。**写不出去就闭嘴**（S8-5 / 待修 #21）。
+
+        客户端先走（关页面、切网、锁屏、手机上滑掉）会让 `send_header` /
+        `wfile.write` 抛 ConnectionAbortedError(10053) / ConnectionResetError /
+        BrokenPipeError。这不是故障，是「对方已经不在那儿了」——可 socketserver
+        会把整段栈打到控制台，真出事时反而淹掉有用的东西。所以整段兜住，
+        只记一句（`push()` 那边早就这么做了，这里补上同一口径）。
+        """
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self._safe_headers()
+            self.end_headers()
+            self.wfile.write(body)
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError) as e:
+            log(f"手机端响应没送出去（对方已经走了）：{type(e).__name__} {e}")
 
     def _html(self, body: str) -> None:
         self._send(200, body.encode("utf-8"), "text/html; charset=utf-8")
@@ -491,6 +525,9 @@ class _Handler(BaseHTTPRequestHandler):
                 # 事件流的「从这儿往后」游标：手机页首次连 /events 时带上它，
                 # 免得把过去几轮的回填事件再画一遍（与 /api/state.history 重复）。
                 "seq": r.last_seq,
+                # 朗读能力（#26）：「我的」页那张卡要显示本机能不能合成、几个音色。
+                # 只是查一次模型属性，不合成；缺模型时这里也照实说不能念。
+                "tts": tts_engine.voices(),
             })
         elif path == "/api/sessions":
             self._json({"sessions": self._phone().remote.list_sessions()})
@@ -781,7 +818,8 @@ class _Handler(BaseHTTPRequestHandler):
         if path == "/api/tts":
             try:
                 res = self._phone().tts_synthesize(str(body.get("text", "")),
-                                                   str(body.get("rate", "normal")))
+                                                   str(body.get("rate", "normal")),
+                                                   body.get("voice", 0) or 0)
                 self._json({"ok": True, **res})
             except RuntimeError as e:
                 self._json({"ok": False, "error": str(e)}, 409)
