@@ -163,6 +163,14 @@ ok("images: ids" in app_js, "发送时带 images: ids")
 ok("pendingImgs" in app_js and "renderThumbs" in app_js, "待发图片能移除、能重排")
 ok("imagesBox(imgs, true)" in app_js, "刚发的图用本地地址画，历史用 /file/")
 
+# 任务页（S9-3 第二刀）：/api/auto 摊成 跑着 / 等你确认 / 结束
+ok('id="taskList"' in page and 'id="taskEmpty"' in page, "任务页有列表容器与空态")
+ok('"/api/auto"' in app_js, "任务页读 /api/auto")
+ok("T_STATE" in app_js and '"awaiting"' in app_js, "状态名做了中文对照")
+ok("agoText" in app_js, "任务卡显示相对时间")
+ok('name === "tasks"' in app_js and "loadTasks()" in app_js, "切到任务页才拉")
+ok("startTaskTick" in app_js and "stopTaskTick" in app_js, "看着才定时刷、切走就停")
+
 md_js = read("js/md.js")
 ok("window.MD" in md_js, "md.js 导出 window.MD")
 ok("function esc(" in md_js, "md.js 自带 esc（先转义再内联）")
@@ -172,7 +180,8 @@ ok("esc(buf.join" in md_js, "代码块内容先 esc 再进 <pre>")
 css = read("css/app.css")
 for cls in (".bubble", ".msg.me", ".tool-flow", ".card.q", ".opts", ".opt",
             ".acts", ".act.primary", ".reason", ".code", ".jump", ".send.stop",
-            ".thumbs", ".thumb", ".thumb .rm"):
+            ".thumbs", ".thumb", ".thumb .rm",
+            ".tsec", ".tcard", ".tstate"):
     ok(cls in css, f"app.css 有 {cls}")
 
 print()

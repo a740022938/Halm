@@ -111,6 +111,98 @@
     });
     if (jumpBtn) jumpBtn.hidden = (name !== "chat") || stick;
     if (name === "chat") scrollEnd(false);
+    // 任务页只在看着的时候刷：切过去拉一次，看着的时候每 5 秒再拉一次，
+    // 切走就停（别让一个看不见的页一直打请求）。
+    if (name === "tasks") { loadTasks(); startTaskTick(); }
+    else stopTaskTick();
+  }
+
+  // ── 任务页：把 /api/auto 的快照摊成三段 ────────────────────
+  // 状态名来自 core/autonomous/task.py（idle/planning/running/rework/awaiting/
+  // checking/done/stopped/failed/blocked），这里只做中文对照，不猜新值。
+  const T_STATE = {
+    idle: "待开", planning: "出计划", running: "跑着", rework: "回炉",
+    awaiting: "等你确认", checking: "验收中", done: "已通过",
+    stopped: "已停", failed: "失败", blocked: "卡住",
+  };
+  const T_RUNNING = ["idle", "planning", "running", "rework", "checking"];
+  let taskTick = 0;
+
+  function agoText(ts) {
+    const t = Number(ts) || 0;
+    if (!t) return "";
+    const d = Math.max(0, Math.floor(Date.now() / 1000 - t));
+    if (d < 60) return "刚刚";
+    if (d < 3600) return Math.floor(d / 60) + " 分钟前";
+    if (d < 86400) return Math.floor(d / 3600) + " 小时前";
+    return Math.floor(d / 86400) + " 天前";
+  }
+
+  function tCard(t, seg) {
+    const card = el("div", "tcard" + (seg === "await" ? " wait" : ""));
+    const top = el("div", "tcard-top");
+    const name = el("div", "tcard-title");
+    name.textContent = t.title || t.goal || "未命名任务";
+    const st = el("span", "tstate " + seg);
+    st.textContent = T_STATE[t.state] || t.state || "";
+    top.appendChild(name);
+    top.appendChild(st);
+    card.appendChild(top);
+    const meta = [];
+    if (t.round) meta.push("第 " + t.round + " 轮");
+    if (t.rework) meta.push("回炉 " + t.rework);
+    if (t.updated) meta.push(agoText(t.updated));
+    if (meta.length) {
+      const s = el("div", "tmeta");
+      s.textContent = meta.join(" · ");
+      card.appendChild(s);
+    }
+    return card;
+  }
+
+  function tSection(title, items, seg) {
+    const wrap = el("div", "tsec");
+    const h = el("div", "tsec-t");
+    h.textContent = title + (items.length ? " · " + items.length : "");
+    wrap.appendChild(h);
+    if (!items.length) {
+      const none = el("div", "tsec-none");
+      none.textContent = "空";
+      wrap.appendChild(none);
+    }
+    items.forEach(function (t) { wrap.appendChild(tCard(t, seg)); });
+    return wrap;
+  }
+
+  async function loadTasks() {
+    const box = $("taskList");
+    const empty = $("taskEmpty");
+    if (!box) return;
+    let snap = null;
+    try { snap = await API.get("/api/auto"); } catch (e) { snap = null; }
+    if (!snap) { if (empty) empty.hidden = false; return; }
+    const cur = snap.current;
+    const active = (snap.active || []).filter(function (t) {
+      return !cur || t.id !== cur.id;
+    });
+    const recent = snap.recent || [];
+    const running = active.filter(function (t) { return T_RUNNING.indexOf(t.state) >= 0; });
+    const waiting = active.filter(function (t) { return t.state === "awaiting"; });
+    box.innerHTML = "";
+    if (cur) box.appendChild(tCard(cur, snap.waiting ? "await" : "run"));
+    if (running.length) box.appendChild(tSection("跑着", running, "run"));
+    if (waiting.length) box.appendChild(tSection("等你确认", waiting, "await"));
+    if (recent.length) box.appendChild(tSection("结束", recent, "end"));
+    if (empty) empty.hidden = !!(cur || active.length || recent.length);
+  }
+
+  function startTaskTick() {
+    stopTaskTick();
+    taskTick = window.setInterval(loadTasks, 5000);
+  }
+
+  function stopTaskTick() {
+    if (taskTick) { window.clearInterval(taskTick); taskTick = 0; }
   }
 
   // ── 态势带 ─────────────────────────────────────────────────
