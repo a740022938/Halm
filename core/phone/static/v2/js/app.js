@@ -2016,8 +2016,15 @@
     if (attach && fileInput) {
       attach.addEventListener("click", function () { fileInput.click(); });
       fileInput.addEventListener("change", function () {
-        const picked = fileInput.files;
+        // 先**拷贝成数组**再清 value：`fileInput.files` 是活引用，安卓上清 value
+        // 会把同一个 FileList 原地清空，先清后取就永远是一份空列表——
+        // 表现就是「点了＋、选完图、什么也没发生」（2026-12-31 20:20 真机踩到）。
+        const picked = Array.prototype.slice.call(fileInput.files || []);
         fileInput.value = "";   // 同一张再选一次也要能触发 change
+        if (!picked.length) {
+          toast("没选到图（这一下浏览器没给文件）");
+          return;
+        }
         pickFiles(picked);
       });
     }
