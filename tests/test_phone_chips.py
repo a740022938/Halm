@@ -23,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core import attach, personas, think, tools          # noqa: E402
+from core import abilities, attach, personas, think, tools  # noqa: E402
 from core.infra import config                            # noqa: E402
 from core.phone import PhoneServer, RemoteAgent          # noqa: E402
 from core.phone.static import V2, v2_page                # noqa: E402
@@ -73,7 +73,7 @@ app_js = read("js/app.js")
 css = read("css/app.css")
 
 for cid in ("chips", "chipThink", "chipThinkV", "chipRole", "chipRoleV",
-            "chipModel", "chipModelV"):
+            "chipModel", "chipModelV", "chipAbility", "chipAbilityV"):
     ok(f'id="{cid}"' in page, f"页面有 {cid}")
 for cid in ("sheet", "sheetMask", "sheetTitle", "sheetNote", "sheetList",
             "sheetCancel"):
@@ -93,6 +93,18 @@ ok("function tierShown" in app_js, "档位显示收成一个函数（三档模�
 ok("st.think_items" in app_js, "档位清单吃后端下发的 think_items，不在页面里写死")
 ok("st.effort" in app_js, "三档还是五档看 effort 能力位")
 ok("chipCache.personas" in app_js, "角色清单吃 /api/state.personas")
+
+# 能力那颗：清单跟桌面共用 core/abilities.py 那一份，手机不另抄表；
+# 抽屉是多选（点一项不关），预留位灰着点不动
+ok('"/api/abilities"' in app_js, "app.js 打 /api/abilities")
+ok("function paintAbility" in app_js and "paintAbility()" in app_js,
+   "能力那颗的值单独一处画（跟 paintChips 一起刷）")
+ok("function toggleAbility" in app_js, "抽屉里点一下就走 toggleAbility")
+ok("chipCache.abilities" in app_js, "能力清单吃 /api/state.abilities")
+ok("sticky" in app_js, "抽屉支持多选模式（点一项不关）")
+ok("b.disabled = true" in app_js, "预留位在抽屉里点不动")
+ok("items" in app_js and "x.more" in app_js, "常用 / 不常用分组照 more 字段分")
+ok(".sheet-item:disabled" in css, "app.css 给预留位一条灰掉的样式")
 
 for cls in (".chips", ".chip", ".chip-k", ".chip-v", ".chip.off", ".sheet",
             ".sheet-mask", ".sheet-body", ".sheet-t", ".sheet-s", ".sheet-list",
@@ -211,6 +223,41 @@ try:
 
     st6, j6 = _post(base, "/api/switch-provider", {"name": "不存在"}, token)
     ok(st6 == 400 and not j6.get("ok"), "没有的服务商被拒", str((st6, j6)))
+
+    # 能力：按开一套 → state 里就是这一套；关掉 → 清掉；预留位与不存在的一律拒
+    ab = state.get("abilities") or {}
+    ok(isinstance(ab.get("items"), list) and len(ab["items"]) == len(abilities.items()),
+       "/api/state 带全九条能力", str(len(ab.get("items") or [])))
+    ok(ab.get("on") == [], "起手一套都没开", str(ab.get("on")))
+    ok(all(set(it) == {"key", "name", "hint", "ready", "more"} for it in ab["items"]),
+       "能力条目只给 key/名字/一句话/接没接/长尾位",
+       str((ab.get("items") or [{}])[0]))
+    ok(any(it["key"] == "mail" and it["ready"] is False for it in ab["items"]),
+       "邮件在清单里但是预留位")
+
+    sa, ja = _post(base, "/api/abilities", {"key": "browser", "on": True}, token)
+    ok(sa == 200 and ja.get("ok"), "/api/abilities 按得动", str((sa, ja.get("error"))))
+    ok(ja.get("on_list") == ["browser"],
+       "回执只带新的开关表（不带九条清单）", str(sorted(ja)))
+    ok({"web", "webview", "mcp:browser"} <= abilities.opened(remote._agent.session.abilities),
+       "开的那套的三组真下发（工具进表）",
+       str(abilities.opened(remote._agent.session.abilities)))
+
+    _post(base, "/api/abilities", {"key": "memory", "on": True}, token)
+    state4 = json.loads(_get(base, "/api/state", token).read().decode("utf-8"))
+    ok((state4.get("abilities") or {}).get("on") == ["browser", "memory"],
+       "两套同时开着，顺序跟定义走",
+       str((state4.get("abilities") or {}).get("on")))
+
+    _post(base, "/api/abilities", {"key": "browser", "on": False}, token)
+    state5 = json.loads(_get(base, "/api/state", token).read().decode("utf-8"))
+    ok((state5.get("abilities") or {}).get("on") == ["memory"],
+       "关掉一套就不在表里了", str((state5.get("abilities") or {}).get("on")))
+
+    sm, jm = _post(base, "/api/abilities", {"key": "mail", "on": True}, token)
+    ok(sm == 400 and not jm.get("ok"), "预留位按不开（点了也不下发）", str((sm, jm)))
+    sx, jx = _post(base, "/api/abilities", {"key": "不存在的", "on": True}, token)
+    ok(sx == 400 and not jx.get("ok"), "没有的那套被拒", str((sx, jx)))
 finally:
     ps.stop()
     config.DATA_DIR = ROOT / "data"

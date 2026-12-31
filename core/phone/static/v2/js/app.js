@@ -530,7 +530,7 @@
   // 三个动作都不改「已经在跑的那一轮」，只改下一句；所以回执里都写「下一句起」。
   // 服务商/模型在跑着的时候后端会挡（409），照着它的 error 原话弹给人。
 
-  let chipCache = { settings: {}, personas: [] };
+  let chipCache = { settings: {}, personas: [], abilities: {} };
   const TIER_LABEL = { off: "关闭", auto: "自动", on: "开", low: "低", medium: "中", high: "高" };
 
   function tierShown(tier, effort) {
@@ -551,7 +551,11 @@
 
   function paintChips(s) {
     const st = (s && s.settings) || {};
-    chipCache = { settings: st, personas: (s && s.personas) || [] };
+    chipCache = {
+      settings: st,
+      personas: (s && s.personas) || [],
+      abilities: (s && s.abilities) || {},
+    };
     const tv = $("chipThinkV");
     if (tv) {
       tv.textContent = "· " + tierShown(st.think, !!st.effort);
@@ -567,19 +571,34 @@
     }
     const mv = $("chipModelV");
     if (mv) mv.textContent = "· " + (st.model || "—");
+    paintAbility();
+  }
+
+  // 能力那颗只报个数：全套名字排不进一颗胶囊，点开抽屉看清单。
+  function paintAbility() {
+    const a = chipCache.abilities || {};
+    const n = (a.on || []).length;
+    const v = $("chipAbilityV");
+    if (v) v.textContent = n ? "· " + n : "· 无";
+    const b = $("chipAbility");
+    if (b) b.classList.toggle("off", !n);
   }
 
   // ── 底部抽屉 ─────────────────────────────────────────────
-  // groups: [{ title?, items: [{ key, label, desc?, on?, pick }] }]
+  // groups: [{ title?, items: [{ key, label, desc?, on?, pick?, toggle?, disabled? }] }]
+  // 两种用法：
+  //   · 默认（单选）——点一项就关抽屉、按 pick 落定（思考 / 角色 / 模型三颗）
+  //   · opts.sticky（多选）——点一项不关，按 toggle 就地切换，底下那颗钮变「完成」
   function closeSheet() {
     const wrap = $("sheet");
     if (wrap) wrap.hidden = true;
   }
 
-  function openSheet(title, groups, note) {
+  function openSheet(title, groups, note, opts) {
     const wrap = $("sheet");
     const list = $("sheetList");
     if (!wrap || !list) return;
+    const o = opts || {};
     const t = $("sheetTitle");
     if (t) t.textContent = title || "";
     const n = $("sheetNote");
@@ -587,6 +606,8 @@
       n.textContent = note || "";
       n.hidden = !note;
     }
+    const done = $("sheetCancel");
+    if (done) done.textContent = o.sticky ? "完成" : "取消";
     list.innerHTML = "";
     (groups || []).forEach(function (g) {
       if (g.title) list.appendChild(el("div", "sheet-sec", g.title));
@@ -595,7 +616,15 @@
         b.type = "button";
         b.appendChild(el("span", "si-t", it.label || it.key || ""));
         if (it.desc) b.appendChild(el("span", "si-s", it.desc));
+        if (it.disabled) {
+          // 预留位（比如邮件）：摆出来让人知道有这一格，但点不动
+          b.disabled = true;
+        }
         b.addEventListener("click", function () {
+          if (o.sticky && it.toggle) {
+            it.toggle(it, b);
+            return;
+          }
           closeSheet();
           if (it.pick) it.pick(it);
         });
@@ -643,6 +672,26 @@
       await refreshState();
     } catch (e) {
       toast((e && e.message) || "没切成");
+    }
+  }
+
+  // 能力：一下按开/关一套。抽屉不关，按钮就地换成勾着的样子——
+  // 多选还立刻落盘，是刻意的：半截退出去也不会出现「界面开着、实际没开」。
+  async function toggleAbility(it, btn) {
+    const want = !it.on;
+    try {
+      const r = await API.post("/api/abilities", { key: it.key, on: want });
+      it.on = want;
+      if (btn) btn.classList.toggle("on", want);
+      if (r && r.on_list) {
+        // 回执只带「现在开着哪几个」，清单不动；下一次 state 刷会把完整那份带回来
+        chipCache.abilities = Object.assign({}, chipCache.abilities, { on: r.on_list });
+        paintAbility();
+      }
+      toast((it.label || it.key) + (want ? " · 开" : " · 关") + "（下一句起）");
+      await refreshState();
+    } catch (e) {
+      toast((e && e.message) || "这套没改成");
     }
   }
 
@@ -707,6 +756,36 @@
         if (provs.length > 1) groups.push({ title: "服务商", items: provs });
         groups.push({ title: "模型（" + (st.label || st.provider || "") + "）", items: models });
         openSheet("换模型", groups, "改这里就是换后面每一句要算的脑子；跑着的时候换不了，等它说完");
+      });
+    }
+
+    const ab = $("chipAbility");
+    if (ab) {
+      ab.addEventListener("click", function () {
+        const a = chipCache.abilities || {};
+        const all = a.items || [];
+        const onList = a.on || [];
+        const mk = function (list) {
+          return list.map(function (it) {
+            const ready = it.ready !== false;
+            return {
+              key: it.key, label: it.name, desc: it.hint || "",
+              on: onList.indexOf(it.key) >= 0,
+              disabled: !ready,
+              // 预留位没有 toggle：openSheet 里它 disabled，点了也不进来；
+              // 真点到了也只是不开，不会把一条空组塞进工具表。
+              toggle: ready ? function (x, btn) { toggleAbility(x, btn); } : null,
+            };
+          });
+        };
+        const common = mk(all.filter(function (x) { return !x.more; }));
+        const rare = mk(all.filter(function (x) { return x.more; }));
+        const groups = [{ title: "常用", items: common }];
+        if (rare.length) groups.push({ title: "不常用", items: rare });
+        openSheet("给这一场开哪几套", groups,
+          "开着的那几套，这一场就调得到里头的工具；关掉的调不到。改的是下一句，"
+          + "已经在跑的这一轮不受影响。灰着那套是预留位，还没接。",
+          { sticky: true });
       });
     }
   }

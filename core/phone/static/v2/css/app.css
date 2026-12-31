@@ -418,6 +418,12 @@ body {
   border-color: var(--c-accent);
   background: var(--c-accent-soft);
 }
+/* 预留位（比如邮件那套）：摆出来让人知道有这一格，但点不动。
+   退成灰字、不上色——它不是配错了，是还没到时候。 */
+.sheet-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 .si-t { font-weight: 600; }
 .si-s { font-size: var(--fs-note); color: var(--c-muted); line-height: 1.5; }
 

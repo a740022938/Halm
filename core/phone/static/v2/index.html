@@ -112,12 +112,14 @@
   <footer class="foot">
     <!-- 待发图片：选了图先在这儿排一排，能单张移除，发送时一起走 -->
     <div class="thumbs" id="thumbs" hidden></div>
-    <!-- 胶囊条：跟桌面底栏同一口径的三颗——思考用多少力、按哪档角色干活、换模型。
-         手机屏窄，点开是底部抽屉，不占对话页。 -->
+    <!-- 胶囊条：跟桌面底栏同一口径的四颗——思考用多少力、按哪档角色干活、换模型、
+         给这个会话开哪几套工具。手机屏窄，点开是底部抽屉，不占对话页；
+         排不下时这一条自己横向滑（.chips 有 overflow-x）。 -->
     <div class="chips" id="chips">
       <button class="chip" id="chipThink" type="button"><span class="chip-k">思考</span><span class="chip-v" id="chipThinkV">· 关闭</span></button>
       <button class="chip" id="chipRole" type="button"><span class="chip-k">角色</span><span class="chip-v" id="chipRoleV">· 通用助理</span></button>
       <button class="chip" id="chipModel" type="button"><span class="chip-k">模型</span><span class="chip-v" id="chipModelV">· —</span></button>
+      <button class="chip" id="chipAbility" type="button"><span class="chip-k">能力</span><span class="chip-v" id="chipAbilityV">· 无</span></button>
     </div>
     <input type="file" id="file" accept="image/*" multiple hidden>
     <div class="composer">

@@ -737,6 +737,49 @@ class RemoteAgent:
         think.set_tier(self.cfg, value)
         config.save(self.cfg)
 
+    # ── 能力（工具组） ───────────────────────────────────────
+    # 手机上原本一颗都没有：桌面底栏有那一排胶囊，手机只能看常驻那几件工具，
+    # 躺床上等于砍掉一半手脚。这里把同一份定义（core/abilities.py）摊给它看。
+
+    def abilities_view(self) -> dict:
+        """九条能力 + 这一场开着哪几个。
+
+        `ready` 跟着下发：邮件那种预留位手机上也要显示、但点不动——
+        跟桌面画虚线是同一个意思，只是手机没有虚线这个语汇，改用灰字。
+        """
+        from core import abilities
+        return {
+            "on": abilities.normalize(getattr(self._agent.session, "abilities", None)),
+            "items": [{
+                "key": c["key"],
+                "name": c["name"],
+                "hint": c.get("hint") or "",
+                "ready": bool(c.get("ready", True)),
+                "more": bool(c.get("more")),
+            } for c in abilities.items()],
+        }
+
+    def set_ability(self, key: str, on: bool) -> dict:
+        """手机端一次按开/关一套能力。写当前会话，跟桌面同一处（`session.abilities`）。
+
+        改的是下一轮拼 system 时读的那份；正在跑的那一轮已经拼好了，前端回执写「下一句起」。
+        """
+        from core import abilities
+        k = str(key or "").strip()
+        if not abilities.by_key(k):
+            raise ValueError("没有这套能力")
+        if not abilities.ready(k):
+            raise ValueError("这套还没接上")
+        cur = [x for x in abilities.normalize(
+            getattr(self._agent.session, "abilities", None)) if x != k]
+        if on:
+            cur.append(k)
+        self._agent.session.abilities = cur = abilities.normalize(cur)
+        self._save_session()
+        # 只回「现在开着哪几个」：九条清单带 hint 一起回太肥，手机下一次 /api/state
+        # 自然会拿到完整那份（见 abilities_view）。点一下只关心变没变。
+        return {"key": k, "on": bool(on), "on_list": cur}
+
     # ── 内部 ─────────────────────────────────────────────────
 
     @staticmethod

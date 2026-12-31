@@ -481,6 +481,9 @@ class _Handler(BaseHTTPRequestHandler):
                              for p in personas.items()],
                 "session": r.current_session(),
                 "sessions": r.list_sessions(),
+                # 能力（工具组）：这一场开着哪几套 + 九条清单（含还没接的预留位）。
+                # 跟桌面共用 core/abilities.py 那一份定义，手机不另抄一张表。
+                "abilities": r.abilities_view(),
                 # 态势带要的两个数：几件等着人点、几件正在干（口径见 RemoteAgent）
                 "pending_count": r.pending_count,
                 "running_count": r.running_count,
@@ -829,6 +832,16 @@ class _Handler(BaseHTTPRequestHandler):
                 self._json({"ok": False, "error": str(e)}, 400)
             except RuntimeError as e:
                 self._json({"ok": False, "error": str(e)}, 409)
+            return
+
+        if path == "/api/abilities":
+            # 一次按一套：{key, on}。手机抽屉是多选，但每一下都独立落盘，
+            # 半截退出也不会留下「界面上开着、实际没开」的假象。
+            try:
+                self._json({"ok": True, **remote.set_ability(
+                    str(body.get("key", "")), bool(body.get("on")))})
+            except ValueError as e:
+                self._json({"ok": False, "error": str(e)}, 400)
             return
 
         if path == "/api/launcher/fire":
