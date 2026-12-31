@@ -5,33 +5,19 @@
 """
 import sys
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import (
-    QApplication, QComboBox, QHBoxLayout, QLabel, QMainWindow, QPushButton,
-    QScrollArea, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
-)
+from PySide6.QtWidgets import QApplication, QMainWindow, QWidget
 
-from core import abilities, jobs, mcpcfg, searxng, tools
+from core import jobs, mcpcfg, searxng, tools
 from core.infra import config, store
 from core.agent import Agent
-from core.phone import PhoneServer, netutil
+from core.phone import PhoneServer
 from core.session import Session
 from ui.theme import theme
 from ui.shell.controller import Controller
-from ui.shell.panels import REGISTRY as PANELS, builtin as panels_builtin
-from ui.shell.sidebar import Sidebar
-from ui.widgets import chat_view
-from ui.widgets.chat_view import ChatView
-from ui.widgets.observer import ObserverWindow
-from ui.widgets.panel import Panel
-from ui.widgets.preview import PreviewPanel
-from ui.widgets.top_bar import TopBar
+from ui.shell.panels import builtin as panels_builtin
 from ui.shell import layout as _layout
-from ui.shell.controls import (
-    ACCESS_ITEMS, MAX_W, MIN_CENTER_W, RIGHT_INIT, RIGHT_W, THINK_ITEMS,
-    _Composer, _ComposerBox, _ColBox, _FitScroll, _tiny,
-)
 from ui.shell.abilitybar import AbilityMixin
 from ui.shell.attach import AttachMixin
 from ui.shell.common import CommonMixin
@@ -49,7 +35,8 @@ from ui.shell.status import StatusMixin
 from ui.shell.tray import TrayMixin
 from ui.shell.worker import AgentWorker
 
-# 界面常量、名字工具与内嵌控件统一在 `ui.shell.controls`，上面已 re-export。
+# 界面常量、名字工具与内嵌控件要用就 `from ui.shell.controls import ...` 直取，
+# 本模块不再转手——S7n-4 撤掉了原先的 re-export，测试也改成从真家拿。
 # AgentWorker 留在本模块命名空间：测试用 MW.AgentWorker 替换成假线程。
 
 
@@ -203,111 +190,44 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
     # ---------- 独立观察窗 ----------
 
     def _open_observer(self) -> None:
-        """懒建独立观察窗并抬到前台。隐藏后再开复用同一实例，不重建流水。"""
-        if self.observer is None:
-            self.observer = ObserverWindow(self)
-        act = self._active()
-        self.observer.set_model(config.short_model(act.get("model") or ""))
-        # 概览的 Token 总消耗每秒跟会话的实时用量刷一次，不等流结束的 USAGE
-        self.observer.set_usage_source(self.ctl.session_usage)
-        task = self.ctl.runtime_task()
-        self.observer.set_title((task or {}).get("title") or "")
-        self.observer.show()
-        self.observer.raise_()
-        self.observer.activateWindow()
+        """开独立观察窗（S7n-3：懒建/复用/喂实况的细节归 `ui.widgets.observer`）。"""
+        from ui.widgets.observer import show_observer
+        return show_observer(self)
 
     # ---------- 能力页 ----------
 
     def _capability(self) -> None:
-        """开能力页。每次现装一份数据：工具开关在设置里刚改过，这一页就该是新的。
-
-        做成模态：它是一份清点表，看完就关，不留在后台占一块屏幕。
-        """
-        from ui.views.capability import open_capability
-        dlg = open_capability(self)
-        self._cap_dlg = dlg                  # 顶上窗口要跟着主窗口走，得留住引用
-        dlg.exec()
+        """开能力页（S7n-3：模态 + 现装数据 + 留引用的细节归 `ui.views.capability`）。"""
+        from ui.views.capability import show_capability
+        return show_capability(self)
 
     # ---------- 观测页 ----------
 
     def _observe(self) -> None:
-        """开观测窗。非模态、常驻复用：要能一边跑一边看。
-
-        每次抬起来都重读一遍账（窗口隐藏期间可能又跑了好几轮），
-        但页面是同一个实例，滚动位置、翻过的码都还在。
-        """
-        win = getattr(self, "observe_win", None)
-        if win is None:
-            from ui.views.observe import open_observe
-            win = open_observe(self)
-            self.observe_win = win              # 留住引用：隐藏后再开复用同一实例
-        page = getattr(win, "_page", None)
-        if page is not None:
-            page.reload()
-        win.show()
-        win.raise_()
-        win.activateWindow()
+        """开观测窗（S7n-3：懒建/复用/重读的细节归 `ui.views.observe`）。"""
+        from ui.views.observe import show_observe
+        return show_observe(self)
 
     # ---------- 浏览页 ----------
 
     def _browser(self) -> None:
-        """开浏览页。非模态、常驻复用：要能一边聊一边看它在干什么。
-
-        每次抬起来都重读一遍装机状态（可能刚在设置里装完/卸掉），
-        页面本身是同一个实例，地址栏里刚敲的字还在。
-        """
-        win = getattr(self, "browse_win", None)
-        if win is None:
-            from ui.views.browser import open_browser
-            win = open_browser(self)
-            self.browse_win = win
-        page = getattr(win, "_page", None)
-        if page is not None:
-            page.refresh()
-        win.show()
-        win.raise_()
-        win.activateWindow()
+        """开浏览页（S7n-3：懒建/复用/重读装机状态的细节归 `ui.views.browser`）。"""
+        from ui.views.browser import show_browser
+        return show_browser(self)
 
     # ---------- 出图页 ----------
 
     def _imagegen(self) -> None:
-        """开自己操作的出图页。非模态、常驻复用。
-
-        它和 AI 那条 `image_generate` 工具是**同一条链路、同一把锁**（core/imagegen.py），
-        所以这里正在出一张时，AI 那边会排队；反过来也一样。窗口不冻：
-        出图在后台线程里跑，切回去聊天照常（只是大模型这会儿可能被停工了）。
-        """
-        win = getattr(self, "gen_win", None)
-        if win is None:
-            from ui.views.imagegen import open_imagegen
-            win = open_imagegen(self)
-            self.gen_win = win
-        page = getattr(win, "_page", None)
-        if page is not None:
-            page.refresh()
-        win.show()
-        win.raise_()
-        win.activateWindow()
+        """开出图页（S7n-3：懒建/复用/刷新的细节归 `ui.views.imagegen`）。"""
+        from ui.views.imagegen import show_imagegen
+        return show_imagegen(self)
 
     # ---------- 出视频页 ----------
 
     def _videogen(self) -> None:
-        """开自己操作的出视频页。非模态、常驻复用（13o）。
-
-        跟 AI 那条 `video_generate` 工具**同一条链路、同一把锁**（core/videogen.py），
-        也跟出图页抢同一张卡：谁在跑，另一边就排队。
-        """
-        win = getattr(self, "vid_win", None)
-        if win is None:
-            from ui.views.videogen import open_videogen
-            win = open_videogen(self)
-            self.vid_win = win
-        page = getattr(win, "_page", None)
-        if page is not None:
-            page.refresh()
-        win.show()
-        win.raise_()
-        win.activateWindow()
+        """开出视频页（S7n-3：懒建/复用/刷新的细节归 `ui.views.videogen`）。"""
+        from ui.views.videogen import show_videogen
+        return show_videogen(self)
 
     # ---------- 配置 ----------
 
@@ -352,33 +272,9 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         return _layout.build_panels(self)
 
     def _show_phone(self) -> None:
-        """手机连接对话框：二维码 + 地址，同一局域网扫码进入。"""
-        from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout
-        from PySide6.QtWidgets import QApplication
-        dlg = QDialog(self)
-        dlg.setWindowTitle("手机连接")
-        lay = QVBoxLayout(dlg)
-        url = self.phone_url
-        png = netutil.qr_png_bytes(url)
-        if png:
-            from PySide6.QtGui import QPixmap
-            pix = QPixmap()
-            pix.loadFromData(png)
-            img = QLabel()
-            img.setPixmap(pix.scaled(220, 220))
-            lay.addWidget(img, alignment=Qt.AlignCenter)
-        else:
-            lay.addWidget(QLabel("未装 qrcode 库，扫不了码，在手机浏览器手动打开下面地址"))
-        link = QLabel(url)
-        link.setWordWrap(True)
-        lay.addWidget(link)
-        note = QLabel("手机和电脑需连同一个 WiFi；地址带令牌，别发给别人")
-        note.setWordWrap(True)
-        lay.addWidget(note)
-        copy = QPushButton("复制地址")
-        copy.clicked.connect(lambda: QApplication.clipboard().setText(url))
-        lay.addWidget(copy)
-        dlg.exec()
+        """手机连接对话框（S7n-3：二维码/地址/复制那屏归 `ui.dialogs.phone`）。"""
+        from ui.dialogs.phone import show_phone
+        return show_phone(self)
 
     def _ask_close_choice(self) -> str:
         """点 X 时的三选：退出程序 / 系统托盘 / 取消。返回 quit / tray / cancel。"""

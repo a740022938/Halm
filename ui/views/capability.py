@@ -346,6 +346,19 @@ class CapabilityPage(QWidget):
             self.hv.insertWidget(self.hv.count() - 1, ToolRow(t))
 
 
+def show_capability(host):
+    """开能力页（S7n-3 从 main_window 搬来）。每次现装一份数据：工具开关在设置里
+    刚改过，这一页就该是新的。
+
+    做成模态：它是一份清点表，看完就关，不留在后台占一块屏幕。
+    对话框要跟着主窗口走，所以引用得留在宿主上（`_cap_dlg`）。
+    """
+    dlg = open_capability(host)
+    host._cap_dlg = dlg
+    dlg.exec()
+    return dlg
+
+
 def open_capability(parent, load=None):
     """弹能力页。窗口是模态的：它是一份「清点表」，看完就关，不留在后台。"""
     from PySide6.QtWidgets import QDialog

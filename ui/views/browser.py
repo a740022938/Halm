@@ -239,6 +239,25 @@ class BrowserPage(QWidget):
                                                  Qt.SmoothTransformation))
 
 
+def show_browser(host):
+    """开浏览页（S7n-3 从 main_window 搬来）：非模态、常驻复用，要能一边聊一边看。
+
+    每次抬起来都重读一遍装机状态（可能刚在设置里装完/卸掉），页面本身是同一个实例，
+    地址栏里刚敲的字还在。
+    """
+    win = getattr(host, "browse_win", None)
+    if win is None:
+        win = open_browser(host)
+        host.browse_win = win
+    page = getattr(win, "_page", None)
+    if page is not None:
+        page.refresh()
+    win.show()
+    win.raise_()
+    win.activateWindow()
+    return win
+
+
 def open_browser(parent):
     """弹浏览页。非模态、常驻复用：要能边干活边把窗口摆出来看。"""
     win = QDialog(parent)

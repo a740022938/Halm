@@ -26,7 +26,8 @@ sys.path.insert(0, str(ROOT))
 
 from PySide6.QtWidgets import QApplication                     # noqa: E402
 
-from ui.shell.main_window import MainWindow, _tiny                   # noqa: E402
+from ui.shell.controls import _tiny                            # noqa: E402
+from ui.shell.main_window import MainWindow                    # noqa: E402
 from ui.widgets.top_bar import TopBar                          # noqa: E402
 
 PASS = FAIL = 0

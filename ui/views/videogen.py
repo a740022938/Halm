@@ -500,6 +500,25 @@ class VideoGenPage(QWidget):
         super().closeEvent(ev)
 
 
+def show_videogen(host):
+    """开自己操作的出视频页（S7n-3 从 main_window 搬来）：非模态、常驻复用。
+
+    跟 AI 那条 `video_generate` 工具**同一条链路、同一把锁**（core/videogen.py），
+    也跟出图页抢同一张卡：谁在跑，另一边就排队。
+    """
+    win = getattr(host, "vid_win", None)
+    if win is None:
+        win = open_videogen(host)
+        host.vid_win = win
+    page = getattr(win, "_page", None)
+    if page is not None:
+        page.refresh()
+    win.show()
+    win.raise_()
+    win.activateWindow()
+    return win
+
+
 def open_videogen(parent):
     """弹出视频页。非模态、常驻复用：出片中也能切回去聊（只是对话这会儿可能被停工）。"""
     win = QDialog(parent)

@@ -552,6 +552,25 @@ class ObservePage(QWidget):
             self._timer.stop()
 
 
+def show_observe(host):
+    """开观测窗（S7n-3 从 main_window 搬来）：非模态、常驻复用，要能一边跑一边看。
+
+    每次抬起来都重读一遍账（窗口隐藏期间可能又跑了好几轮），但页面是同一个实例，
+    滚动位置、翻过的码都还在。
+    """
+    win = getattr(host, "observe_win", None)
+    if win is None:
+        win = open_observe(host)
+        host.observe_win = win              # 留住引用：隐藏后再开复用同一实例
+    page = getattr(win, "_page", None)
+    if page is not None:
+        page.reload()
+    win.show()
+    win.raise_()
+    win.activateWindow()
+    return win
+
+
 def open_observe(parent, load=None, slow=None):
     """弹观测窗。非模态：要能边说边看，一边跑一边盯。
 

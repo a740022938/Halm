@@ -30,7 +30,7 @@ def ok(cond, msg):
 
 
 UI = ROOT / "ui"
-PKGS = {"shell": 27, "views": 11, "widgets": 16, "dialogs": 14, "theme": 2}
+PKGS = {"shell": 27, "views": 11, "widgets": 16, "dialogs": 15, "theme": 2}
 # S7o-14：views +1（capability —— 能力页：8 个域 / 85 个工具的只读清点页）。
 # S7o-15：dialogs +1（auto_new —— 新建自治任务：示例 + 三步说明 + 边界提示）。
 # S7o-16：dialogs +2（auto_pick —— 未完成任务选择 + 恢复核对；confirm —— 通用确认框）。
@@ -46,6 +46,7 @@ PKGS = {"shell": 27, "views": 11, "widgets": 16, "dialogs": 14, "theme": 2}
 # S7n-2：shell +2（layout_center —— 中栏：对话/输入/下拉行；layout_right —— 右栏：
 #            进度/预览/运行信息）；layout 只留骨架与左栏，并把这两份再导出，
 #            main_window 那六个 _build_* 转调一个字都不用改。
+# S7n-3：dialogs +1（phone —— 手机连接二维码那屏从 main_window 搬出来）。
 # S7m-2c-13l：views +1（browser —— 浏览页：地址栏/前进后退/截图预览/日志）、
 #             dialogs +1（browser_page —— 设置页第五个 tab「浏览器」：装/卸/状态/日志）。
 # S7m-2c-13o：views +1（videogen —— 出视频页：参数表单 + 进度条 + 停 + 首帧预览）。

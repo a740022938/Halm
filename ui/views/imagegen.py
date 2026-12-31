@@ -366,6 +366,26 @@ class ImageGenPage(QWidget):
         super().closeEvent(ev)
 
 
+def show_imagegen(host):
+    """开自己操作的出图页（S7n-3 从 main_window 搬来）：非模态、常驻复用。
+
+    它和 AI 那条 `image_generate` 工具是**同一条链路、同一把锁**（core/imagegen.py），
+    所以这里正在出一张时，AI 那边会排队；反过来也一样。窗口不冻：出图在后台线程里
+    跑，切回去聊天照常（只是大模型这会儿可能被停工了）。
+    """
+    win = getattr(host, "gen_win", None)
+    if win is None:
+        win = open_imagegen(host)
+        host.gen_win = win
+    page = getattr(win, "_page", None)
+    if page is not None:
+        page.refresh()
+    win.show()
+    win.raise_()
+    win.activateWindow()
+    return win
+
+
 def open_imagegen(parent):
     """弹出图页。非模态、常驻复用：界面不冻，出图中也能切回去聊。"""
     win = QDialog(parent)
