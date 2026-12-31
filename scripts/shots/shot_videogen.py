@@ -14,6 +14,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+SHOTS = ROOT / "docs" / "shots"
+SHOTS.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(ROOT))
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -54,7 +56,7 @@ def main():
             page.prompt.setPlainText(PROMPT)
             page.refresh()
             app.processEvents()
-            out = ROOT / "shot-videogen-gap.png"
+            out = SHOTS / "shot-videogen-gap.png"
             win.grab().save(str(out))
             print("saved", out, win.width(), "x", win.height())
             return 0
@@ -83,7 +85,7 @@ def main():
             page.stage_lb.setText("出好了")
             page._say(f"出好了：{shot}")
         app.processEvents()
-        out = ROOT / "shot-videogen-done.png"
+        out = SHOTS / "shot-videogen-done.png"
         win.grab().save(str(out))
         print("saved", out, win.width(), "x", win.height())
         return 0
@@ -99,7 +101,7 @@ def main():
     page._say("读权重 626/626（30s）")
     page._say("采样 5/8")
     app.processEvents()
-    out = ROOT / "shot-videogen.png"
+    out = SHOTS / "shot-videogen.png"
     win.grab().save(str(out))
     print("saved", out, win.width(), "x", win.height())
     return 0

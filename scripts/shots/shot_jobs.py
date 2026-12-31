@@ -4,6 +4,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+SHOTS = ROOT / "docs" / "shots"
+SHOTS.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(ROOT))
 
 from PySide6.QtCore import QTimer  # noqa: E402
@@ -53,7 +55,7 @@ w._update_info()
 
 
 def shoot():
-    out = ROOT / "shot-jobs.png"
+    out = SHOTS / "shot-jobs.png"
     w.grab().save(str(out))
     print("saved", out)
     app.quit()

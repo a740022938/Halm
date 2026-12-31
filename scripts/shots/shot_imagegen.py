@@ -11,6 +11,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+SHOTS = ROOT / "docs" / "shots"
+SHOTS.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(ROOT))
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -50,7 +52,7 @@ def main():
             win._page.neg.setText("文字, 水印")
             win._page.refresh()
             app.processEvents()
-            out = ROOT / "shot-imagegen-gap.png"
+            out = SHOTS / "shot-imagegen-gap.png"
             win.grab().save(str(out))
             print("saved", out, win.width(), "x", win.height())
             return 0
@@ -83,7 +85,7 @@ def main():
             time.sleep(0.2)
 
     app.processEvents()
-    out = ROOT / "shot-imagegen.png"
+    out = SHOTS / "shot-imagegen.png"
     win.grab().save(str(out))
     print("saved", out, win.width(), "x", win.height())
     return 0

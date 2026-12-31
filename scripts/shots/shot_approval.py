@@ -3,6 +3,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+SHOTS = ROOT / "docs" / "shots"
+SHOTS.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(ROOT))
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -28,7 +30,7 @@ def main():
     app.processEvents()
     app.processEvents()
 
-    out = ROOT / f"shot-approval-{theme.scheme()}.png"
+    out = SHOTS / f"shot-approval-{theme.scheme()}.png"
     box.grab().save(str(out))
     print("saved", out, box.width(), "x", box.height())
     return 0

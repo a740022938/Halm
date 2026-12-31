@@ -9,6 +9,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+SHOTS = ROOT / "docs" / "shots"
+SHOTS.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(ROOT))
 
 from PySide6.QtCore import QTimer  # noqa: E402
@@ -74,7 +76,7 @@ def main():
 
 
 def snap():
-    out = ROOT / "shot-live.png"
+    out = SHOTS / "shot-live.png"
     QApplication.instance().activeWindow().grab().save(str(out))
     print("saved", out)
 

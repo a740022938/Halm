@@ -8,6 +8,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+SHOTS = ROOT / "docs" / "shots"
+SHOTS.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(ROOT))
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -26,7 +28,7 @@ def main():
     dlg.tabs.setCurrentIndex(3)                 # 浏览器
     dlg.show()
     app.processEvents()
-    out1 = ROOT / "shot-settings-browser.png"
+    out1 = SHOTS / "shot-settings-browser.png"
     dlg.grab().save(str(out1))
     print("saved", out1, dlg.width(), "x", dlg.height())
     dlg.close()
@@ -47,7 +49,7 @@ def main():
         except Exception as e:                  # noqa: BLE001
             print("live 打开失败：", e)
     app.processEvents()
-    out2 = ROOT / "shot-browse-page.png"
+    out2 = SHOTS / "shot-browse-page.png"
     win.grab().save(str(out2))
     print("saved", out2, win.width(), "x", win.height())
     try:

@@ -7,6 +7,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+SHOTS = ROOT / "docs" / "shots"
+SHOTS.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(ROOT))
 
 from PySide6.QtCore import QTimer  # noqa: E402
@@ -57,13 +59,13 @@ w._update_info()
 
 
 def shoot():
-    out = ROOT / "shot-tasks.png"
+    out = SHOTS / "shot-tasks.png"
     w.grab().save(str(out))
     print("saved", out)
 
     # 再来一张面板特写：只留任务面板那块，看清楚每行的字
     g = w.task_panel.grab()
-    out2 = ROOT / "shot-tasks-close.png"
+    out2 = SHOTS / "shot-tasks-close.png"
     g.save(str(out2))
     print("saved", out2, g.width(), "x", g.height())
     app.quit()

@@ -3,6 +3,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+SHOTS = ROOT / "docs" / "shots"
+SHOTS.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(ROOT))
 
 from PySide6.QtCore import QTimer  # noqa: E402
@@ -25,7 +27,7 @@ def shoot():
         head.setChecked(not gname.startswith("mcp:"))
     app.processEvents()
     img = w.tools_list.grab()
-    out = ROOT / "shot-tools.png"
+    out = SHOTS / "shot-tools.png"
     img.save(str(out))
     print("saved", out, img.width(), "x", img.height())
     app.quit()
