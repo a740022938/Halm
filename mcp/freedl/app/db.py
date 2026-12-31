@@ -49,6 +49,135 @@ def stats_json():
 
 _LOCK = threading.RLock()
 
+
+# --------------------------------------------------------------------------- #
+# 旧版本写坏的字（S7 收尾·#28）
+# --------------------------------------------------------------------------- #
+# 2026-12 之前的版本把 yt-dlp 的输出硬按 UTF-8 解（errors="replace"），而 yt-dlp
+# 在 GBK 控制台下吐的是 GBK 字节——**一个汉字碎成两个 U+FFFD**，然后就这么存进了
+# history.title / file。这活儿不可逆：原始字节早没了，没人能把它复原成中文。
+#
+# download.py 那边已经补了 PYTHONIOENCODING=utf-8 + PYTHONUTF8=1，新记录不会再坏。
+# 这里只管两件事，边界要清楚：
+#   1. 入库前洗一遍 —— 别让新脏数据进来（万一以后又有别的子进程吐 GBK）；
+#   2. 出库时洗一遍给界面看 —— 但**不动库里的原值**。将来真找到追溯办法，
+#      原始串还得在。
+_FFFD = "\ufffd"
+
+
+def garbage(s):
+    """这串里有没有「已经丢字」的证据。U+FFFD 是硬信号，别的宁可不判。
+
+    GBK 字节按 UTF-8 解，双字节里只要有一个落在非法区就整颗替换成 U+FFFD；
+    但偶尔也会解出别的字符，所以判据只认 U+FFFD —— 它不可能出现在正常标题里。
+    """
+    return bool(s) and _FFFD in s
+
+
+def _noise(ch):
+    """这字符是不是那次解码留下的噪声。
+
+    真实情况（看 id=67 那条修不好的记录就会明白）：GBK 字节被按 UTF-8 硬解，
+    除了 U+FFFD，还会解出一大片**根本没道理出现在标题里**的字符——
+    拉丁扩展/希腊/西里尔/亚美尼亚、希伯来/阿拉伯/叙利亚/藏文，
+    以及 Windows 私用区那几个方框怪符。
+    正常中文标题不会长这样——而且只有整串**已经含 U+FFFD** 才会走到这儿，
+    所以法语名、俄语名这些真标题伤不到。
+    """
+    o = ord(ch)
+    return (o == 0xFFFD
+            or 0x80 <= o <= 0x058F        # 拉丁扩展 / 希腊 / 西里尔 / 亚美尼亚
+            or 0x0590 <= o <= 0x0FFF      # 希伯来 / 阿拉伯 / 叙利亚 / 藏文 …… 解码碎片常落这片
+            or 0xE000 <= o <= 0xF8FF)     # 私用区
+
+
+def _is_cjk(ch):
+    o = ord(ch)
+    return (0x4E00 <= o <= 0x9FFF          # 基本汉字
+            or 0x3400 <= o <= 0x4DBF       # 扩展 A
+            or 0x20000 <= o <= 0x2FA1F)    # 扩展 B 及以后（𣬺 这种就是这么来的）
+
+
+def _drop_isolated_cjk(text):
+    """剔掉「孤零零一个字」的汉字——那是解码碎片，不是词。
+
+    为什么敢删：正常中文里汉字是成词的（「深度」「学习入门」），
+    孤立单字要么是数字夹着（「5 个 人」这种通常也是连续的），
+    要么就是这次解码吐出来的残渣（`棬 ֧ ֱ ز 𣬺 ༭` 中间那些）。
+    而且只有**整串已含 U+FFFD** 才会走到这儿，真标题碰不到这条逻辑。
+    """
+    if not text:
+        return text
+    text = " ".join(text.split())          # 先掐掉首尾空白：剥字之后经常留一颗
+    spots = [i for i, ch in enumerate(text)
+             if _is_cjk(ch)
+             and not _is_cjk(text[i - 1] if i else " ")
+             and not _is_cjk(text[i + 1] if i + 1 < len(text) else " ")]
+    if not spots:
+        return text
+    out = list(text)
+    for i in spots:
+        out[i] = " "
+    return " ".join("".join(out).split())
+
+
+def scrub(s, *, keep_ext=False):
+    """剥掉噪声块，返回还能看的部分；不含丢字证据的串原样返回。
+
+    `keep_ext=True` 保留尾部扩展名：文件名废了，但「这是视频还是权重」还有用。
+    """
+    if not garbage(s):
+        return s
+    parts, run = [], []
+    for ch in s:
+        if _noise(ch):
+            if run:
+                parts.append("".join(run))
+                run = []
+            continue
+        run.append(ch)
+    if run:
+        parts.append("".join(run))
+    text = _drop_isolated_cjk(" ".join(" ".join(parts).split()))
+    if keep_ext:
+        ext = os.path.splitext(s)[1]
+        if ext and not text.endswith(ext):
+            text += ext
+    return text
+
+
+def _usable(text, need=4):
+    """剥完剩的字符够不够撑起一行字。
+
+    两条都过才算数：①可读字符够 need 个；②里面**至少有一段连着的**——
+    `5 棬 |` 这种散字拼不出标题，宁可退回链接。
+    """
+    n = sum(1 for ch in text if ch.isalnum() or _is_cjk(ch))
+    if n < need:
+        return ""
+    run = best = 0
+    for ch in text:
+        run = run + 1 if (ch.isalnum() or _is_cjk(ch)) else 0
+        best = max(best, run)
+    return text if best >= 2 else ""
+
+
+def clean_title(title, url=""):
+    """洗标题：能救则救，救不回来用链接顶——链接一定还在，且一定能点。
+
+    库里那条 id=67 就是典型：75 个字符里 49 个 U+FFFD，剥完只剩
+    「5」这种碎片，只能拿 https://youtu.be/5hf04rCNOO0 顶上。
+    """
+    t = _usable(scrub(title or ""))
+    return t or (url or "")
+
+
+def clean_file(path):
+    """洗路径：噪声块切掉、扩展名留住。路径本来就打不开了（名字都丢了），
+    但界面上看见 `C:\\Users\\ Desktop\\Rick Astley….mp4` 总比一串方框强。"""
+    return scrub(path or "", keep_ext=True) if garbage(path or "") else (path or "")
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
     id          TEXT PRIMARY KEY,
@@ -179,11 +308,11 @@ def upsert_job(job):
                 "ON CONFLICT(id) DO UPDATE SET status=excluded.status, title=excluded.title,"
                 "threads=excluded.threads, opts=excluded.opts, percent=excluded.percent,"
                 "file=excluded.file, finished_at=excluded.finished_at, error=excluded.error",
-                (job.id, job.url, job.title, job.status,
+                (job.id, job.url, clean_title(job.title, job.url), job.status,
                  (job.opts or {}).get("mode"), str((job.opts or {}).get("quality")),
                  int(job.threads or 0),
                  json.dumps(job.opts or {}, ensure_ascii=False),
-                 float(job.percent or 0), job.file, host_of(job.url),
+                 float(job.percent or 0), clean_file(job.file), host_of(job.url),
                  job.created, job.finished or None, job.error),
             )
             c.commit()
@@ -202,6 +331,8 @@ def pending_jobs(limit=50):
                 (int(limit),)).fetchall()]
         finally:
             c.close()
+    for r in rows:
+        r["title"] = clean_title(r.get("title"), r.get("url"))
     return rows
 
 
@@ -228,7 +359,7 @@ def add_history(job, nbytes=0):
             c.execute(
                 "INSERT INTO history(job_id,url,title,file,host,bytes,created_at) "
                 "VALUES(?,?,?,?,?,?,?)",
-                (job.id, job.url, job.title or job.url, job.file,
+                (job.id, job.url, clean_title(job.title, job.url), clean_file(job.file),
                  host_of(job.url), int(nbytes or 0), time.time()),
             )
             c.commit()
@@ -252,6 +383,10 @@ def search_history(q="", limit=200):
         finally:
             c.close()
     for r in rows:
+        # 出库洗一遍给界面看，库里原值不动（见 clean_title 上面那段注释）
+        r["dirty"] = bool(garbage(r.get("title") or "") or garbage(r.get("file") or ""))
+        r["title"] = clean_title(r.get("title"), r.get("url"))
+        r["file"] = clean_file(r.get("file"))
         r["time"] = time.strftime("%Y-%m-%d %H:%M", time.localtime(r["created_at"] or 0))
         r["exists"] = bool(r.get("file")) and os.path.isfile(r["file"])
     return rows
@@ -272,7 +407,7 @@ def find_done(url):
         return None
     f = r["file"]
     if f and os.path.isfile(f):
-        return {"file": f, "title": r["title"]}
+        return {"file": f, "title": clean_title(r["title"], url)}
     return None
 
 
