@@ -91,16 +91,36 @@ def selected(path=None) -> list:
 
 
 def _engine_status(name: str, scan: bool = False) -> dict:
-    """一台引擎装没装。走 overview.describe，`scan=False` 不扫那几万个小文件。"""
-    from core.infra.engine import overview, registry
+    """一台引擎装没装——**只判存在性，不算体积**。
+
+    这里坚决不调 `overview.describe()`：它的 `dir_size` 在不带缓存时会真扫整个版本
+    目录，ComfyUI 一版 5.4 GB / 5 万文件，开一次引擎中心就要几分钟（实测踩过）。
+    这层只要「装没装」一个布尔值，`manager.versions()` 一次 listdir 就够；
+    ComfyUI 那种环境型引擎没有版本目录，改看 `runtime_env.state()` 的 installed。
+
+    `scan` 参数保留是为了不让调用方改签名，这一层永远不扫盘。
+    """
+    from core.infra.engine import registry
     from core.infra.engine.manager import EngineManager
 
     eng = registry.load().get(name)
     if eng is None:
         return {"installed": False, "why": f"引擎清单里没有 {name}", "used_text": ""}
-    d = overview.describe(eng, EngineManager(), scan=scan)
-    return {"installed": bool(d.get("installed")), "why": "",
-            "used_text": str(d.get("used_text") or "")}
+    mf = eng.manifest
+    mgr = EngineManager()
+    try:
+        if getattr(mf, "runtime", None):
+            from core.infra.engine import runtime_env
+            st = runtime_env.state(mgr, mf.name) or {}
+            ok = bool(st.get("installed"))
+            return {"installed": ok,
+                    "why": "" if ok else "运行环境还没装好", "used_text": ""}
+        rows = mgr.versions(mf.name) or []
+        return {"installed": bool(rows), "why": "" if rows else "还没装任何一版",
+                "used_text": ""}
+    except Exception as e:          # noqa: BLE001 silent-ok: 判不出来就当没装，提示不准但不炸
+        return {"installed": False,
+                "why": f"读引擎目录失败：{type(e).__name__}", "used_text": ""}
 
 
 def status_of(cid: str, entry: dict = None, scan: bool = False) -> dict:
@@ -114,14 +134,23 @@ def status_of(cid: str, entry: dict = None, scan: bool = False) -> dict:
            "installed": False, "why": "", "where": ""}
     kind = str(ent.get("handled_by") or "").strip()
 
-    # 1) 浏览器包：独立 venv，状态三态，broken 要照实说
+    # 1) 浏览器包：独立 venv，装没装看「版本戳 + 入口脚本 + 解释器」三件在不在。
+    #    这里**故意不调 browser_pack.state()**：它会 `_size_mb()` 真扫一遍（4539 个
+    #    文件，几百毫秒），而这层只用于「提示哪几个还没装」，不该为一句提示卡住开窗。
+    #    精确状态（含 broken 的原因、体积）仍以 state() 为准，界面要显示它时再调。
     if kind == "browser_pack" or (not kind and cid == "webview"):
         from core import browser_pack
-        st = browser_pack.state()
-        out["where"] = str(st.get("dir") or "")
-        out["installed"] = st.get("status") == "installed"
+        d = browser_pack.dirs()
+        out["where"] = str(d["root"])
+        try:
+            ready = (d["meta"].is_file() and d["host"].is_file()
+                     and browser_pack.python().is_file())
+        except Exception:              # noqa: BLE001 silent-ok: 判定失败就当没装，提示不会错得离谱
+            ready = False
+        out["installed"] = bool(ready)
         if not out["installed"]:
-            out["why"] = str(st.get("why") or "") or "还没装这个浏览器包"
+            out["why"] = ("浏览器包目录在、但东西不全（缺版本戳或入口）"
+                          if d["root"].exists() else "还没装这个浏览器包")
         return out
 
     # 2) 侧车引擎（含 ComfyUI 那种环境型：overview 已把「环境装好」折算成 installed）

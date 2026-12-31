@@ -26,6 +26,7 @@ from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import (QDialog, QFrame, QLabel, QMessageBox,
                                QScrollArea, QVBoxLayout, QWidget)
 
+from core import composetup as cs
 from core import launchers, tokens
 from core.infra import config, engine, sources
 from core.infra.engine import overview as ov
@@ -394,6 +395,15 @@ class EngineCenter(QDialog):
         self.dl_btn.clicked.connect(self._downloads)
         top.add(self.dl_btn)
         root.addWidget(top)
+
+        # 安装包勾了、机器上还没有的，直接摆在这一页顶上：用户要装的正是这几台，
+        # 装法就在下面那几张卡上，不另开「组件」页。
+        self.comp_note = QLabel("")
+        self.comp_note.setObjectName("kitMuted")
+        self.comp_note.setWordWrap(True)
+        root.addWidget(self.comp_note)
+        self._say_components()
+
         root.addWidget(self._muted(
             "下载、切版、回滚、起停都在这页；模型权重仍放 "
             f"{self.cfg.get('models_dir') or config.DEFAULTS['models_dir']}，"
@@ -458,6 +468,23 @@ class EngineCenter(QDialog):
         close.clicked.connect(self.accept)
         foot.add(close)
         root.addWidget(foot)
+
+    def _say_components(self) -> None:
+        """「安装时勾了、本机还没有」翻成人话摆顶上；都齐了就隐身。
+
+        只做提示、不下载：装法跟下面每张卡一致（下载 / 切版仍归这页自己）。
+        """
+        try:
+            lack = cs.missing()
+        except Exception:      # noqa: BLE001 silent-ok: 纯提示，读不出来不该让这一页打不开
+            lack = []
+        if not lack:
+            self.comp_note.setText("")
+            self.comp_note.setVisible(False)
+            return
+        names = "、".join(f"{m['label']}（约 {m['size_mb']} MB）" for m in lack)
+        self.comp_note.setText(f"安装时勾选、但本机还没有：{names}。装法跟下面这几张卡一样。")
+        self.comp_note.setVisible(True)
 
     def _title(self) -> QLabel:
         lab = QLabel("引擎中心")
