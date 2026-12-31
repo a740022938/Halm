@@ -1,9 +1,9 @@
 ﻿; Halm 安装器（第一版：本体安装 + 卸载项 + 快捷方式）
 ; 编译：E:\AI\tools\NSIS\nsis-3.10\makensis.exe /V2 packaging\installer.nsi
-; 口径：免提权（装用户目录）、只做加不做减、升级不碰 config\ data\ models\ engines\ tools\
+; 口径：免提权（装用户目录）、只做加不做减、升级不碰 config / data / models / engines / tools
 
 Unicode true
-SetCompressor /SOLID zlib
+SetCompressor /SOLID lzma
 
 !define APP_NAME  "Halm"
 !define APP_VER   "1.0.0"
@@ -26,6 +26,7 @@ VIAddVersionKey "FileDescription" "${APP_NAME} 安装程序"
 VIAddVersionKey "FileVersion"     "${APP_VER}"
 VIAddVersionKey "ProductVersion"  "${APP_VER}"
 VIAddVersionKey "CompanyName"     "${APP_PUB}"
+VIAddVersionKey "LegalCopyright"  "Copyright (c) 2026 ${APP_PUB}"
 
 !include "MUI2.nsh"
 !define MUI_ICON "..\assets\icons\app.ico"
