@@ -73,6 +73,7 @@ class Sidebar(QFrame):
     browser = Signal()
     imagegen = Signal()
     videogen = Signal()
+    downloads = Signal()
     session_selected = Signal(str)
     session_delete = Signal(str)
     session_export = Signal(str)
@@ -207,9 +208,13 @@ class Sidebar(QFrame):
         self.mcp_btn = kit.button("插件", "tab")
         self.mcp_btn.setToolTip("第三方插件应用：打开设置里那一页，装/卸/探工具/配权限")
         self.mcp_btn.clicked.connect(lambda: self.mcp_manage.emit())
+        self.dl_btn = kit.button("下载", "tab")
+        self.dl_btn.setToolTip("下载队列：贴链接就能下，能看进度、暂停/继续/取消，\n"
+                               "也有下过什么的历史（底层还是壳里那个下载器）")
+        self.dl_btn.clicked.connect(lambda: self.downloads.emit())
         self.set_btn = kit.button("设置", "tab")
         self.set_btn.clicked.connect(lambda: self.settings.emit())
-        for b in (self.mcp_btn, self.set_btn):
+        for b in (self.mcp_btn, self.dl_btn, self.set_btn):
             b.setMinimumHeight(28)
             b.setMinimumWidth(0)
             row3.add(b, 1)

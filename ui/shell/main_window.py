@@ -229,6 +229,13 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         from ui.views.videogen import show_videogen
         return show_videogen(self)
 
+    # ---------- 下载页 ----------
+
+    def _downloads(self) -> None:
+        """开下载页（懒建/复用/轮询的细节归 `ui.views.downloads`）。"""
+        from ui.views.downloads import show_downloads
+        return show_downloads(self)
+
     # ---------- 配置 ----------
 
     def _window_size(self):
