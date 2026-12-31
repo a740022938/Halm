@@ -6,6 +6,10 @@
 思考模式（thinking）：OpenAI 兼容服务商这边统一用 {"thinking": {"type": "..."}}，
 DeepSeek V4 / V3.2 认这个字段，推理内容从 delta.reasoning_content 流回来。
 不认这个字段的服务（比如本地 llama.cpp）会自动去掉再试一次，不会直接失败。
+
+**这一层是实现层（S8-3b）**：协议面在 `core.infra.engine.adapters.openai_compat`，
+那边持有本类做翻译、不重写这里的流式解析。下面这些坑是逐条踩出来的，改这里
+之前先想清楚回归怎么跑。
 """
 import json
 import socket

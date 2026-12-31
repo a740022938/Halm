@@ -80,6 +80,30 @@ class Registry:
     def errors(self) -> list:
         return list(self._errors)
 
+    # ---------- 协议面（S8-3b） ----------
+
+    def provider(self, name: str, cfg=None, host: str = ""):
+        """按 manifest 的 `transport` 造一台引擎的协议面。
+
+        讲 openai-compat 的给 `OpenAICompatChat`（能 `chat_stream`），其余给基类
+        （只有探活 + 能力声明）——「这台引擎不会聊天」不该是异常，是它的能力表。
+
+        延迟 import adapters：registry 是这张表的入口，不该在 import 期就把
+        适配器那一坨（连带 core.client）拖进来。
+        """
+        e = self.get(name)
+        if e is None:
+            raise KeyError(f"没有这台引擎：{name}")
+        from core.infra.engine import adapters
+        from core.infra.engine.provider import EngineProvider
+        cls = adapters.TRANSPORTS.get(e.manifest.transport, EngineProvider)
+        return cls(e.manifest, cfg=cfg, host=host)
+
+    def providers(self, cfg=None, kind: str = "") -> list:
+        """一次造一批（界面「哪些引擎现在能聊天 / 能出图」）。空的 transport 也给，
+        探活归探活，能力归能力。"""
+        return [self.provider(e.name, cfg=cfg) for e in self.all(kind)]
+
     # ---------- 依赖顺序 ----------
 
     def order(self, names=None) -> list:

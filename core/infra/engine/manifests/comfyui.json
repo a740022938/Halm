@@ -47,6 +47,8 @@
      "hint": "按空格分开；不做 shell 展开。这台支持的和不支持的都是它自己的 argparse 说了算——写错会直接起不来（日志里有原话）。"}
   ],
   "port": 8189,
+  "transport": "native",
+  "capabilities": ["image_gen", "image_edit"],
   "health": "/system_stats",
   "cwd": "${ROOT}/engines/comfyui/src/ComfyUI",
   "deps": [],

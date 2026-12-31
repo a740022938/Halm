@@ -47,6 +47,8 @@
      "hint": "按空格分开，引号里的当一个整体；不做 shell 展开。"}
   ],
   "port": 8188,
+  "transport": "native",
+  "capabilities": ["image_gen", "image_edit"],
   "health": "/sdapi/v1/sd-models",
   "cwd": "${ROOT}",
   "deps": [],

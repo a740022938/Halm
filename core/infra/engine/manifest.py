@@ -18,7 +18,14 @@
     release  发布源：{repo, tag_re, variant, assets[], mirrors[]}，界面据此问「最新
              是哪版」并一键装（S7m-2c-4a）；不写就只能手工把包放进 engines/
     port     监听端口（健康探测按它拼 url）
+    host     监听地址，默认 127.0.0.1（S8-3b；远端引擎要写自己的 host）
     health   健康路径，默认 /health
+    transport 协议：openai-compat（讲 /v1/chat/completions 那一套）/ native（自家端点）/
+             空（没有协议，纯进程）。S8-3b 起 registry 靠它选适配器，加引擎才真的
+             「只写一份 manifest」
+    capabilities 这台引擎协议上支持哪些能力（chat / embed / image_gen / …）；
+             不写按 kind 推（llm→chat，image→image_gen，audio→asr）
+    timeout  探活超时秒数，默认 30
     cwd      工作目录（可选，支持占位）
     deps     起它之前要先起谁（名字列表；supervisor 逆序关）
     env      额外环境变量（可选）
@@ -40,6 +47,14 @@ from core.infra.engine import release as rl
 
 KINDS = ("llm", "image", "audio", "other")
 STOPS = ("kill", "ctrl_c", "manual")
+# 引擎能力标签（S8-3b，方案 §12.4）：只用于「选引擎 + UI 分组」，与授权令牌是两套命名空间。
+# 与 `kind` 的分工：kind 是「这台是干什么的」粗分类，capabilities 是「协议上支持哪些调用」。
+CAPS = ("chat", "reason", "embed", "rerank", "vision",
+        "image_gen", "image_edit", "asr", "tts")
+# kind → 缺省能力（manifest 不写 capabilities 时按它推）
+KIND_CAPS = {"llm": ("chat",), "image": ("image_gen",), "audio": ("asr",), "other": ()}
+# 讲什么协议；空串 = 没协议（纯进程，只探活）
+TRANSPORTS = ("openai-compat", "native", "")
 _PLACE = re.compile(r"\$\{(ROOT|MODELS)\}")
 
 
@@ -188,6 +203,11 @@ class Manifest:
     path: str = ""          # 这份 manifest 自己的路径（排障用）
     presets: dict = field(default_factory=dict)   # 预设：{key: {"label","note","values"}}
     runtime: object = None  # 要 Python 环境就写（Runtime），单 exe 不写
+    # ── 协议与能力（S8-3b）：加一台引擎靠这两段才真的不用改 Python ──────────
+    host: str = "127.0.0.1"
+    transport: str = ""
+    capabilities: tuple = ()
+    timeout: float = 30.0
 
     # ---------- 读 ----------
 
@@ -239,6 +259,38 @@ class Manifest:
             runtime = parse_runtime(raw.get("runtime"), owner=name)
         except ManifestError:
             raise
+        # ── 协议与能力（S8-3b）：写错就报错，别静默降级成「没协议」
+        transport = str(raw.get("transport") or "").strip()
+        if transport not in TRANSPORTS:
+            raise ManifestError(
+                f"{name}：transport 只能是 {'/'.join(t or '空' for t in TRANSPORTS)}，"
+                f"给的是 {transport!r}")
+        caps_raw = raw.get("capabilities")
+        if caps_raw is None:
+            caps = tuple(KIND_CAPS.get(kind, ()))
+        else:
+            if isinstance(caps_raw, str):
+                caps_raw = [caps_raw]
+            if not isinstance(caps_raw, list):
+                raise ManifestError(f"{name}：capabilities 必须是列表")
+            caps = tuple(str(c).strip() for c in caps_raw if str(c).strip())
+            bad = [c for c in caps if c not in CAPS]
+            if bad:
+                raise ManifestError(f"{name}：capabilities 里有不认识的能力 {bad}"
+                                    f"（只认 {'/'.join(CAPS)}）")
+        # 注意别写成 `raw.get("timeout") or 30`：那样写 `"timeout": 0` 会被当成
+        # 没写而悄悄变 30，写错的人永远发现不了自己写的那行没生效。
+        raw_to = raw.get("timeout")
+        if raw_to is None:
+            timeout = 30.0
+        else:
+            try:
+                timeout = float(raw_to)
+            except (TypeError, ValueError):
+                raise ManifestError(f"{name}：timeout 不是数字：{raw_to!r}") from None
+        if timeout <= 0:
+            raise ManifestError(f"{name}：timeout 必须大于 0，给的是 {timeout:g}")
+        host = str(raw.get("host") or "127.0.0.1").strip() or "127.0.0.1"
         return cls(
             name=name,
             label=str(raw.get("label") or name),
@@ -258,13 +310,22 @@ class Manifest:
             path=str(path),
             presets=presets,
             runtime=runtime,
+            host=host,
+            transport=transport,
+            capabilities=caps,
+            timeout=timeout,
         )
 
     # ---------- 问 ----------
 
-    def url(self, host: str = "127.0.0.1") -> str:
+    def url(self, host: str = "") -> str:
         """健康探测用的地址。没写端口就返回空串（没口可探，别瞎猜 8080）。"""
-        return f"http://{host}:{self.port}" if self.port else ""
+        h = str(host or self.host or "127.0.0.1")
+        return f"http://{h}:{self.port}" if self.port else ""
+
+    def can(self, capability: str) -> bool:
+        """这台引擎协议上支不支持某种能力（`chat` / `image_gen` / …）。"""
+        return str(capability or "").strip() in self.capabilities
 
     def command(self) -> list:
         """起它要跑的命令行（exe + args）。exe 为空说明它归别人起（如桌面启动器）。"""
@@ -283,6 +344,8 @@ class Manifest:
                 "port": self.port, "health": self.health, "deps": list(self.deps),
                 "stop": self.stop, "note": self.note, "managed": bool(self.exe),
                 "binary": self.binary,
+                "host": self.host, "transport": self.transport,
+                "capabilities": list(self.capabilities), "timeout": self.timeout,
                 "params": [p.brief() for p in self.params],
                 "presets": [{"key": k, "label": v["label"], "note": v["note"]}
                             for k, v in self.presets.items()],
