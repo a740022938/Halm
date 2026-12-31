@@ -26,7 +26,7 @@ TOOLS_DIR = ROOT / "tools"
 
 # 产品名与版本号：窗口标题 / 关于展示统一从这里取，发版只动这一处。
 APP_NAME = "Halm"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 
 # 模型能力缺省值：没标过的模型按"支持工具、支持 JSON、不能看图"算，
 # 保证老配置不会因为没写 model_caps 就突然失去工具。
