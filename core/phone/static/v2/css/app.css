@@ -21,6 +21,14 @@ body {
 }
 
 .app {
+  /* 钉在「看得见的那一块」上：top 取 visualViewport.offsetTop，高取它的 height
+     （两个都由 app.js 写进 --vtop / --vvh）。只跟 height 走不够——键盘弹起时
+     浏览器会连布局视口一起滚，offsetTop 不为 0 而 top 仍写 0，整页就会上滑到
+     顶栏被推出屏幕、输入框贴到最上（待修 #22）。 */
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--vtop, 0px);
   display: flex;
   flex-direction: column;
   height: var(--vvh, 100dvh);
@@ -166,6 +174,24 @@ body {
 .tstate.run { color: var(--c-accent); border-color: var(--c-accent); }
 .tstate.await { color: var(--c-warn); border-color: var(--c-warn); }
 .tmeta { font-size: var(--fs-note); color: var(--c-muted); }
+.tcard.tap { cursor: pointer; }
+.tcard.tap:active { border-color: var(--c-accent); }
+.tdetail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-xs);
+  border-top: 1px solid var(--c-border);
+  padding-top: var(--sp-sm);
+  font-size: var(--fs-note);
+  color: var(--c-muted);
+}
+.tgoal {
+  font-size: var(--fs-label);
+  color: var(--c-fg);
+  line-height: 1.5;
+  word-break: break-word;
+}
+.taccept { line-height: 1.5; word-break: break-word; }
 
 /* ── 产物页：图走网格，其他走列表 ─────────────────────── */
 

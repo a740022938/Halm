@@ -45,6 +45,11 @@ from core.phone.remote import RemoteAgent
 from core.phone.tokens import COOKIE_NAME, FileTokens, SessionAuth, digest
 from core.phone.static import page, v2_asset, v2_page
 
+# 任务详情下发白名单：只给手机端用得上的字段。goal / acceptance 是用户自己写进去的，
+# artifacts 里的 path 会换成 file token；evidence（命令原文 + 本机绝对路径）一律不下发。
+TASK_VIEW = ("id", "title", "goal", "state", "round", "rework",
+             "updated", "created", "artifacts", "acceptance")
+
 MAX_BODY = 64 * 1024            # 普通 JSON 请求（聊天、闸门回送）
 MAX_ATTACH_BODY = 12 * 1024 * 1024   # 上传 body（base64 膨胀后放宽）
 MAX_ATTACH = 8 * 1024 * 1024    # 单张原图上限
@@ -486,6 +491,23 @@ class _Handler(BaseHTTPRequestHandler):
             snap = self._phone().remote.auto_snapshot()
             snap["current"] = self._phone()._wrap_auto(snap.get("current"))
             self._json(snap)
+        elif path == "/api/auto/task":
+            # 任务详情：列表只给 meta（标题/状态/轮次），要点进去才看得到落下的产物与
+            # 验收判据。字段走白名单——evidence 里可能是命令原文和本机路径。
+            tid = (urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                   .get("id") or [""])[0]
+            from core.autonomous import task as auto_task
+            t = None
+            if tid and auto_task.valid(tid):
+                try:
+                    t = auto_task.load(tid)
+                except (OSError, ValueError, json.JSONDecodeError):  # silent-ok: 账没了/读坏了都按“查不到”回 404，不用惊动诊断
+                    t = None
+            if not t:
+                self._json({"error": "no such task"}, 404)
+            else:
+                view = {k: t.get(k) for k in TASK_VIEW if k in t}
+                self._json(self._phone()._wrap_auto(view))
         elif path == "/qr":
             self._qr()
         elif path.startswith("/file/"):

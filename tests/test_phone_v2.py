@@ -176,6 +176,12 @@ ok("isImgArt" in app_js and "A_IMG_RE" in app_js, "图与文件分开渲染")
 ok("ui.arts" in app_js, "历史产物从 ui.arts 里取")
 ok("cur.artifacts" in app_js, "在跑任务的产物排最前")
 ok("seen[a.file]" in app_js, "同一个文件只列一次")
+ok('"/api/auto/task?id="' in app_js, "任务卡点开走 /api/auto/task")
+ok("toggleTaskDetail" in app_js, "任务卡能展开/收起详情")
+ok("function artsInto" in app_js, "产物渲染抽成一份，产物页与任务详情共用")
+ok("d.goal" in app_js and "d.acceptance" in app_js, "详情显示目标与验收判据")
+ok("readAsDataURL" in app_js and "offsetTop" in app_js, "视口同时跟 offsetTop 与 height")
+ok('input.addEventListener("focus"' in app_js, "焦点后 320ms 再修一次视口")
 
 md_js = read("js/md.js")
 ok("window.MD" in md_js, "md.js 导出 window.MD")
@@ -188,8 +194,11 @@ for cls in (".bubble", ".msg.me", ".tool-flow", ".card.q", ".opts", ".opt",
             ".acts", ".act.primary", ".reason", ".code", ".jump", ".send.stop",
             ".thumbs", ".thumb", ".thumb .rm",
             ".tsec", ".tcard", ".tstate",
-            ".agrid", ".acell", ".alist", ".aitem", ".aname", ".asize"):
+            ".agrid", ".acell", ".alist", ".aitem", ".aname", ".asize",
+            ".tdetail", ".tgoal", ".taccept", ".tcard.tap"):
     ok(cls in css, f"app.css 有 {cls}")
+
+ok("--vtop" in app_js and "--vtop" in css, "键盘顶飞修法：--vtop 两端都写上")
 
 print()
 print(f"手机端 v2 形状测试：{PASS} 通过 / {FAIL} 失败")

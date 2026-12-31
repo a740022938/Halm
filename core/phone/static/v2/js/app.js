@@ -54,16 +54,34 @@
     }
   }
 
-  // ── 键盘：高度跟着「看得见的那块」走 ───────────────────────
+  // ── 键盘：页面钉在「看得见的那一块」上 ─────────────────────
+  // 这块由 visualViewport 的 offsetTop + height 两半决定，不是只有 height：键盘弹起
+  // 时浏览器会把布局视口一起滚，offsetTop 不为 0；只跟 height 走而 top 写死 0，
+  // 整页就上滑、顶栏被推出屏幕、输入框贴到最上（待修 #22）。
+  function fixViewport() {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const top = Math.max(0, vv.offsetTop || 0);
+    const root = document.documentElement.style;
+    root.setProperty("--vtop", top + "px");
+    root.setProperty("--vvh", vv.height + "px");
+    // 本来就贴在底部的人，键盘起落之后继续贴底；翻到上面的保持原位，别抢滚动。
+    if (stick) scrollEnd(false);
+  }
+
   function bindViewport() {
     const vv = window.visualViewport;
     if (!vv) return;
-    const fix = function () {
-      document.documentElement.style.setProperty("--vvh", vv.height + "px");
-    };
-    vv.addEventListener("resize", fix);
-    vv.addEventListener("scroll", fix);
-    fix();
+    vv.addEventListener("resize", fixViewport);
+    vv.addEventListener("scroll", fixViewport);
+    fixViewport();
+    // 键盘起落有动画，resize 只报中间帧；落定之后再修一次并贴底。
+    const input = $("input");
+    const late = function () { setTimeout(fixViewport, 320); };
+    if (input) {
+      input.addEventListener("focus", late);
+      input.addEventListener("blur", late);
+    }
   }
 
   // ── toast ─────────────────────────────────────────────────
@@ -159,7 +177,47 @@
       s.textContent = meta.join(" · ");
       card.appendChild(s);
     }
+    if (t.id) {
+      card.dataset.id = t.id;
+      card.classList.add("tap");
+      card.addEventListener("click", function () { toggleTaskDetail(card, t.id); });
+    }
     return card;
+  }
+
+  // 点开一条任务：列表里只有 meta，要落下的产物和验收判据得点进去看。
+  // 详情接口走白名单，evidence（命令原文 + 本机路径）不下发。
+  async function toggleTaskDetail(card, tid) {
+    const old = card.querySelector(".tdetail");
+    if (old) { old.remove(); return; }
+    const box = el("div", "tdetail");
+    box.textContent = "读取中…";
+    card.appendChild(box);
+    let d = null;
+    try { d = await API.get("/api/auto/task?id=" + encodeURIComponent(tid)); }
+    catch (e) { d = null; }
+    box.innerHTML = "";
+    if (!d || d.error) {
+      box.textContent = "这条任务读不出来（可能已经被删了）";
+      return;
+    }
+    if (d.goal) {
+      const g = el("div", "tgoal");
+      g.textContent = d.goal;
+      box.appendChild(g);
+    }
+    if (d.acceptance) {
+      const a = el("div", "taccept");
+      a.textContent = "验收：" + d.acceptance;
+      box.appendChild(a);
+    }
+    const arts = d.artifacts || [];
+    if (arts.length) artsInto(box, arts);
+    else {
+      const none = el("div", "tsec-none");
+      none.textContent = "这条任务还没落产物";
+      box.appendChild(none);
+    }
   }
 
   function tSection(title, items, seg) {
@@ -253,6 +311,11 @@
     box.innerHTML = "";
     if (empty) empty.hidden = !!list.length;
     if (!list.length) return;
+    artsInto(box, list);
+  }
+
+  // 产物渲染：图走两列网格、其余走列表。产物页与任务详情共用这一份，别写两遍。
+  function artsInto(box, list) {
     const imgs = list.filter(isImgArt);
     const files = list.filter(function (a) { return !isImgArt(a); });
     if (imgs.length) {

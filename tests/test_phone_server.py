@@ -567,6 +567,40 @@ def main():
     check("SSE 收到 data 行", line.startswith("data: "), line[:60])
     es.close()
 
+    # ── 任务详情：列表只给 meta，点进去才拿得到产物 ─────────
+    print("4. 任务详情接口")
+    from core.autonomous import task as auto_task
+    auto_task._OVERRIDE_DIR = work / "auto"
+    (work / "auto").mkdir(parents=True, exist_ok=True)
+    art_file = work / "note.txt"
+    art_file.write_text("手机端详情测试", encoding="utf-8")
+    t = auto_task.new("写个 note.txt")
+    auto_task.patch(t, artifacts=[{"path": str(art_file), "name": "note.txt", "tool": "write"}])
+    auto_task.save(t)          # patch 只改内存，落盘要显式 save
+
+    jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    opener.open(base + "/?token=" + urllib.parse.quote(token), timeout=5)
+
+    d = json.loads(opener.open(base + "/api/auto/task?id=" + t["id"], timeout=5).read())
+    check("详情带 id 与目标", d.get("id") == t["id"] and bool(d.get("goal")), str(d.get("goal"))[:40])
+    arts = d.get("artifacts") or []
+    check("详情带产物", len(arts) == 1, str(arts[:1]))
+    check("产物路径换成 file token", bool(arts) and bool(arts[0].get("file")) and "path" not in arts[0],
+          str(arts[:1]))
+    check("不下发 evidence（命令原文 + 本机路径）", "evidence" not in d, str(sorted(d.keys())))
+    check("响应正文不含绝对路径", str(art_file) not in json.dumps(d, ensure_ascii=False))
+    check("产物 token 能取到文件",
+          opener.open(base + "/file/" + arts[0]["file"], timeout=5).status == 200)
+
+    for bad in ("../evil", "", "nope"):
+        try:
+            opener.open(base + "/api/auto/task?id=" + urllib.parse.quote(bad), timeout=5)
+            check(f"坏 id 被拒：{bad or '(空)'}", False)
+        except urllib.error.HTTPError as e:
+            check(f"坏 id 被拒：{bad or '(空)'}", e.code == 404, str(e.code))
+    auto_task._OVERRIDE_DIR = None
+
     ps.stop()
 
     ok = all(checks)
