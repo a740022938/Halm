@@ -137,7 +137,10 @@ pwsh -NoProfile -File packaging\build.ps1
 
 ## 许可
 
-待定。
+[Apache License 2.0](LICENSE)。
+
+可以商用、可以改、可以闭源分发，保留版权与许可声明即可；附带专利授权——贡献者不能反过来拿专利起诉使用者。
+
 
 ---
 
