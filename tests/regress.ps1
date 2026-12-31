@@ -135,15 +135,18 @@ if ($proxyHit) {
     $envNotes += "本机代理：$proxyHit"
     $skip["test_proxy.py"] = "本机有代理在听（$proxyHit），它把 7897 当「死代理」样本，会被真代理接走"
     $skip["test_offline.py"] = "本机有代理在听（$proxyHit），.invalid 域名会被代理接走、回 502 而不是 DNS 失败"
+    $skip["test_netdiag.py"] = "本机有代理在听（$proxyHit），它拿 .invalid 域名验「解析失败」，域名被接走就不算解析失败"
 } elseif ($proxyEnv) {
     $envNotes += "代理环境变量：$proxyEnv"
     $skip["test_proxy.py"] = "HTTP(S)_PROXY 已设置（$proxyEnv），代理探活结论不可信"
     $skip["test_offline.py"] = "HTTP(S)_PROXY 已设置（$proxyEnv），「断网」现场被代理接管"
+    $skip["test_netdiag.py"] = "HTTP(S)_PROXY 已设置（$proxyEnv），.invalid 域名被代理接手，解析不会失败"
 } elseif ($tunCards.Count -gt 0) {
     $envNotes += "本机代理：无端口在听、无代理环境变量，但有 TUN 虚拟网卡 $($tunCards -join '、')"
     $tunNote = "TUN 虚拟网卡在（$($tunCards -join '、')）"
     $skip["test_proxy.py"] = "$tunNote，它把「死端口」接成活端点，代理探活结论不可信"
     $skip["test_offline.py"] = "$tunNote，.invalid 域名被隧道接走、回 502 而不是 DNS 失败"
+    $skip["test_netdiag.py"] = "$tunNote，它那条「解析失败」被隧道接走、变成了回包"
 } else {
     $envNotes += "本机代理：未在听、无代理环境变量、无 TUN 网卡"
 }

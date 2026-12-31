@@ -40,7 +40,7 @@ def _slurp(path) -> str:
     """
     try:
         raw = Path(path).read_bytes()
-    except OSError:
+    except OSError:                  # silent-ok: 读不到 = 这台机器上还没装过/没勾过，空串就是正确答案
         return ""
     if not raw:
         return ""
@@ -49,7 +49,7 @@ def _slurp(path) -> str:
     for enc in ("utf-8-sig", "gbk"):
         try:
             return raw.decode(enc)
-        except UnicodeDecodeError:
+        except UnicodeDecodeError:   # silent-ok: 这个编码解不开就换下一个，循环末尾还有 utf-8 replace 兜底
             continue
     return raw.decode("utf-8", "replace")
 
@@ -62,7 +62,7 @@ def dictionary(path=None) -> dict:
     """
     try:
         raw = json.loads(_slurp(path or DICT) or "{}")
-    except ValueError:
+    except ValueError:               # silent-ok: 字典坏了当空表，只是少列一行缺件提示，不该让界面起不来
         return {}
     comps = raw.get("components") if isinstance(raw, dict) else None
     return comps if isinstance(comps, dict) else {}
@@ -80,7 +80,7 @@ def selected(path=None) -> list:
     cp = configparser.ConfigParser()
     try:
         cp.read_string(text)
-    except configparser.Error:
+    except configparser.Error:       # silent-ok: ini 被手工改崩了就当没勾选，安装器重装会整份覆盖它
         return []
     if not cp.has_section("selected"):
         return []
@@ -208,7 +208,7 @@ def _notified() -> set:
         raw = json.loads(Path(NOTIFIED).read_text(encoding="utf-8"))
         ids = raw.get("ids") if isinstance(raw, dict) else None
         return set(str(i) for i in (ids or []))
-    except (OSError, ValueError):
+    except (OSError, ValueError):    # silent-ok: 账本读不到等于没提醒过，最坏结果就是多提醒一次
         return set()
 
 
