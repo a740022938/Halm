@@ -15,10 +15,11 @@
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QLabel, QMessageBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QVBoxLayout, QWidget
 
 from core import attach, profile
-from core.infra import config, store
+from core.infra import config, diag, store
+from core.infra import logging as runlog
 from ui.widgets import kit
 
 
@@ -135,6 +136,44 @@ class StoragePanel(QWidget):
         self.pverdict.hide()
         c2.add(self.pverdict)
         lay.addWidget(c2)
+
+        # ---------- 日志与诊断 ----------
+        # 这一块只回答一个问题：**出了问题，该给你什么**。所以没有「清日志」——
+        # 日志就是证据，删了等于把现场擦了；也没有「自动上报」，那是要联网的事。
+        # 只放两颗按钮：自己去看（打开目录）、收成一个包发过去（导出诊断包）。
+        c3 = kit.Card("日志与诊断",
+                      "程序自己会留痕：启动横幅、崩溃栈、Qt 告警、工具账、引擎与插头的日志。"
+                      "出问题时按「导出诊断包」，把那一包发过去就行——比来回问「哪一版、"
+                      "什么卡、装了几台引擎」快得多。包里的密钥、令牌、密码一律打成 ***，"
+                      "日志只带尾部，不会把整个盘的东西打包带走。")
+        self.k_logs = kit.StatCard("—", "程序级日志占多少")
+        self.k_crash = kit.StatCard("—", "这轮记下的内部故障")
+        kpi3 = kit.Band()
+        kpi3.add(self.k_logs, 1)
+        kpi3.add(self.k_crash, 1)
+        c3.add(kpi3)
+
+        self.lwhere = _label("", "muted")
+        self.lwhere.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        c3.add(self.lwhere)
+
+        lrow = kit.Band()
+        self.opendir = kit.button("打开日志目录", "ghost")
+        self.opendir.setToolTip("把 data/logs 用系统文件管理器打开，想自己翻也行")
+        self.opendir.clicked.connect(self._open_logdir)
+        self.export = kit.button("导出诊断包", "primary")
+        self.export.setToolTip("日志 + 环境快照 + 配置（密钥打码）+ 最近的故障，收成一个 zip")
+        self.export.clicked.connect(self._export_diag)
+        lrow.add(self.opendir)
+        lrow.add(self.export)
+        lrow.stretch()
+        c3.add(lrow)
+
+        self.lverdict = _label("", "noticeOk")
+        self.lverdict.hide()          # 空着也是一条带边框的条，先藏
+        c3.add(self.lverdict)
+        lay.addWidget(c3)
+
         lay.addStretch(1)
 
         self._loaded = False
@@ -183,6 +222,7 @@ class StoragePanel(QWidget):
     def _step3(self) -> None:
         self._total_data = _dir_bytes(config.data_dir())
         self._render_total()
+        self._render_logs()
 
     # ---------- 画 ----------
 
@@ -214,6 +254,18 @@ class StoragePanel(QWidget):
 
     def _render_total(self) -> None:
         self.k_data.set_value(_size(self._total_data))
+
+    def _render_logs(self) -> None:
+        """日志那一块：占多少、这轮记到几条内部故障。都是 glob 几下的便宜活。"""
+        info = runlog.for_diag()
+        total = sum(f["bytes"] for f in info["files"])
+        self.k_logs.set_value(_size(total))
+        self.k_logs.cap.setText(f"{len(info['files'])} 天的日志，在 data/logs/")
+        n = len(info["recent"])
+        self.k_crash.set_value(str(n) if n else "0")
+        self.k_crash.cap.setText("最近 50 条内部故障，都带错误码"
+                                 if n else "这轮没记到内部故障")
+        self.lwhere.setText(f"程序日志：{info['dir']}")
 
     def _render_profile(self) -> None:
         p = self._prof
@@ -302,3 +354,49 @@ class StoragePanel(QWidget):
         else:
             self.pverdict.setText(
                 f"✓ 清掉 {_size(got['freed'])}，登录态还在（{' / '.join(got['state'])}）")
+
+    # ---------- 日志与诊断 ----------
+
+    def _say(self, lb, text: str, ok: bool = True) -> None:
+        """提示行：成功走 noticeOk（蓝边），失败走 notice（红边）。换 objectName 要 repolish。"""
+        lb.setObjectName("noticeOk" if ok else "notice")
+        lb.style().unpolish(lb)
+        lb.style().polish(lb)
+        lb.setText(text)
+        lb.show()
+
+    def _open_logdir(self) -> None:
+        """用系统文件管理器打开日志目录——不自己再造一个浏览窗。"""
+        import subprocess
+        import sys
+        folder = runlog.log_dir()
+        try:
+            if sys.platform.startswith("win"):
+                subprocess.Popen(["explorer", str(folder)])
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", str(folder)])
+            else:
+                subprocess.Popen(["xdg-open", str(folder)])
+        except OSError as e:
+            self._say(self.lverdict, f"打不开：{e}", ok=False)
+        else:
+            self._say(self.lverdict, f"已打开：{folder}")
+
+    def _export_diag(self) -> None:
+        """打诊断包。几 MB 的 zip 一秒内完事，同步做；打的时候把按钮按住防连点。"""
+        self.export.setEnabled(False)
+        self.export.setText("正在打包…")
+        try:
+            try:
+                out = diag.export()
+            except OSError as e:
+                self._say(self.lverdict, f"没打成：{e}", ok=False)
+                return
+            size = out.stat().st_size if out.exists() else 0
+            QApplication.clipboard().setText(str(out))
+            self._say(self.lverdict,
+                      f"✓ 打好了：{out.name}（{diag.size_text(size)}）"
+                      f"　路径已复制，可以直接发过去")
+        finally:
+            self.export.setEnabled(True)
+            self.export.setText("导出诊断包")

@@ -44,6 +44,24 @@ if __name__ == "__main__":
     except Exception as e:        # noqa: BLE001  silent-ok: 观测层起不来不许挡住启动，原因由下面一行出声
         print(f"[warn] 可观测没挂上：{type(e).__name__}: {e}")
 
+    # 诊断底座（S7o-1）：启动横幅 + 未捕获异常钩子 + 清过期日志。
+    # 要赶在起界面之前装——起界面过程里崩的那些栈也得留下痕迹。
+    # 打包态没有控制台，默认异常处理等于「什么都不留」，用户只看到窗口一闪。
+    try:
+        from core.infra import logging as runlog
+        runlog.setup()
+    except Exception as e:        # noqa: BLE001  silent-ok: 日志装不上不该挡住起壳，界面还得能开
+        print(f"[warn] 诊断日志没装上：{type(e).__name__}: {e}")
+
+    # Qt 自己的告警（qWarning / qCritical / qFatal）也落进同一份日志：
+    # 「窗口一闪就没了」有一半是 Qt 在内部报的，PySide 默认只往 stderr 打。
+    try:
+        from PySide6.QtCore import qInstallMessageHandler
+        from core.infra import logging as runlog
+        qInstallMessageHandler(runlog.qt_message)
+    except Exception as e:        # noqa: BLE001  silent-ok: 同上，Qt 告警接不上不许影响起壳
+        print(f"[warn] Qt 告警没接进日志：{type(e).__name__}: {e}")
+
     from ui.shell.main_window import main
 
     # main() 里是 `sys.exit(app.exec())`，所以关窗后会以 SystemExit 收场。
