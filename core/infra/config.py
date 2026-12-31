@@ -435,6 +435,20 @@ def _keep_backup() -> None:
         _autobak(0).write_bytes(now)
     except OSError:
         pass                         # silent-ok: 留档失败也照写，配置本身更要紧
+    # 收掉超出份数的旧档（S8-4）：轮转只搬 0..AUTO_KEEP-2，没人管 AUTO_KEEP 以后的
+    # ——AUTO_KEEP 从 5 收到 3 时，旧的 autobak-3/4 就永远躺在 config/ 根下，界面上
+    # 看着像「配置坏了一堆」。这里补上，「只留最近 3 份」才算真做到。
+    for old in CONFIG_DIR.glob("config.json.autobak-*"):
+        try:
+            idx = int(old.name.rsplit("-", 1)[1])
+        except (IndexError, ValueError):
+            continue                 # silent-ok: 不是轮转档（名字被人改过），不动它
+        if idx < AUTO_KEEP:
+            continue
+        try:
+            old.unlink()
+        except OSError:
+            pass                     # silent-ok: 删不动（占用/权限）不影响这次写盘
 
 
 def _disk_matches(cfg: dict) -> bool:

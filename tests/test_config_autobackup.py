@@ -85,6 +85,20 @@ def main():
     check("最旧的没被留下", "sk-ver1" not in [_ver(bak(i)) for i in range(config.AUTO_KEEP)],
           str([_ver(bak(i)) for i in range(config.AUTO_KEEP)]))
 
+    print("4b. 历史遗留的超额档会被收掉（AUTO_KEEP 从 5 收到 3 时留下的那些）")
+    # 轮转只搬 0..AUTO_KEEP-2，没人管 AUTO_KEEP 以后的 —— S8-4 之前 autobak-3/4
+    # 就永远躺在 config/ 根下，界面上看着像「配置坏了一堆」。这里手造几份，
+    # 走一次真 save，看它们是不是真被收走。
+    for i in (config.AUTO_KEEP, config.AUTO_KEEP + 1, config.AUTO_KEEP + 9):
+        bak(i).write_bytes(b'{"providers":{}}')
+    config.save(body(97))
+    files = sorted(p.name for p in tmp.glob("config.json.autobak-*"))
+    check("超额档被删干净，还是正好 %d 份" % config.AUTO_KEEP,
+          len(files) == config.AUTO_KEEP, str(files))
+    check("留下的是 0..%d，不是被删的那几个" % (config.AUTO_KEEP - 1),
+          files == ["config.json.autobak-%d" % i for i in range(config.AUTO_KEEP)],
+          str(files))
+
     print("5. 主文件被写坏/删掉时，备份还在（能人工捞回来）")
     config.CONFIG_FILE.write_text("{这不是合法 JSON", encoding="utf-8")
     config.save(body(99))            # 主文件坏了也拦不住写；关键是不炸

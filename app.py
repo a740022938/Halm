@@ -62,6 +62,18 @@ if __name__ == "__main__":
     except Exception as e:        # noqa: BLE001  silent-ok: 同上，Qt 告警接不上不许影响起壳
         print(f"[warn] Qt 告警没接进日志：{type(e).__name__}: {e}")
 
+    # 单实例（S8-4）：同一个安装目录只许开一份壳。
+    # 位置必须在**这个 venv 子进程**里：上面那段「切 venv 再起一份自己」的父进程
+    # 抢到锁就立刻退出、锁随进程释放，等于没锁。
+    from core.infra import config, home, single
+    if not single.acquire(config.APP_NAME, root=str(home.ROOT)):
+        if single.activate_existing(config.APP_NAME):
+            print(f"{config.APP_NAME} 已经在运行，已把它切到前台")
+        else:
+            print(f"{config.APP_NAME} 已经在运行（同一目录只开一份）。"
+                  f"确实要再开一份：设 HALM_ALLOW_MULTI=1")
+        sys.exit(0)
+
     from ui.shell.main_window import main
 
     # main() 里是 `sys.exit(app.exec())`，所以关窗后会以 SystemExit 收场。
