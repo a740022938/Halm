@@ -624,9 +624,12 @@ class _Handler(BaseHTTPRequestHandler):
 
     # ── v2 静态资源：带 ETag，改一行只重下那一块 ──────────────
 
-    # no-cache 不是「不缓存」，是「可缓存但每次回源校验」：配合 ETag 就是 304 秒回，
-    # 又没有「改了 css 手机上还是旧的」那种坑（那是最常见的一种"改完没生效"）。
-    V2_CACHE = "no-cache"
+    # 这里原来是 no-cache（「可缓存、每次回源校验」），设计上没错，但**手机上不靠谱**：
+    # 2026-12-31 真机踩过一次——app.js 明明已经换了（服务端 200 下发的是新版，
+    # 直接请求能对上新代码），手机那侧还是跑旧的，于是「上传中」那三态一个都没显出来，
+    # 人还以为改了没生效。自家内网页面，重下 77 KB 是毫秒级的事，不差这一次校验，
+    # 换了以后要求一次都不许猜。**no-store 是「存都不许存」，别退回 no-cache。**
+    V2_CACHE = "no-store"
 
     def _v2_file(self, rel: str) -> None:
         got = v2_asset(urllib.parse.unquote(rel))
