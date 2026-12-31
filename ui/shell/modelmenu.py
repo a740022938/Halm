@@ -282,10 +282,16 @@ class ModelMenuMixin:
         tail = f"，新到 {len(fresh)} 个" if fresh else "，和手写清单一致"
         self._note(f"接口返回 {len(names)} 个模型{tail}，重新点开菜单可见")
 
-    def _after_switch(self) -> bool:
+    def _after_switch(self, reconfigure: bool = True) -> bool:
         """换了服务商或模型：套用那档窗口，并把估算比例换成它自己那一份。
 
         返回有没有套到专门的窗口（没记过就沿用全局值）。
+
+        `reconfigure`：切完要不要再 `tools.configure` 一遍。默认要——从模型菜单
+        切过来时前面没人配过。但从设置对话框过来时，`apply_config` 刚拿**同一份
+        cfg** 配过一次（S8-6 / 待修 #1），那第二遍就是白跑：`configure` 认的是
+        `tools.disabled`（按 provider 分档）、`web`、权限根、调度超时四样，
+        而本方法改的只有窗口与步数，一个都不沾。
         """
         p = self._active()
         applied = config.apply_model_ctx(self.cfg, p["name"], p["model"])
@@ -297,7 +303,8 @@ class ModelMenuMixin:
         self._health_probing = False
         # 工具开关是按服务商分档存的，换了模型就得重新认一遍这档的清单。
         # 不重配的话，界面上说的和模型真能拿到的手里是两套账。
-        tools.configure(self.cfg)
+        if reconfigure:
+            tools.configure(self.cfg)
         return applied
 
     def _on_access_changed(self, idx: int) -> None:

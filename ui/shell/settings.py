@@ -27,9 +27,12 @@ class SettingsMixin:
         if dlg.exec() == QDialog.Accepted:
             self.cfg.update(dlg.values())
             self._save_cfg()
-            self.apply_config(self.cfg)
+            self.apply_config(self.cfg)      # 里头已经 tools.configure(cfg)
             self.ctl.sync_cfg(self.cfg)
-            self._after_switch()            # 套窗口 + 估算比例按新模型重取
+            # 同一份 cfg 刚配过工具与权限（S8-6 / 待修 #1）：这里只补「窗口 + 估算比例
+            # 按新模型重取」，别再把 configure 跑第二遍——它认的四样东西（分档停用清单、
+            # web、权限根、调度超时）都不是本方法会改的，配第二遍纯属白跑。
+            self._after_switch(reconfigure=False)
             self._refresh_status()
             if getattr(dlg, "mcp_changed", False):   # 插头清单动过才重连，省得白拉进程
                 self._reload_mcp()
