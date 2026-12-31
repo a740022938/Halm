@@ -685,6 +685,11 @@ QPushButton#topStop:hover {{ background:{c['err_btn']}; color:{c['on_accent']}; 
 QPushButton#topPerf {{ font-size:11px; background:transparent; border:none;
                        color:{c['muted']}; padding:3px 8px; border-radius:6px; }}
 QPushButton#topPerf:hover {{ background:{c['ghost_bg']}; color:{c['accent']}; }}
+/* 环境预警（S8-6）：橙在这套界面里固定是 warn。它不是错误、不是进度，是
+   「机器没起来」这一句——所以给个幽灵底让它站住，但不做红块去抢注意力。 */
+QPushButton#topWarn {{ font-size:11px; background:{c['ghost_bg']}; color:{c['warn']};
+                        border:none; border-radius:6px; padding:3px 8px; }}
+QPushButton#topWarn:hover {{ background:{c['warn']}; color:{c['on_accent']}; }}
 
 /* 这一轮的账：模型 · 在哪跑 · 首字 · 速度 · 出多少 · 用时。脚注，小一号 */
 QLabel#metricsLine {{ background:transparent; color:{c['muted']}; font-size:11px;

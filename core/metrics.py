@@ -61,6 +61,9 @@ class _Nvml:
         self.tried = False
         self.dll = None
         self.err = ""
+        # nvmlInit_v2 的返回码（-1 = 连 dll 都没载上）。`driver_state()` 靠它说话，
+        # 不拿 err 的中文去凑——返回码才是驱动自己给的判词（待修 #2）。
+        self.code = None
 
     def get(self):
         if self.tried:
@@ -72,13 +75,16 @@ class _Nvml:
             try:
                 dll = ctypes.WinDLL("nvml.dll")      # 驱动把 System32 放进 PATH 时也能这样载
             except OSError as e:      # silent-ok: 原因记进 _NVML.err，面板照原话显示
+                self.code = -1
                 self.err = f"系统里没有 nvml.dll（没装 NVIDIA 驱动？）：{e}"
                 return None
         try:
             r = dll.nvmlInit_v2()
         except AttributeError as e:   # silent-ok: 同上，落 _NVML.err
+            self.code = -1
             self.err = f"nvml.dll 里没有 nvmlInit_v2：{e}"
             return None
+        self.code = int(r)
         if r != 0:
             self.err = f"nvmlInit_v2 失败（返回 {r}）"
             return None
@@ -94,6 +100,75 @@ def nvml_reason() -> str:
     """显卡读不到时的原因（空字符串 = 读得到）。给面板和 tooltip 用，不静默。"""
     _NVML.get()
     return _NVML.err
+
+
+# ---------- 显卡「起来了没有」：给顶栏那句提示做判据（待修 #2）----------
+#
+# 背景：显卡掉到 CM_PROB_FAILED_POST_START（设备管理器里的 code 10）时，壳里只会
+# 看到 CUDA 报 "no CUDA-capable device is detected"，看不出是**设备根本没起来**。
+# 根因多半是快速启动（HiberbootEnabled=1）+ 贴边 OOM / 硬杀引擎叠加——重启一次
+# 机器就好。这种时候最费时间的是人在那儿猜「是驱动坏了还是我代码写错了」。
+#
+# 判据只取 NVML 自己的返回码，不解析中文、不起子进程（起 nvidia-smi 要 60～100ms，
+# 还会把卡从低功耗叫醒，起壳时不该干这事）。
+
+NVML_ERROR_DRIVER_NOT_LOADED = 9        # 驱动装好了，但没加载——code 10 的现场
+NVML_ERROR_GPU_IS_LOST = 15             # 卡中途掉了（贴边 OOM / 硬杀引擎之后常见）
+
+
+def driver_state() -> str:
+    """显卡卡在哪一步。只认五档：
+
+    ``ok``          读得到卡
+    ``not_loaded``  nvml.dll 在，nvmlInit 返回 9（驱动没加载）
+    ``lost``        nvmlInit 返回 15（GPU is lost）
+    ``no_driver``   nvml.dll 都不在（不是 N 卡，或驱动没装）
+    ``unknown``     其它返回码
+
+    **只有 not_loaded / lost 才值得说「重启一次机器」**——no_driver 的机器重启
+    一百次也还是没有 N 卡，那种情况提示反而是噪音。
+    """
+    dll = _NVML.get()
+    if dll is not None:
+        return "ok"
+    code = _NVML.code
+    if code == -1:
+        return "no_driver"
+    if code == NVML_ERROR_DRIVER_NOT_LOADED:
+        return "not_loaded"
+    if code == NVML_ERROR_GPU_IS_LOST:
+        return "lost"
+    return "unknown"
+
+
+# 「该干什么」一句话 + 「为什么」一段话。文案就两档，别在这上面发散。
+_GPU_ADVICE = {
+    "not_loaded": (
+        "显卡没起来 · 重启一次机器",
+        "N 卡驱动已经装在系统里（nvml.dll 在），但设备这次开机没起来"
+        "（设备管理器里的 code 10 / CM_PROB_FAILED_POST_START）。"
+        "多半是「快速启动」把上一次关机时的坏状态带过来了——重启一次机器就好，"
+        "重启后仍这样再查驱动。期间本地模型（llama-server / sd-server / comfyui）"
+        "一律会报 no CUDA-capable device，跟你自己写的代码无关。",
+    ),
+    "lost": (
+        "显卡掉了 · 重启一次机器",
+        "驱动中途把卡丢了（NVML_ERROR_GPU_IS_LOST）。常见于显存贴边时被系统"
+        "硬杀引擎进程——关掉占显存的东西，重启一次机器即可恢复。",
+    ),
+}
+
+
+def gpu_advice() -> dict | None:
+    """该不该在顶栏提一句。返回 ``{"state", "short", "detail"}``，健康/无关的情况给 None。
+
+    ``short`` 是顶栏那一行字（≤ 14 字，放得下），``detail`` 进 tooltip。
+    """
+    state = driver_state()
+    pair = _GPU_ADVICE.get(state)
+    if not pair:
+        return None
+    return {"state": state, "short": pair[0], "detail": pair[1]}
 
 
 # ---------- 显卡：nvml 优先，nvidia-smi 兜底 ----------

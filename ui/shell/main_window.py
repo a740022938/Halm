@@ -163,6 +163,10 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         # 自治任务恢复：只扫未完成任务并提示，不自动续跑（交人确认）
         QTimer.singleShot(3000, self._pickup_autonomous)
 
+        # 显卡「起来了没有」（S8-6 / 待修 #2）：掉到 code 10 时顶栏说一句「重启一次机器」，
+        # 别让人去控制台读 CUDA 的 no CUDA-capable device 再猜是驱动坏了还是自己写错了
+        QTimer.singleShot(2000, self._check_gpu)
+
         # 后台任务：定时跑流程 / 盯窗口。跑在独立线程，有结果 emit 回来插一条提示
         self.job_done.connect(self._on_job_done)
         self.scheduler = jobs.Scheduler(
@@ -241,6 +245,24 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
     def _window_size(self):
         size = (config.load().get("ui") or {}).get("window") or [1240, 780]
         return int(size[0]), int(size[1])
+
+    def _check_gpu(self) -> None:
+        """起壳后探一次显卡；不对就在顶栏挂一句人话（S8-6 / 待修 #2）。
+
+        只问 nvml 的返回码（微秒级、不起子进程）——起 `nvidia-smi` 要 60～100ms，
+        还会把卡从低功耗叫醒，启动阶段不该干这事。
+
+        三种情况什么都不说：读得到卡、这台机器根本没有 N 卡（no_driver，重启一百次
+        也还是没有）、探测本身抛错。**只有 code 10（驱动装了但没加载）和卡掉了
+        （GPU is lost）这两档才亮**——那两档是「你什么都跑不动，而且不是你的错」。
+        """
+        try:
+            from core import metrics
+            advice = metrics.gpu_advice()
+        except Exception:                  # noqa: BLE001  silent-ok: 探不了就当没这回事，起壳要紧
+            return
+        if advice:
+            self.topbar.set_warn(advice["short"], advice["detail"])
 
     def apply_config(self, cfg: dict, reload_tools: bool = False) -> None:
         self.cfg = cfg

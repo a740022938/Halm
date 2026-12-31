@@ -146,6 +146,17 @@ class TopBar(QWidget):
         self.stop.clicked.connect(self.stopped)
         self.stop.hide()
 
+        # 环境预警（S8-6 / 待修 #2）：显卡没起来这类「不是代码错、但你现在什么都跑不动」
+        # 的事，得在**看得见的地方**说一句，别等人在控制台里读 CUDA 的 no CUDA-capable
+        # device 再猜半天。默认藏起来——健康时这根带子不该占一个像素。
+        # 点它等于点「性能」：让监控面板把「为什么读不到卡」讲清楚。
+        self.warn = QPushButton("")
+        self.warn.setObjectName("topWarn")
+        self.warn.setCursor(Qt.PointingHandCursor)
+        self.warn.clicked.connect(self.perf_clicked)
+        self.warn.hide()
+
+        h.addWidget(self.warn)
         h.addWidget(self.perf)
         h.addWidget(self.sep)
         h.addWidget(self.stop)
@@ -168,6 +179,18 @@ class TopBar(QWidget):
     def set_step(self, text: str) -> None:
         self.step.setText(text)
 
+    def set_warn(self, text: str, tip: str = "") -> None:
+        """环境预警：空文本就收起来（健康 = 不占版面），非空就亮一行橙字。
+
+        只放「环境不对、你现在什么都跑不动」这类话（显卡 code 10、卡掉了），
+        不放 agent 的进度或报错——那些归灯和步骤行，混在一起就没人分得清
+        「是我写错了」还是「机器没起来」。
+        """
+        text = (text or "").strip()
+        self.warn.setText(text)
+        self.warn.setToolTip(tip or text)
+        self.warn.setVisible(bool(text))
+
     def set_busy(self, on: bool) -> None:
         # 那道竖线是「停止」这组的边：停止收起来时它也得跟着收，
         # 不然右边悬着一根孤零零的线，像没画完。
@@ -175,7 +198,8 @@ class TopBar(QWidget):
         self.sep.setVisible(bool(on))
 
     def restyle(self) -> None:
-        for w in (self.model, self.step, self.caret, self.perf, self.sep, self.stop):
+        for w in (self.model, self.step, self.caret, self.perf, self.warn,
+                  self.sep, self.stop):
             w.style().unpolish(w)
             w.style().polish(w)
         self.lamp.update()          # 自绘的灯不重刷 QSS，直接重画
