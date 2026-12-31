@@ -253,7 +253,12 @@ def install(rel: Release, manager, name: str, info: dict, binary: str = "",
             base += size
             continue
 
-        def tick(done, tot, speed, _b=base, _t=total, _n=str(a["name"])):
+        # 第 4 个形参必须是 *_segs：downloader 心跳回调是
+        # `on_tick(done, size, speed, segs)`（见 downloader.py 的 segment_fractions），
+        # 以前这里把第 4 位写成 `_b=base`，segs 一顶上来 `_b + int(done)` 就抛
+        # TypeError，又被下面的 except 吞掉——表现就是包明明在下（.part 一路长大），
+        # 进度条永远停在 0%（1.1.3 真机实测踩到）。
+        def tick(done, tot, speed, *_segs, _b=base, _t=total, _n=str(a["name"])):
             if not on_progress:
                 return
             try:

@@ -276,6 +276,38 @@ chk("按了停就当场退出", ok)
 
 chk("没资产清单就拒", _raises(lambda: rl.install(rel, mgr, "x", {})))
 
+print("\n— 进度回调：多线程心跳的第 4 个参数不许把「已下基数」顶掉 —")
+# downloader 的心跳是 on_tick(done, size, speed, segs)（见 downloader.py segment_fractions）。
+# release.install 里回顾把第 4 位写成 `_b=base`，segs 一顶上来 `_b + int(done)` 就是
+# dict/list + int → TypeError，又被 except 吞掉：包明明在下（.part 一路长大），
+# 界面进度永远停在 0%。1.1.3 真机实测踩到，所以这里直接打桩喂 4 参。
+# 上面那条「报到总大小」抓不到它——total 走的是 _t、name 走的是 _n，只有 done 会烂。
+from core.infra.engine import downloader as dl_mod       # noqa: E402
+
+_orig_dl = dl_mod.download_engine
+_tick_done = []
+try:
+    def _fake_dl(urls, dest, sha256=None, threads=8, on_tick=None,
+                 stop_event=None, timeout=30):
+        on_tick(0, 1000, 0)                    # 3 参：install 自己的起点那一发
+        on_tick(400, 1000, 1024.0, {0.0: 0.4})  # 4 参，dict 形态的 segs
+        on_tick(1000, 1000, 2048.0, [1.0])      # 4 参，list 形态的 segs
+        Path(dest).write_bytes(b"not-a-zip")
+        return False, "打桩：不真下"
+
+    dl_mod.download_engine = _fake_dl
+    one = {"tag": "b100", "assets": [{"name": "pak.zip", "size": 1000,
+                                      "url": "http://x.invalid/pak.zip"}]}
+    try:
+        rl.install(rel, mgr, "llama-server", one, binary="", threads=2, timeout=5,
+                   on_progress=lambda d, t, s, n: _tick_done.append(d))
+    except rl.ReleaseError:
+        pass                                   # 打桩返回失败，预期内
+finally:
+    dl_mod.download_engine = _orig_dl
+
+chk("4 参心跳被接住、done 真的往前走", 400 in _tick_done and 1000 in _tick_done, _tick_done)
+
 print("\n— manifest 把 release 带出来 —")
 from core.infra.engine.registry import Registry      # noqa: E402
 reg = Registry().load(root=ROOT, models=ROOT / "models")
