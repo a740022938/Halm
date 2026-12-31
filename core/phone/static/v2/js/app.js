@@ -177,6 +177,8 @@
       s.textContent = meta.join(" · ");
       card.appendChild(s);
     }
+    const bar = tActions(t, seg);
+    if (bar) card.appendChild(bar);
     if (t.id) {
       card.dataset.id = t.id;
       card.classList.add("tap");
@@ -184,6 +186,77 @@
     }
     return card;
   }
+
+  // ── 任务动作：跑着能停、等你确认能接受、停下的能续 ─────────
+  // 手机上最常干的三件事就在这一排；点动作不能顺带把详情展开（stopPropagation）。
+  const T_RESUMABLE = ["stopped", "failed", "blocked"];
+
+  function tActions(t, seg) {
+    const id = t.id || "";
+    const acts = [];
+    if (seg === "await") {
+      acts.push(["接受验收", "ok", "/api/auto/confirm", {}, "已接受"]);
+      acts.push(["停下", "err", "/api/auto/stop", {}, "已让它停"]);
+    } else if (seg === "run") {
+      acts.push(["停下", "err", "/api/auto/stop", {}, "已让它停"]);
+    } else if (id && T_RESUMABLE.indexOf(t.state) >= 0) {
+      acts.push(["接着跑", "", "/api/auto/resume", { tid: id }, "又续上了"]);
+    }
+    if (!acts.length) return null;
+    const bar = el("div", "tactions");
+    acts.forEach(function (a) {
+      const b = el("button", "tact" + (a[1] ? " " + a[1] : ""), a[0]);
+      b.type = "button";
+      b.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        autoAct(b, a[2], a[3], a[4]);
+      });
+      bar.appendChild(b);
+    });
+    return bar;
+  }
+
+  async function autoAct(btn, url, body, okText) {
+    btn.disabled = true;
+    try {
+      const r = await API.post(url, body);
+      if (r && r.ok === false) throw new Error(r.error || "没成");
+      toast(okText);
+    } catch (e) {
+      toast((e && e.message) || "没成");
+    } finally {
+      btn.disabled = false;
+      loadTasks();
+      scheduleRefresh();
+    }
+  }
+
+  // ── 派活：一个框 + 一个按钮，走 /api/auto/start ────────────
+  async function dispatchGoal() {
+    const box = $("goalInput");
+    const btn = $("goalBtn");
+    const note = $("goalNote");
+    if (!box || !btn) return;
+    const goal = String(box.value || "").trim();
+    if (!goal) { toast("先写一句想让它干成什么"); box.focus(); return; }
+    btn.disabled = true;
+    if (note) { note.hidden = false; note.textContent = "派出去了，等它出计划…"; }
+    try {
+      const r = await API.post("/api/auto/start", { goal: goal });
+      if (!r || r.ok === false) throw new Error((r && r.error) || "没派出去");
+      box.value = "";
+      if (note) note.textContent = "已派出。它跑着的时候对话发不出去，等它收工，或者在这儿点「停下」";
+      toast("派活了");
+      loadTasks();
+      scheduleRefresh();
+    } catch (e) {
+      if (note) note.textContent = (e && e.message) || "没派出去";
+      toast((e && e.message) || "没派出去");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
 
   // 点开一条任务：列表里只有 meta，要落下的产物和验收判据得点进去看。
   // 详情接口走白名单，evidence（命令原文 + 本机路径）不下发。
@@ -357,6 +430,86 @@
   }
 
   // ── 态势带 ─────────────────────────────────────────────────
+  // ── 会话：我的页一张卡，切会话 / 新开 ─────────────────────
+  // 列表直接吃 /api/state 里的 sessions（老页是单独打 /api/sessions，这里省一趟）。
+  // 没变化就不重画：状态每 300 ms 可能刷一次，点一半被重画会把手指弹开。
+  let sessKey = "";
+  const SESS_SHOW = 12;        // 手机上一屏能摸到的就这么多，再多得翻半天
+
+  function paintSessions(list) {
+    const box = $("sessList");
+    if (!box) return;
+    const all = (list || []).filter(function (r) { return r && r.id; });
+    const rows = all.slice(0, SESS_SHOW);
+    const key = all.map(function (r) { return r.id; }).join(",") + "|" + histSession;
+    if (key === sessKey && box.querySelector(".srow")) return;
+    sessKey = key;
+    box.innerHTML = "";
+    if (!rows.length) {
+      const none = el("div", "card-s");
+      none.textContent = "还没有别的会话";
+      box.appendChild(none);
+      return;
+    }
+    rows.forEach(function (r) {
+      const on = r.id === histSession;
+      const row = el("button", "srow" + (on ? " on" : ""));
+      row.type = "button";
+      const t = el("span", "srow-t");
+      t.textContent = r.title || r.id;
+      const s = el("span", "srow-s");
+      const bits = [];
+      if (r.count) bits.push(r.count + " 句");
+      if (r.updated) bits.push(agoText(r.updated));
+      bits.push(on ? "正在聊" : "点一下切过去");
+      s.textContent = bits.join(" · ");
+      row.appendChild(t);
+      row.appendChild(s);
+      row.addEventListener("click", function () {
+        if (on) { toast("就是这一条"); return; }
+        switchSession(r.id);
+      });
+      box.appendChild(row);
+    });
+    if (all.length > rows.length) {
+      const more = el("div", "card-s");
+      more.textContent = "还有 " + (all.length - rows.length) + " 条更早的，桌面上翻";
+      box.appendChild(more);
+    }
+  }
+
+  async function switchSession(sid) {
+    try {
+      const r = await API.post("/api/session/load", { sid: sid });
+      if (!r || r.ok === false) throw new Error((r && r.error) || "切不过去");
+      histSession = (r.session && r.session.id) || sid;
+      renderHistory(r.history);
+      sessKey = "";
+      paintSessions(r.sessions);
+      setBusy(false);
+      toast("切到「" + ((r.session && r.session.title) || "这条") + "」");
+      showTab("chat");
+    } catch (e) {
+      toast((e && e.message) || "切不过去");
+    }
+  }
+
+  async function newSession() {
+    try {
+      const r = await API.post("/api/new-session", {});
+      if (!r || r.ok === false) throw new Error((r && r.error) || "开不了");
+      histSession = (r.session && r.session.id) || "";
+      renderHistory(r.history);
+      sessKey = "";
+      paintSessions(r.sessions);
+      setBusy(false);
+      toast("新开了一条");
+      showTab("chat");
+    } catch (e) {
+      toast((e && e.message) || "开不了");
+    }
+  }
+
   function bindStrip() {
     const strip = $("strip");
     const body = $("stripBody");
@@ -385,6 +538,7 @@
       if (s2.model) bits.push(s2.model);
       host.textContent = bits.length ? bits.join(" · ") : "还没读到";
     }
+    paintSessions(s && s.sessions);
   }
 
   // ══ 对话流 ═══════════════════════════════════════════════
@@ -1002,7 +1156,9 @@
     bindViewport();
     bindStrip();
     bindScroll();
-    showTab("chat");
+    // 起始页：#tasks / #products / #me 直接落那一页（手机存书签、或者从别处点过来）
+    const want = String(location.hash || "").replace(/^#/, "");
+    showTab(want === "tasks" || want === "products" || want === "me" ? want : "chat");
 
     MQ.addEventListener("change", function () {
       if (themePref() === "auto") applyTheme("auto", false);
@@ -1039,6 +1195,11 @@
       });
     }
     MD.bindCopy(feed, toast);
+
+    const goalBtn = $("goalBtn");
+    if (goalBtn) goalBtn.addEventListener("click", dispatchGoal);
+    const newBtn = $("newSess");
+    if (newBtn) newBtn.addEventListener("click", newSession);
 
     const s = await refreshState();
     const since = (s && s.seq) || 0;

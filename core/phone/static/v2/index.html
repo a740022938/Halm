@@ -49,14 +49,21 @@
     </section>
 
     <section class="view" data-view="tasks" hidden>
+      <!-- 派活：躺床上想到一件事，写完点「派出」，电脑自己排计划去干 -->
+      <div class="card">
+        <div class="card-t">派一件长活</div>
+        <textarea id="goalInput" class="goal" rows="2" placeholder="想让它干成什么？写清楚要的结果…" autocomplete="off"></textarea>
+        <button class="send wide" id="goalBtn">派出</button>
+        <div class="card-s" id="goalNote" hidden></div>
+      </div>
       <div id="taskList"></div>
       <div class="card" id="taskEmpty" hidden>
         <div class="card-t">还没有任务</div>
-        <div class="card-s">在对话里让电脑干一件长活（「帮我」+ 目标），它就会自己冒出来，排这儿能看到跑到第几轮</div>
+        <div class="card-s">上面写一句目标就能派；跑着 / 等你确认 / 排这儿能看到跑到第几轮</div>
       </div>
       <div class="card">
         <div class="card-t">怎么看这一页</div>
-        <div class="card-s">跑着 / 等你确认 / 排队 / 结束；点卡片看这一条的头尾和落下的产物</div>
+        <div class="card-s">跑着 / 等你确认 / 排队 / 结束；点卡片看这一条的头尾和落下的产物。跑着的能停，等确认的能接受，停下的能续</div>
       </div>
     </section>
 
@@ -87,8 +94,14 @@
         <div class="card-s" id="hostNote">还没读到</div>
       </div>
       <div class="card">
+        <div class="card-t">会话</div>
+        <div class="sess-box" id="sessList">还没读到</div>
+        <button class="send wide ghost" id="newSess">新开一个</button>
+        <div class="card-s">点一条就切过去，对话页跟着换；正在跑的时候切不了，等它说完</div>
+      </div>
+      <div class="card">
         <div class="card-t">版本</div>
-        <div class="card-s">手机端 v2 骨架（S9-1）· 老页仍在 <code>/</code></div>
+        <div class="card-s">手机端 v2 · S9-6（派活 + 会话）· 老页仍在 <code>/</code></div>
       </div>
     </section>
   </main>

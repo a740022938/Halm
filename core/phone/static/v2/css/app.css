@@ -753,3 +753,102 @@ code {
   box-shadow: 0 4px 14px color-mix(in srgb, var(--c-fg) 16%, transparent);
   cursor: pointer;
 }
+
+/* 派活：任务页顶部那个框。样式照 composer 的输入区，但是独立一块。 */
+.goal {
+  display: block;
+  width: 100%;
+  min-height: 56px;
+  max-height: 140px;
+  margin-bottom: var(--sp-sm);
+  padding: var(--sp-sm);
+  border: 1px solid var(--c-input-border);
+  border-radius: var(--r-input);
+  background: var(--c-input-bg);
+  color: var(--c-fg);
+  font-family: inherit;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  resize: none;
+  outline: none;
+}
+.goal:focus { border-color: var(--c-accent); }
+.goal::placeholder { color: var(--c-muted); }
+
+/* 撑满一行的按钮（派活、新开会话） */
+.send.wide {
+  display: block;
+  width: 100%;
+  height: 36px;
+}
+.send.ghost {
+  background: var(--c-ghost-bg);
+  color: var(--c-ghost-fg);
+  border: 1px solid var(--c-border);
+}
+
+/* 任务卡上的动作条：停下 / 接受验收 / 接着跑 */
+.tactions {
+  display: flex;
+  gap: var(--sp-sm);
+  margin-top: var(--sp-sm);
+}
+.tact {
+  flex: 0 0 auto;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-chip);
+  background: var(--c-ghost-bg);
+  color: var(--c-ghost-fg);
+  font-family: inherit;
+  font-size: var(--fs-label);
+  padding: var(--sp-xs) var(--sp-md);
+  cursor: pointer;
+}
+.tact:disabled { opacity: .5; cursor: default; }
+.tact.ok {
+  background: var(--c-ok-bg);
+  color: var(--c-ok-fg);
+  border-color: var(--c-ok-bg);
+}
+.tact.err {
+  background: var(--c-err-bg);
+  color: var(--c-err-fg);
+  border-color: var(--c-err-bg);
+}
+
+/* 会话列表：一条一行，当前那条高亮 */
+.sess-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-xs);
+  margin-bottom: var(--sp-sm);
+}
+.srow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  padding: var(--sp-sm);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-input);
+  background: var(--c-card-bg);
+  color: var(--c-fg);
+  font-family: inherit;
+  cursor: pointer;
+}
+.srow.on {
+  border-color: var(--c-accent);
+  background: var(--c-accent-soft);
+}
+.srow-t {
+  font-size: var(--fs-body);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.srow-s {
+  font-size: var(--fs-note);
+  color: var(--c-muted);
+}
+

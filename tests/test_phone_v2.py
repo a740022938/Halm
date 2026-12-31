@@ -200,6 +200,33 @@ for cls in (".bubble", ".msg.me", ".tool-flow", ".card.q", ".opts", ".opt",
 
 ok("--vtop" in app_js and "--vtop" in css, "键盘顶飞修法：--vtop 两端都写上")
 
+# 派活 + 任务动作（S9-6 第一刀）：任务页不再是只读清单
+ok('id="goalInput"' in page and 'id="goalBtn"' in page, "任务页有派活框与按钮")
+ok('"/api/auto/start"' in app_js, "派活走 /api/auto/start")
+ok("dispatchGoal" in app_js, "派活函数接线到按钮")
+ok('"/api/auto/stop"' in app_js and '"/api/auto/confirm"' in app_js,
+   "跑着的能停、等确认的能接受")
+ok('"/api/auto/resume"' in app_js and "tid: id" in app_js, "停下的能接着跑（带 tid）")
+ok("T_RESUMABLE" in app_js, "只有 stopped/failed/blocked 才给「接着跑」")
+ok("ev.stopPropagation()" in app_js, "点动作不会顺带展开详情")
+ok("tActions" in app_js, "动作条单独一段，不混在卡片正文里")
+
+# 会话切换（S9-6 第二刀）：我的页一条就能切
+ok('id="sessList"' in page and 'id="newSess"' in page, "我的页有会话列表与新开按钮")
+ok('"/api/session/load"' in app_js, "切会话走 /api/session/load")
+ok('"/api/new-session"' in app_js, "新开走 /api/new-session")
+ok("paintSessions(s && s.sessions)" in app_js, "会话列表吃 /api/state 带的 sessions（不多打一趟）")
+ok("sessKey" in app_js, "列表没变化就不重画（别把手指点飞）")
+ok("SESS_SHOW" in app_js, "会话只列最近 12 条，更早的留给桌面")
+ok("location.hash" in app_js, "支持 #tasks / #me 直接落那一页")
+ok("renderHistory(r.history)" in app_js, "切会话后对话页跟着换")
+ok("showTab(\"chat\")" in app_js, "切完会话落回对话页")
+
+for cls in (".goal", ".send.wide", ".send.ghost", ".tactions", ".tact",
+            ".tact.ok", ".tact.err", ".sess-box", ".srow", ".srow.on",
+            ".srow-t", ".srow-s"):
+    ok(cls in css, f"app.css 有 {cls}")
+
 print()
 print(f"手机端 v2 形状测试：{PASS} 通过 / {FAIL} 失败")
 if FAIL:
