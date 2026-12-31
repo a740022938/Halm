@@ -89,9 +89,12 @@ if ($py2 -eq $py) { Die "config.py 里没找到 APP_VERSION" }
 # config.py 原本无 BOM：保持无 BOM，别让一次发版把首行搞成不可见的 BOM 开头
 [IO.File]::WriteAllText($CfgPy, $py2, (New-Object System.Text.UTF8Encoding($false)))
 
-$nsi = [IO.File]::ReadAllText($Nsi)
-$nsi2 = [regex]::Replace($nsi, '!define\s+APP_VER\s+".*?"', "!define APP_VER   `"$Ver`"")
-if ($nsi2 -eq $nsi) { Die "installer.nsi 里没找到 APP_VER" }
+# 变压器名：PowerShell 变量名大小写不敏感，$Nsi 和 $nsi 是同一个变量。
+# 以前这里写成 $nsi = ReadAllText($Nsi)，读完全文就把路径覆盖了，
+# 下一行 WriteAllText 收到的是整篇 .nsi 正文，报「文件名、目录名或卷标语法不正确」。
+$nsiText = [IO.File]::ReadAllText($Nsi)
+$nsi2 = [regex]::Replace($nsiText, '!define\s+APP_VER\s+".*?"', "!define APP_VER   `"$Ver`"")
+if ($nsi2 -eq $nsiText) { Die "installer.nsi 里没找到 APP_VER" }
 # .nsi 必须 UTF-8 带 BOM，否则 makensis 报 Bad text encoding —— 这个坑踩过
 [IO.File]::WriteAllText($Nsi, $nsi2, (New-Object System.Text.UTF8Encoding($true)))
 
