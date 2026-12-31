@@ -24,9 +24,13 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body || {}),
     }),
-    /* 事件流：onEvent(ev) 收事件，onState(alive) 报连接死活。 */
-    sse: function (onEvent, onState) {
-      const es = new EventSource("/events");
+    /* 事件流：onEvent(ev) 收事件，onState(alive) 报连接死活。
+       opt.since 是「从哪个 seq 往后」——先拿 /api/state 里的 seq 再连，
+       服务端就不回填过去几轮的事件（否则历史会被画两遍）。 */
+    sse: function (onEvent, onState, opt) {
+      const since = Number((opt && opt.since) || 0);
+      const url = "/events" + (since > 0 ? "?since=" + since : "");
+      const es = new EventSource(url);
       es.onopen = function () { if (onState) onState(true); };
       es.onerror = function () { if (onState) onState(false); };
       es.onmessage = function (m) {

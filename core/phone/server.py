@@ -474,6 +474,9 @@ class _Handler(BaseHTTPRequestHandler):
                 # 态势带要的两个数：几件等着人点、几件正在干（口径见 RemoteAgent）
                 "pending_count": r.pending_count,
                 "running_count": r.running_count,
+                # 事件流的「从这儿往后」游标：手机页首次连 /events 时带上它，
+                # 免得把过去几轮的回填事件再画一遍（与 /api/state.history 重复）。
+                "seq": r.last_seq,
             })
         elif path == "/api/sessions":
             self._json({"sessions": self._phone().remote.list_sessions()})
@@ -514,8 +517,21 @@ class _Handler(BaseHTTPRequestHandler):
             if w:
                 push(w)
 
-        # 先回填历史，再订阅后续事件
+        # `?since=N`：只补发 seq > N 的事件。
+        # 手机页刷一次页面时会先拿 /api/state 里的 seq 再连，这样历史不会被画两遍。
+        try:
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            since = int((q.get("since") or ["0"])[0] or 0)
+        except (ValueError, TypeError):
+            since = 0
+
+        # 先回填历史，再订阅后续事件。
+        # since 只对**带 seq 的事件**生效：没 seq 的事件（测试桩、旧总线、第三方推送）
+        # 一律照推。否则 since=0 会把整段历史吞掉，等于把回填功能关死。
         for ev in remote.events_history():
+            seq = ev.get("seq")
+            if since > 0 and isinstance(seq, int) and seq <= since:
+                continue
             watched(ev)
         remote.subscribe(watched)
         try:

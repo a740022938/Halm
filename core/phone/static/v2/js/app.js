@@ -1,8 +1,24 @@
-/* 手机端 v2 骨架：外观三档、键盘高度、Tab 切换、态势带、连接状态。
-   这一片（S9-1）只负责「壳」：能打开、能切页、能选外观、能看到电脑在忙什么。
-   消息流、任务、产物在 S9-2/S9-3 接进来。 */
+/* 手机端 v2：外观三档、键盘高度、Tab、态势带、对话流。
+   S9-1 立骨架，S9-2 把「对话」这一页接上真链路：
+   发消息 → /api/chat → /events 流 → 气泡、工具流、审批/问答卡。
+   任务页与产物页仍是占位（S9-3）。 */
 (function () {
   "use strict";
+
+  const $ = function (id) { return document.getElementById(id); };
+  const feed = $("feed");
+  const stage = document.querySelector(".stage");
+  const input = $("input");
+  const sendBtn = $("send");
+  const stopBtn = $("stop");
+  const jumpBtn = $("jump");
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
 
   // ── 外观：三档（跟随系统 / 暗色 / 浅色）────────────────────
   const THEME_KEY = "phone_theme";
@@ -22,14 +38,14 @@
     document.querySelectorAll("[data-pref]").forEach(function (b) {
       b.classList.toggle("on", b.dataset.pref === v);
     });
-    const note = document.getElementById("themeNote");
+    const note = $("themeNote");
     if (note) {
       note.textContent = v === "auto"
         ? (MQ.matches ? "正跟随系统（现在系统是暗色）" : "正跟随系统（现在系统是浅色）")
         : (v === "dark" ? "已锁定暗色" : "已锁定浅色");
     }
     // 安卓状态栏跟着走，别在深色页顶一条白
-    const meta = document.getElementById("themeMeta");
+    const meta = $("themeMeta");
     if (meta) {
       const bg = getComputedStyle(document.documentElement)
         .getPropertyValue("--c-bg").trim();
@@ -52,12 +68,36 @@
   // ── toast ─────────────────────────────────────────────────
   let toastTimer = 0;
   function toast(text) {
-    const el = document.getElementById("toast");
-    if (!el) return;
-    el.textContent = text;
-    el.hidden = false;
+    const box = $("toast");
+    if (!box) return;
+    box.textContent = text;
+    box.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.hidden = true; }, 1800);
+    toastTimer = setTimeout(function () { box.hidden = true; }, 1800);
+  }
+
+  // ── 顶栏状态：连接态与干活态分两条线，干活那句优先显示 ─────
+  let connKind = "idle";
+  let connText = "连接中…";
+  let workText = "";
+
+  function paintStat() {
+    const dot = $("dot");
+    const stat = $("stat");
+    if (dot) {
+      dot.classList.toggle("on", connKind === "on");
+      dot.classList.toggle("err", connKind === "err");
+    }
+    if (stat) stat.textContent = workText || connText;
+  }
+  function setConn(kind, text) {
+    connKind = kind;
+    if (text) connText = text;
+    paintStat();
+  }
+  function setWork(text) {
+    workText = text || "";
+    paintStat();
   }
 
   // ── Tab 切换 ───────────────────────────────────────────────
@@ -68,12 +108,14 @@
     document.querySelectorAll(".tab").forEach(function (t) {
       t.classList.toggle("on", t.dataset.tab === name);
     });
+    if (jumpBtn) jumpBtn.hidden = (name !== "chat") || stick;
+    if (name === "chat") scrollEnd(false);
   }
 
   // ── 态势带 ─────────────────────────────────────────────────
   function bindStrip() {
-    const strip = document.getElementById("strip");
-    const body = document.getElementById("stripBody");
+    const strip = $("strip");
+    const body = $("stripBody");
     if (!strip || !body) return;
     strip.addEventListener("click", function () {
       const open = strip.getAttribute("aria-expanded") === "true";
@@ -82,53 +124,527 @@
     });
   }
 
-  // ── 连接状态与态势数字 ─────────────────────────────────────
-  function setDot(kind, text) {
-    const dot = document.getElementById("dot");
-    const stat = document.getElementById("stat");
-    if (dot) {
-      dot.classList.toggle("on", kind === "on");
-      dot.classList.toggle("err", kind === "err");
-    }
-    if (stat && text) stat.textContent = text;
-  }
-
   function paintState(s) {
     const wait = Number(s && s.pending_count) || 0;
     const run = Number(s && s.running_count) || 0;
-    const waitEl = document.getElementById("stripWait");
-    const runEl = document.getElementById("stripRun");
-    const pdot = document.getElementById("pdot");
+    const waitEl = $("stripWait");
+    const runEl = $("stripRun");
+    const pdot = $("pdot");
     if (waitEl) waitEl.textContent = wait + " 件待你批";
     if (runEl) runEl.textContent = run + " 个在跑";
     if (pdot) pdot.classList.toggle("zero", !wait);
-    const host = document.getElementById("hostNote");
+    const host = $("hostNote");
     if (host) {
       const s2 = (s && s.settings) || {};
       const bits = [];
       if (s2.provider) bits.push(s2.provider);
       if (s2.model) bits.push(s2.model);
-      if (s2.base_url) bits.push(s2.base_url);
       host.textContent = bits.length ? bits.join(" · ") : "还没读到";
     }
   }
 
+  // ══ 对话流 ═══════════════════════════════════════════════
+
+  let busy = false;
+  let roundStart = 0;
+  let curMsg = null;
+  let curBubble = null;
+  let curRaw = "";
+  let curReason = null;
+  let curFlow = null;
+  let lastUsage = null;
+  let stick = true;
+  let paintPending = false;
+  let histSession = "";
+  const carded = Object.create(null);      // call_id → 已经画过卡，防重复
+  const seen = Object.create(null);        // seq → 处理过，防断线重连重放
+  const seenOrder = [];
+
+  function markSeen(seq) {
+    if (!seq) return false;
+    const k = String(seq);
+    if (seen[k]) return true;
+    seen[k] = 1;
+    seenOrder.push(k);
+    if (seenOrder.length > 3000) delete seen[seenOrder.shift()];
+    return false;
+  }
+
+  function nearBottom() {
+    if (!stage) return true;
+    return stage.scrollHeight - stage.scrollTop - stage.clientHeight < 90;
+  }
+  function scrollEnd(force) {
+    if (!stage) return;
+    if (force || stick) stage.scrollTop = stage.scrollHeight;
+    if (jumpBtn) jumpBtn.hidden = stick;
+  }
+  function bindScroll() {
+    if (!stage) return;
+    stage.addEventListener("scroll", function () {
+      stick = nearBottom();
+      if (jumpBtn) jumpBtn.hidden = stick || !isChat();
+    });
+  }
+  function isChat() {
+    const v = document.querySelector('.view[data-view="chat"]');
+    return !!v && !v.hidden;
+  }
+
+  function showEmpty() {
+    feed.innerHTML = '<div class="empty"><p class="empty-t">还没聊过</p>' +
+      '<p class="empty-s">说一句话，电脑那边就开始干</p></div>';
+  }
+  function hideEmpty() {
+    const e = feed.querySelector(".empty");
+    if (e) e.remove();
+  }
+
+  function appendUser(text, imgs) {
+    hideEmpty();
+    const m = el("div", "msg me");
+    const col = el("div", "msg-col");
+    if (imgs && imgs.length) col.appendChild(imagesBox(imgs));
+    if (text) {
+      const b = el("div", "bubble");
+      b.textContent = text;
+      col.appendChild(b);
+    }
+    m.appendChild(col);
+    feed.appendChild(m);
+    scrollEnd(true);
+  }
+
+  function appendBot(text, arts, imgs) {
+    hideEmpty();
+    const m = el("div", "msg bot");
+    const col = el("div", "msg-col");
+    const b = el("div", "bubble");
+    b.innerHTML = text ? MD.md(text) : "";
+    col.appendChild(b);
+    m.appendChild(col);
+    feed.appendChild(m);
+    if (imgs && imgs.length) feed.appendChild(imagesBox(imgs));
+    (arts || []).forEach(artLinkInto(feed));
+    scrollEnd(true);
+  }
+
+  function ensureRound() {
+    if (curMsg) return;
+    hideEmpty();
+    curMsg = el("div", "msg bot");
+    const col = el("div", "msg-col");
+    curBubble = el("div", "bubble");
+    col.appendChild(curBubble);
+    curMsg.appendChild(col);
+    feed.appendChild(curMsg);
+    scrollEnd(true);
+  }
+
+  function schedulePaint() {
+    if (paintPending) return;
+    paintPending = true;
+    requestAnimationFrame(function () {
+      paintPending = false;
+      if (!curBubble) return;
+      curBubble.innerHTML = MD.md(curRaw);
+      scrollEnd(false);
+    });
+  }
+
+  function makeReason() {
+    hideEmpty();
+    const box = el("div", "reason");
+    const head = el("button", "reason-head");
+    head.innerHTML = '<span>思考 · <span class="reason-count">0</span> 字</span>' +
+      '<span class="reason-caret">▸</span>';
+    const body = el("div", "reason-body");
+    head.addEventListener("click", function () { box.classList.toggle("open"); });
+    box.appendChild(head);
+    box.appendChild(body);
+    feed.appendChild(box);
+    scrollEnd(false);
+    return { box: box, body: body, count: head.querySelector(".reason-count") };
+  }
+
+  function makeFlow() {
+    hideEmpty();
+    const box = el("div", "tool-flow");
+    const head = el("button", "tf-head");
+    const body = el("div", "tf-body");
+    box.appendChild(head);
+    box.appendChild(body);
+    feed.appendChild(box);
+    scrollEnd(true);
+    const flow = { box: box, head: head, body: body, total: 0, ok: 0, fail: 0, running: 0 };
+    head.addEventListener("click", function () { box.classList.toggle("open"); });
+    refreshFlow(flow);
+    return flow;
+  }
+
+  function refreshFlow(flow) {
+    let st = "";
+    if (flow.running > 0) st = ' · <span class="tf-run">进行中 ' + flow.running + "</span>";
+    if (flow.fail > 0) st += ' · <span class="tf-fail">失败 ' + flow.fail + "</span>";
+    else if (flow.ok > 0) st += " · 成功 " + flow.ok;
+    flow.head.innerHTML = "🔧 <b>" + flow.total + " 个工具</b>" + st +
+      ' <span class="caret">▸</span>';
+  }
+
+  function renderToolResult(ev, mount) {
+    const box = el("div", "tr-result");
+    const head = el("button", "tr-head");
+    head.innerHTML = "<b>" + MD.esc(ev.name || "?") + "</b> · " +
+      (ev.ok ? "成功" : "失败") + ' <span class="caret">▸</span>';
+    const body = el("div", "tr-body");
+    body.textContent = ev.output || "";
+    head.addEventListener("click", function () { box.classList.toggle("open"); });
+    box.appendChild(head);
+    box.appendChild(body);
+    (mount || feed).appendChild(box);
+    scrollEnd(false);
+  }
+
+  function imagesBox(toks) {
+    const box = el("div", "images");
+    toks.forEach(function (t) {
+      const url = "/file/" + encodeURIComponent(t);
+      const a = el("a", "img-cell");
+      a.href = url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      const img = el("img");
+      img.src = url;
+      img.alt = "";
+      img.addEventListener("error", function () {
+        const cell = img.closest(".img-cell");
+        if (cell) cell.remove();
+      });
+      a.appendChild(img);
+      box.appendChild(a);
+    });
+    return box;
+  }
+
+  function artLinkInto(mount) {
+    return function (art) {
+      const nm = art.name || "产物";
+      const a = el("a", "art-link");
+      if (art.file) {
+        a.href = "/file/" + encodeURIComponent(art.file);
+        a.setAttribute("download", nm);
+      }
+      const kb = art.size ? " · " + Math.max(1, Math.round(Number(art.size) / 1024)) + " KB" : "";
+      a.textContent = "📎 " + nm + kb;
+      mount.appendChild(a);
+    };
+  }
+
+  function addLine(cls, text) {
+    hideEmpty();
+    const n = el("div", "line" + (cls ? " " + cls : ""));
+    n.textContent = text;
+    feed.appendChild(n);
+    scrollEnd(false);
+    return n;
+  }
+
+  function cardQ() {
+    hideEmpty();
+    const box = el("div", "card q");
+    feed.appendChild(box);
+    scrollEnd(true);
+    return box;
+  }
+
+  /* 一套按钮：点完就地置灰，别让人连点两次把同一件事批两遍。 */
+  function actsInto(box, list) {
+    const row = el("div", "acts");
+    const btns = list.map(function (a) {
+      const b = el("button", a.cls, a.text);
+      b.addEventListener("click", function () {
+        btns.forEach(function (x) { x.disabled = true; });
+        box.style.opacity = ".6";
+        a.run().catch(function (e) {
+          toast((e && e.message) || "没发出去");
+          btns.forEach(function (x) { x.disabled = false; });
+          box.style.opacity = "";
+        });
+      });
+      row.appendChild(b);
+      return b;
+    });
+    box.appendChild(row);
+    return row;
+  }
+
+  function renderApproval(ev) {
+    const cid = String(ev.call_id || "");
+    if (cid && carded[cid]) return;
+    if (cid) carded[cid] = 1;
+    const box = cardQ();
+    const q = el("div", "q");
+    q.innerHTML = "是否允许执行 <b>" + MD.esc(ev.name || "?") + "</b>？";
+    box.appendChild(q);
+    const raw = JSON.stringify(ev.args || {});
+    box.appendChild(el("div", "hint", raw.length > 300 ? raw.slice(0, 300) + "…" : raw));
+    actsInto(box, [
+      { cls: "act primary", text: "允许", run: function () {
+        return API.post("/api/approval", { call_id: cid, allow: true });
+      } },
+      { cls: "act danger", text: "拒绝", run: function () {
+        return API.post("/api/approval", { call_id: cid, allow: false });
+      } },
+    ]);
+  }
+
+  function renderGrant(ev) {
+    const cid = String(ev.call_id || "");
+    if (cid && carded[cid]) return;
+    if (cid) carded[cid] = 1;
+    const box = cardQ();
+    const q = el("div", "q");
+    q.innerHTML = "目录授权 · " + (ev.action === "grant" ? "放行" : "移除") +
+      " <b>" + MD.esc(ev.path || "") + "</b>";
+    box.appendChild(q);
+    actsInto(box, [
+      { cls: "act primary", text: "允许", run: function () {
+        return API.post("/api/grant", { call_id: cid, allow: true });
+      } },
+      { cls: "act danger", text: "拒绝", run: function () {
+        return API.post("/api/grant", { call_id: cid, allow: false });
+      } },
+    ]);
+  }
+
+  function renderQuestion(ev) {
+    const cid = String(ev.call_id || "");
+    if (cid && carded[cid]) return;
+    if (cid) carded[cid] = 1;
+    const box = cardQ();
+    const opts = ev.options || [];
+    const multi = !!ev.multi;
+    const picks = [];
+    box.appendChild(el("div", "q", ev.question || "要你选一下"));
+    const wrap = el("div", "opts");
+    opts.forEach(function (o, i) {
+      const label = typeof o === "string" ? o : (o.label || o.value || String(i));
+      const desc = typeof o === "string" ? "" : (o.description || "");
+      const b = el("button", "opt");
+      b.innerHTML = "<span>" + MD.esc(label) + "</span>" +
+        (desc ? "<small>" + MD.esc(desc) + "</small>" : "");
+      b.addEventListener("click", function () {
+        const at = picks.indexOf(i);
+        if (multi) {
+          if (at >= 0) { picks.splice(at, 1); b.classList.remove("on"); }
+          else { picks.push(i); b.classList.add("on"); }
+        } else {
+          wrap.querySelectorAll(".opt").forEach(function (x) { x.classList.remove("on"); });
+          b.classList.add("on");
+          picks.length = 0;
+          picks.push(i);
+        }
+      });
+      wrap.appendChild(b);
+    });
+    box.appendChild(wrap);
+    if (ev.hint) box.appendChild(el("div", "hint", ev.hint));
+    actsInto(box, [
+      { cls: "act primary", text: "提交", run: function () {
+        const labels = picks.map(function (i) {
+          const o = opts[i];
+          return typeof o === "string" ? o : (o.label || o.value || String(i));
+        });
+        return API.post("/api/answer", { call_id: cid, picks: labels });
+      } },
+    ]);
+  }
+
+  function renderArtifact(ev) {
+    artLinkInto(feed)({ name: ev.name, file: ev.file, size: ev.size });
+  }
+  function renderImages(toks) {
+    if (!toks || !toks.length) return;
+    hideEmpty();
+    feed.appendChild(imagesBox(toks));
+    scrollEnd(false);
+  }
+
+  function resetRound() {
+    curRaw = "";
+    curMsg = null;
+    curBubble = null;
+    curReason = null;
+    curFlow = null;
+    lastUsage = null;
+  }
+
+  function setBusy(on) {
+    const v = !!on;
+    if (v === busy) {
+      paintBtns();
+      return;
+    }
+    busy = v;
+    if (busy && !roundStart) roundStart = Date.now();
+    if (!busy) { roundStart = 0; setWork(""); }
+    paintBtns();
+  }
+  function paintBtns() {
+    if (sendBtn) sendBtn.hidden = busy;
+    if (stopBtn) stopBtn.hidden = !busy;
+  }
+
+  /* 一轮结束：给气泡底下补一行「多久 · 多少 tok」，然后清态。 */
+  function finishRound(errText) {
+    if (errText) addLine("err", errText);
+    if (curMsg && curBubble && curRaw) {
+      const metas = [];
+      const secs = roundStart ? (Date.now() - roundStart) / 1000 : 0;
+      if (secs > 0.4) metas.push(secs.toFixed(1) + "s");
+      if (lastUsage) metas.push(lastUsage + " tok");
+      if (metas.length) {
+        const meta = el("div", "hint", metas.join(" · "));
+        curMsg.querySelector(".msg-col").appendChild(meta);
+      }
+      curBubble.innerHTML = MD.md(curRaw);          // 收尾再画一次，别停在半截
+    }
+    resetRound();
+    setBusy(false);
+    scrollEnd(false);
+  }
+
+  function handle(ev) {
+    if (!ev || !ev.type) return;
+    if (markSeen(ev.seq)) return;
+    switch (ev.type) {
+      case "status":
+        if (ev.text) setWork(ev.text);
+        break;
+      case "step":
+        if (ev.index) setWork("第 " + ev.index + (ev.of ? "/" + ev.of : "") + " 步");
+        break;
+      case "delta":
+        if (!ev.text) break;
+        ensureRound();
+        curRaw += ev.text;
+        schedulePaint();
+        break;
+      case "reasoning":
+        if (!curReason) curReason = makeReason();
+        curReason.body.textContent += ev.text || "";
+        curReason.count.textContent = curReason.body.textContent.length;
+        break;
+      case "tool_call":
+        if (!curFlow) curFlow = makeFlow();
+        curFlow.total += 1;
+        curFlow.running += 1;
+        const call = el("div", "tool");
+        call.innerHTML = "<b>" + MD.esc(ev.name || "?") + "</b> " +
+          MD.esc(JSON.stringify(ev.args || {}));
+        curFlow.body.appendChild(call);
+        refreshFlow(curFlow);
+        break;
+      case "tool_result":
+        if (!curFlow) curFlow = makeFlow();
+        if (curFlow.running > 0) curFlow.running -= 1;
+        if (ev.ok) curFlow.ok += 1; else curFlow.fail += 1;
+        renderToolResult(ev, curFlow.body);
+        refreshFlow(curFlow);
+        break;
+      case "progress":
+        if (ev.total && ev.done != null) {
+          const pct = Math.max(0, Math.min(100, Math.round(ev.done / ev.total * 100)));
+          setWork((ev.name || "进行中") + " " + pct + "%");
+        }
+        break;
+      case "usage":
+        const u = ev.usage || {};
+        const tot = (u.prompt_tokens || 0) + (u.completion_tokens || 0);
+        lastUsage = tot || null;
+        break;
+      case "metrics":
+        if (ev.tps) setWork(Number(ev.tps).toFixed(1) + " tok/s");
+        break;
+      case "context":
+        break;
+      case "plan":
+      case "task_plan":
+        if (Array.isArray(ev.steps) && ev.steps.length) {
+          addLine("", "计划 " + ev.steps.length + " 步（任务页看细节）");
+        }
+        break;
+      case "task_phase":
+        if (ev.state) addLine("", "任务 · " + String(ev.state));
+        break;
+      case "acceptance":
+      case "guard":
+      case "task_done":
+        addLine("", ev.type === "task_done" ? "任务结束：一条结果已落，去任务页看"
+                                           : "任务页有新动静（S9-3 接）");
+        break;
+      case "question": renderQuestion(ev); break;
+      case "approval": renderApproval(ev); break;
+      case "grant": renderGrant(ev); break;
+      case "deny":
+        addLine("", "无人值守拒绝 · " + (ev.name || "") +
+          (ev.detail || ev.what ? " · " + (ev.detail || ev.what) : ""));
+        break;
+      case "artifact": renderArtifact(ev); break;
+      case "image": renderImages(ev.images); break;
+      case "note": if (ev.text) addLine("", ev.text); break;
+      case "error":
+        finishRound(ev.message || "出错了");
+        scheduleRefresh();
+        break;
+      case "done":
+        finishRound("");
+        scheduleRefresh();
+        break;
+      default: break;
+    }
+  }
+
+  // ── 历史 ───────────────────────────────────────────────────
+  function renderHistory(msgs) {
+    feed.innerHTML = "";
+    (msgs || []).forEach(function (m) {
+      if (!m || typeof m !== "object") return;
+      if (m.role === "user") appendUser(m.content || "", m.images);
+      else if (m.role === "assistant") appendBot(m.content || "", (m.ui && m.ui.arts) || [], m.images);
+      else if (m.role === "note") addLine("", m.content || "");
+    });
+    if (!feed.children.length) showEmpty();
+    stick = true;
+    scrollEnd(true);
+  }
+
+  // ── 状态 ───────────────────────────────────────────────────
   let refreshing = false;
   let refreshAgain = false;
 
   async function refreshState() {
-    if (refreshing) { refreshAgain = true; return; }
+    if (refreshing) { refreshAgain = true; return null; }
     refreshing = true;
+    let got = null;
     try {
       const s = await API.get("/api/state");
-      setDot("on", "已连接");
+      got = s;
+      setConn("on", "已连接");
       paintState(s);
+      const sid = (s.session && s.session.id) || "";
+      if (sid !== histSession) {
+        histSession = sid;
+        renderHistory(s.history);
+      }
+      setBusy(s.busy);
     } catch (e) {
-      setDot("err", e && e.message ? e.message : "连不上");
+      setConn("err", (e && e.message) || "连不上");
     } finally {
       refreshing = false;
-      if (refreshAgain) { refreshAgain = false; refreshState(); }
+      if (refreshAgain) { refreshAgain = false; return refreshState(); }
     }
+    return got;
   }
 
   // 事件一来就刷新，但别把电脑问爆：300ms 合并一次
@@ -138,11 +654,46 @@
     bounce = setTimeout(refreshState, 300);
   }
 
+  // ── 发 / 停 ────────────────────────────────────────────────
+  function autoGrow() {
+    if (!input) return;
+    input.style.height = "auto";
+    input.style.height = Math.min(120, input.scrollHeight) + "px";
+  }
+
+  async function send() {
+    if (!input) return;
+    const text = input.value.trim();
+    if (!text) return;
+    if (busy) { toast("上一轮还在跑，等它或者点「停下」"); return; }
+    input.value = "";
+    autoGrow();
+    appendUser(text);
+    ensureRound();
+    setBusy(true);
+    try {
+      await API.post("/api/chat", { text: text });
+    } catch (e) {
+      finishRound((e && e.message) || "发不出去");
+    }
+  }
+
+  async function stopNow() {
+    try {
+      await API.post("/api/stop", {});
+      toast("已让它停");
+    } catch (e) {
+      toast((e && e.message) || "停不下来");
+    }
+    scheduleRefresh();
+  }
+
   // ── 启动 ───────────────────────────────────────────────────
-  function boot() {
+  async function boot() {
     applyTheme(themePref(), false);
     bindViewport();
     bindStrip();
+    bindScroll();
     showTab("chat");
 
     MQ.addEventListener("change", function () {
@@ -160,24 +711,29 @@
       t.addEventListener("click", function () { showTab(t.dataset.tab); });
     });
 
-    const send = document.getElementById("send");
-    if (send) {
-      send.addEventListener("click", function () {
-        toast("发送链路在下一片接进来（这一片只到骨架）");
+    if (sendBtn) sendBtn.addEventListener("click", send);
+    if (stopBtn) stopBtn.addEventListener("click", stopNow);
+    if (jumpBtn) {
+      jumpBtn.addEventListener("click", function () {
+        stick = true;
+        scrollEnd(true);
       });
     }
-    const attach = document.getElementById("attach");
+    if (input) input.addEventListener("input", autoGrow);
+    const attach = $("attach");
     if (attach) {
       attach.addEventListener("click", function () {
-        toast("发图在下一片接进来");
+        toast("发图在产物那一片接进来（S9-3）");
       });
     }
+    MD.bindCopy(feed, toast);
 
-    refreshState();
-    API.sse(function () { scheduleRefresh(); }, function (alive) {
-      if (alive) { setDot("on", "已连接"); scheduleRefresh(); }
-      else { setDot("err", "重连中…"); }
-    });
+    const s = await refreshState();
+    const since = (s && s.seq) || 0;
+    API.sse(handle, function (alive) {
+      if (alive) { setConn("on", "已连接"); scheduleRefresh(); }
+      else { setConn("err", "重连中…"); }
+    }, { since: since });
   }
 
   if (document.readyState === "loading") {

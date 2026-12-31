@@ -83,11 +83,15 @@
     </section>
   </main>
 
+  <!-- 往上翻着看历史时，新内容不抢你的滚动位置，只在角上提醒一句 -->
+  <button class="jump" id="jump" hidden>↓ 最新</button>
+
   <footer class="foot">
     <div class="composer">
       <button class="icon-btn" id="attach" title="添加图片" aria-label="添加图片">＋</button>
       <textarea id="input" rows="1" placeholder="说点什么…" autocomplete="off"></textarea>
       <button class="send" id="send">发送</button>
+      <button class="send stop" id="stop" hidden>停下</button>
     </div>
     <nav class="tabs" id="tabs">
       <button class="tab on" data-tab="chat"><span class="ti" aria-hidden="true">💬</span>对话</button>
@@ -102,6 +106,7 @@
 <div class="toast" id="toast" hidden></div>
 
 <script src="/v2/js/api.js"></script>
+<script src="/v2/js/md.js"></script>
 <script src="/v2/js/app.js"></script>
 </body>
 </html>

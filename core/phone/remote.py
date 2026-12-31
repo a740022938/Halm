@@ -183,6 +183,21 @@ class RemoteAgent:
             return list(self._buffer)
 
     @property
+    def last_seq(self) -> int:
+        """缓冲里最后一个事件的 seq（没有就 0）。
+
+        手机页第一次连 `/events` 时把它当 `since` 传过来，服务端就不必把
+        过去几轮的事件再回填一遍——否则每次刷新页面，历史会被画两遍
+        （一遍来自 `/api/state.history`，一遍来自回填事件流）。
+        """
+        with self._lock:
+            tail = self._buffer[-1] if self._buffer else None
+        # 不吞异常也不猜：seq 不是 int 就当没有（当 0 会让客户端从零回填，多画一遍
+        # 总比整段流断掉强）。
+        seq = (tail or {}).get("seq")
+        return seq if isinstance(seq, int) else 0
+
+    @property
     def busy(self) -> bool:
         # awaiting 也算忙：验收标准没确认，任务还挂在那儿，别让人误以为是空闲会话
         return self._busy or self._auto_waiting
