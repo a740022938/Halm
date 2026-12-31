@@ -18,7 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent.parent
+ROOT = Path(__file__).resolve().parents[2]      # scripts/ops/ 往上三层 = 仓库根（test_scripts_layout 护栏）
 sys.path.insert(0, str(ROOT))
 
 from core import factory                    # noqa: E402

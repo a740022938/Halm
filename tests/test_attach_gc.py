@@ -194,7 +194,13 @@ from ui.dialogs.settings import SettingsDialog  # noqa: E402
 sd = SettingsDialog({"providers": {}, "provider": "local"})
 chk("页签数对得上", sd.tabs.count() == 5, sd.tabs.count())
 chk("存储页在最后一个", sd.tabs.tabText(4) == "存储", sd.tabs.tabText(4))
-chk("最后一页就是存储面板", sd.tabs.widget(4) is sd.storage_page)
+# S8-7 起这一页跟「模型」页一个口径：整页可滚（多了「重置」一块，600 高放不下）。
+# 所以「是不是存储面板」要看滚动区**里面**那层，不能直接比 tab 页本身。
+from PySide6.QtWidgets import QScrollArea  # noqa: E402
+_last = sd.tabs.widget(4)
+_inner = _last.widget() if isinstance(_last, QScrollArea) else _last
+chk("最后一页就是存储面板", _inner is sd.storage_page)
+chk("存储页套在滚动区里（内容比窗口长）", isinstance(_last, QScrollArea))
 sd.close()
 
 import shutil  # noqa: E402
