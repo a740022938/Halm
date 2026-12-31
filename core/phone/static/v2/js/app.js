@@ -115,6 +115,8 @@
     // 切走就停（别让一个看不见的页一直打请求）。
     if (name === "tasks") { loadTasks(); startTaskTick(); }
     else stopTaskTick();
+    // 产物页不自动刷：文件是落盘就有、不会自己长出来，每次下来都重拉一遍反而费流量。
+    if (name === "products") loadArts();
   }
 
   // ── 任务页：把 /api/auto 的快照摊成三段 ────────────────────
@@ -203,6 +205,92 @@
 
   function stopTaskTick() {
     if (taskTick) { window.clearInterval(taskTick); taskTick = 0; }
+  }
+
+  // ── 产物页：历史 ui.arts + 在跑任务的 artifacts 合并去重 ──────
+  // 两处产物在后端都已经换成 {name, kind, size, file:<token>}，前端只认 file 走
+  // /file/<tok>；绝对路径本来就下不来，这里也不用管。
+  const A_IMG_RE = /\.(png|jpe?g|webp|gif|bmp)$/i;
+
+  function isImgArt(a) {
+    const k = String(a.kind || "").toLowerCase();
+    if (k === "image" || k === "img") return true;
+    return A_IMG_RE.test(String(a.name || ""));
+  }
+
+  function sizeText(n) {
+    const b = Number(n) || 0;
+    if (!b) return "";
+    if (b < 1024) return b + " B";
+    if (b < 1024 * 1024) return (b / 1024).toFixed(0) + " KB";
+    return (b / 1024 / 1024).toFixed(1) + " MB";
+  }
+
+  async function loadArts() {
+    const box = $("artList");
+    const empty = $("artEmpty");
+    if (!box) return;
+    let st = null, snap = null;
+    try {
+      const r = await Promise.all([API.get("/api/state"), API.get("/api/auto")]);
+      st = r[0]; snap = r[1];
+    } catch (e) { return; }
+    const list = [];
+    const seen = {};
+    function push(a) {
+      if (!a || !a.file || seen[a.file]) return;
+      seen[a.file] = 1;
+      list.push(a);
+    }
+    // 在跑那条任务的产物排最前（还在动的先看见），历史按时间倒序。
+    const cur = snap && snap.current;
+    (cur && cur.artifacts || []).forEach(push);
+    const hist = (st && st.history) || [];
+    for (let i = hist.length - 1; i >= 0; i--) {
+      const ui = hist[i] && hist[i].ui;
+      if (ui && ui.arts) ui.arts.forEach(push);
+    }
+    box.innerHTML = "";
+    if (empty) empty.hidden = !!list.length;
+    if (!list.length) return;
+    const imgs = list.filter(isImgArt);
+    const files = list.filter(function (a) { return !isImgArt(a); });
+    if (imgs.length) {
+      const g = el("div", "agrid");
+      imgs.forEach(function (a) {
+        const cell = el("a", "acell");
+        cell.href = "/file/" + encodeURIComponent(a.file);
+        cell.target = "_blank";
+        cell.rel = "noopener";
+        const im = el("img");
+        im.loading = "lazy";
+        im.alt = a.name || "产物";
+        im.src = "/file/" + encodeURIComponent(a.file);
+        cell.appendChild(im);
+        g.appendChild(cell);
+      });
+      box.appendChild(g);
+    }
+    if (files.length) {
+      const w = el("div", "alist");
+      files.forEach(function (a) {
+        const row = el("a", "aitem");
+        row.href = "/file/" + encodeURIComponent(a.file);
+        row.target = "_blank";
+        row.rel = "noopener";
+        const nm = el("div", "aname");
+        nm.textContent = a.name || "文件";
+        row.appendChild(nm);
+        const meta = [a.kind, sizeText(a.size)].filter(Boolean).join(" · ");
+        if (meta) {
+          const ms = el("div", "asize");
+          ms.textContent = meta;
+          row.appendChild(ms);
+        }
+        w.appendChild(row);
+      });
+      box.appendChild(w);
+    }
   }
 
   // ── 态势带 ─────────────────────────────────────────────────

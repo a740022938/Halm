@@ -170,6 +170,12 @@ ok("T_STATE" in app_js and '"awaiting"' in app_js, "状态名做了中文对照"
 ok("agoText" in app_js, "任务卡显示相对时间")
 ok('name === "tasks"' in app_js and "loadTasks()" in app_js, "切到任务页才拉")
 ok("startTaskTick" in app_js and "stopTaskTick" in app_js, "看着才定时刷、切走就停")
+ok('id="artList"' in page and 'id="artEmpty"' in page, "产物页有列表容器与空态")
+ok("loadArts" in app_js and 'name === "products"' in app_js, "切到产物页才拉")
+ok("isImgArt" in app_js and "A_IMG_RE" in app_js, "图与文件分开渲染")
+ok("ui.arts" in app_js, "历史产物从 ui.arts 里取")
+ok("cur.artifacts" in app_js, "在跑任务的产物排最前")
+ok("seen[a.file]" in app_js, "同一个文件只列一次")
 
 md_js = read("js/md.js")
 ok("window.MD" in md_js, "md.js 导出 window.MD")
@@ -181,7 +187,8 @@ css = read("css/app.css")
 for cls in (".bubble", ".msg.me", ".tool-flow", ".card.q", ".opts", ".opt",
             ".acts", ".act.primary", ".reason", ".code", ".jump", ".send.stop",
             ".thumbs", ".thumb", ".thumb .rm",
-            ".tsec", ".tcard", ".tstate"):
+            ".tsec", ".tcard", ".tstate",
+            ".agrid", ".acell", ".alist", ".aitem", ".aname", ".asize"):
     ok(cls in css, f"app.css 有 {cls}")
 
 print()
