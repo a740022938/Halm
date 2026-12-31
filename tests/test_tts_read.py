@@ -44,7 +44,16 @@ def main():
     for anchor in ('"/api/tts"', "new Audio(", '"/file/"', "stopTTS", "TTS_MAX",
                    "ttsButton", "speak("):
         ok(anchor in APPJS, f"app.js 含 {anchor}")
-    ok("speechSynthesis" not in APPJS, "朗读只用后端合成，不混浏览器自带 TTS")
+    # #26 把「只用后端合成」这条刻意收窄改成了两路：本机合成 + 手机系统朗读。
+    # 默认仍走本机（音质稳），系统那路要人自己选，不许悄悄换掉。
+    ok("speechSynthesis" in APPJS, "朗读有两路：本机合成 + 手机系统（#26）")
+    ok('o.src === "sys" ? "sys" : "local"' in APPJS,
+       "默认还是本机合成，没悄悄改成系统念")
+    ok("readCfg" in APPJS and "localStorage" in APPJS,
+       "语速/念法来源/自动朗读都存在手机本地")
+    ok('"自动朗读"' in APPJS or "自动朗读" in APPJS, "自动朗读有开关")
+    ok("stopTTS" in APPJS and "speechSynthesis.cancel" in APPJS,
+       "「停」两路都掐，不会只停一半")
     ok(APPJS.count("ttsButton(") >= 3, "历史与实时两条路都挂朗读钮")
 
     print("— 桌面端：文本清洗 —")

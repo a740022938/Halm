@@ -194,8 +194,16 @@ def main():
         for mark in ("interactive-widget=resizes-content", "--vvh", "fixViewport",
                      "visualViewport"):
             check(f"页面含视口钩子 {mark}", mark in page, mark)
-        # 缺口钉在这里：v2 换模型只看服务端应答，不主动探活。补上这条会红，提醒更新日志。
-        check("v2 还没接探测（待修清单里记着）", "/api/models/probe" not in appjs)
+        # #25 已修：模型胶囊的弹层底部多一颗「探一下」，走 probe 换清单、不落盘。
+        check("v2 接上了探测（#25 已修）", '"/api/models/probe"' in appjs)
+        check("探测在模型弹层里，不是单独一页", "openModelSheet" in appjs
+              and "探一下服务端" in appjs)
+        check("探回来的清单只换本地（不写配置）",
+              "probed = { names" in appjs and "/api/switch-model" in appjs
+              and "config.save" not in appjs)
+        check("换了家就作废上次那份清单", "probed = null" in appjs)
+        check("探失败不吞：抛出来走 toast",
+              '问不到清单' in appjs and "openModelSheet()" in appjs)
     finally:
         ps.stop()
         mock.shutdown()

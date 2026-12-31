@@ -198,7 +198,14 @@ for cls in (".bubble", ".msg.me", ".tool-flow", ".card.q", ".opts", ".opt",
             ".tdetail", ".tgoal", ".taccept", ".tcard.tap"):
     ok(cls in css, f"app.css 有 {cls}")
 
-ok("--vtop" in app_js and "--vtop" in css, "键盘顶飞修法：--vtop 两端都写上")
+# 键盘顶飞（#22）：只缩高度、不挪位置 —— 高度跟 --vvh，top 写死 0，
+# 布局视口被推走就顶回 0。早先的 --vtop 双补偿已在真机上证明会跳飞，不许回潮。
+ok("--vvh" in app_js and "--vvh" in css, "键盘：高度走 --vvh（两端都有）")
+ok("--vtop" not in app_js, "键盘：不再把 offsetTop 写进 CSS 变量（去双补偿）")
+ok('top: var(--vtop' not in css, "键盘：.app 不再用 --vtop 定位")
+ok("window.scrollTo(0, 0)" in app_js, "键盘：布局视口被推走时顶回 0")
+ok("scrollIntoView" in app_js and 'block: "nearest"' in app_js,
+   "键盘：兜底用 scrollIntoView nearest，不整页滚")
 
 # 派活 + 任务动作（S9-6 第一刀）：任务页不再是只读清单
 ok('id="goalInput"' in page and 'id="goalBtn"' in page, "任务页有派活框与按钮")
@@ -217,7 +224,17 @@ ok('"/api/session/load"' in app_js, "切会话走 /api/session/load")
 ok('"/api/new-session"' in app_js, "新开走 /api/new-session")
 ok("paintSessions(s && s.sessions)" in app_js, "会话列表吃 /api/state 带的 sessions（不多打一趟）")
 ok("sessKey" in app_js, "列表没变化就不重画（别把手指点飞）")
-ok("SESS_SHOW" in app_js, "会话只列最近 12 条，更早的留给桌面")
+ok("SESS_FIRST" in app_js and "SESS_MAX" in app_js, "会话先给一屏，展开到上限")
+ok("SESS_FIRST = 12" in app_js and "SESS_MAX = 30" in app_js, "一屏 12、展开 30")
+# 搜索 + 按天分组（#27）
+ok('id="sessSearch"' in page, "我的页有会话搜索框")
+ok('qEl.addEventListener("input"' in app_js, "搜索走本地 input 事件")
+ok("dayHead" in app_js, "按天分组有独立判定")
+for g in ("今天", "昨天", "更早"):
+    ok(g in app_js, f"分组标题有「{g}」")
+ok("sess-more" in app_js and "sess-more" in css, "「看更多」钮两端都有")
+ok("sess-q" in css and "sgroup" in css, "搜索框与分组标题有样式")
+ok('"/api/sessions"' not in app_js, "搜索/分组不占服务端往返")
 ok("location.hash" in app_js, "支持 #tasks / #me 直接落那一页")
 ok("renderHistory(r.history)" in app_js, "切会话后对话页跟着换")
 ok("showTab(\"chat\")" in app_js, "切完会话落回对话页")
@@ -260,6 +277,19 @@ ok("ttsButton(col)" in app_js and "ttsButton(curMsg" in app_js,
    "历史和刚跑完那一轮都有「听」")
 for cls in (".srow-main", ".srow.on .srow-main", ".srow-del", ".srow-del.armed", ".listen", ".listen.on"):
     ok(cls in css, f"app.css 有 {cls}")
+
+# 朗读三件（#26）：语速 / 念法来源 / 自动朗读
+for mid in ("readNote", "readSrc", "readRate", "readVoice", "readAuto"):
+    ok(f'id="{mid}"' in page, f"我的页有朗读卡的 {mid}")
+ok("readCfg" in app_js and "halm.read" in app_js, "朗读偏好存手机本地，不写桌面配置")
+ok("sysSpeak" in app_js and "SpeechSynthesisUtterance" in app_js,
+   "手机系统是一路真的念法，不是占位")
+ok("voiceschanged" in app_js, "安卓音色异步到达时重画一遍")
+ok("readCfg().auto" in app_js, "自动朗读按开关走")
+ok("bindReadCard()" in app_js, "朗读卡在 boot 里接上了")
+ok(".seg[hidden]" in css, "hidden 压得住 .seg 的 display:grid")
+ok(".seg.two" in css and ".seg.auto" in css, "分段有 2 列与不定列两版")
+ok(".send.wide.on" in css, "自动朗读开着有强调色")
 
 print()
 print(f"手机端 v2 形状测试：{PASS} 通过 / {FAIL} 失败")

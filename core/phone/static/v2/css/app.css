@@ -21,14 +21,15 @@ body {
 }
 
 .app {
-  /* 钉在「看得见的那一块」上：top 取 visualViewport.offsetTop，高取它的 height
-     （两个都由 app.js 写进 --vtop / --vvh）。只跟 height 走不够——键盘弹起时
-     浏览器会连布局视口一起滚，offsetTop 不为 0 而 top 仍写 0，整页就会上滑到
-     顶栏被推出屏幕、输入框贴到最上（待修 #22）。 */
+  /* 只缩高度、不挪位置（#22 换成这个做法）：
+     高度跟 visualViewport.height 走（app.js 写 --vvh），top 永远写死 0。
+     早先把 offsetTop 也补到 top 上，等于对键盘动画里的同一个位移补两次，
+     真机上越补越跳、输入框直接飞屏顶。位置交给「布局视口被顶回 0」保证，
+     不交给 --vtop —— 所以这里不要再引入 offsetTop。 */
   position: fixed;
   left: 0;
   right: 0;
-  top: var(--vtop, 0px);
+  top: 0;
   display: flex;
   flex-direction: column;
   height: var(--vvh, 100dvh);
@@ -545,6 +546,18 @@ body {
   color: var(--c-accent);
   font-weight: 600;
 }
+/* 两项的分段（「本机合成 / 手机系统」）：默认三列会空出一格，看着像少了个选项 */
+.seg.two { grid-template-columns: repeat(2, 1fr); }
+/* 音色个数不定（手机给几个就是几个） */
+.seg.auto { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); }
+/* .seg 写了 display:grid 会把 [hidden] 的 display:none 盖掉，单独兜一条 */
+.seg[hidden] { display: none; }
+/* 自动朗读那颗宽钮：开着的时候要一眼看出来，不能只靠「开/关」两个字 */
+.send.wide.on {
+  background: var(--c-accent-soft);
+  color: var(--c-accent);
+  border: 1px solid var(--c-accent);
+}
 
 code {
   font-family: var(--font-mono);
@@ -950,6 +963,42 @@ code {
 }
 
 /* 会话列表：一条一行，当前那条高亮 */
+/* 搜会话：卡里一颗小输入，纯本地过滤（#27） */
+.sess-q {
+  width: 100%;
+  height: 34px;
+  margin-bottom: var(--sp-sm);
+  padding: 0 var(--sp-md);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-input);
+  background: var(--c-card-bg);
+  color: var(--c-fg);
+  font-family: inherit;
+  font-size: var(--fs-body);
+  -webkit-appearance: none;
+  appearance: none;
+}
+.sess-q::placeholder { color: var(--c-muted); }
+/* 分组标题：今天 / 昨天 / 更早 */
+.sgroup {
+  font-size: var(--fs-note);
+  color: var(--c-muted);
+  padding: var(--sp-xs) var(--sp-xs) 0;
+  letter-spacing: 0.04em;
+}
+/* 看更多：一颗矮钮，不是纯文字，点得着 */
+.sess-more {
+  width: 100%;
+  padding: var(--sp-sm);
+  border: 1px dashed var(--c-border);
+  border-radius: var(--r-input);
+  background: none;
+  color: var(--c-muted);
+  font-family: inherit;
+  font-size: var(--fs-label);
+  cursor: pointer;
+}
+.sess-more:active { background: var(--c-ghost-hover); }
 .sess-box {
   display: flex;
   flex-direction: column;

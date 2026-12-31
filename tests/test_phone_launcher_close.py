@@ -287,9 +287,10 @@ def main():
               and "btn.disabled = true" in appjs)
         check("冷启动时长按后端给的 cold（没有写死档位）",
               "Number(it.cold)" in appjs and '"Q4_K_M" ? 60 :' not in appjs)
-        # 会话搜索是老页独有（搜索框 + 按天分组），v2 只画最近 12 条；已登记待修 #27
-        check("v2 还没有会话搜索（老页独有，见待修 #27）",
-              "sessSearch" not in idx + appjs)
+        # 会话搜索/按天分组已经补进 v2（#27 已修）：自己一套本地过滤，不是复制老页
+        check("v2 有会话搜索（#27 已修）", "sessSearch" in idx and "sessSearch" in appjs)
+        check("搜索是本地过滤，不回服务端",
+              'qEl.addEventListener("input"' in appjs and '"/api/sessions"' not in appjs)
     finally:
         ps.stop()
         for k in kids:

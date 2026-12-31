@@ -54,17 +54,18 @@
     }
   }
 
-  // ── 键盘：页面钉在「看得见的那一块」上 ─────────────────────
-  // 这块由 visualViewport 的 offsetTop + height 两半决定，不是只有 height：键盘弹起
-  // 时浏览器会把布局视口一起滚，offsetTop 不为 0；只跟 height 走而 top 写死 0，
-  // 整页就上滑、顶栏被推出屏幕、输入框贴到最上（待修 #22）。
+  // ── 键盘：只缩高度、不挪位置（#22 真机复发后的改法）────────────
+  // iOS 键盘弹起时会同时把「布局视口」往上滚（visualViewport.offsetTop ≠ 0）。
+  // 早先把 offsetTop 也补进 .app 的 top：这两个值都在键盘动画里逐帧变，等于
+  // 对同一个位移补两次 —— 真机上越补越跳，输入框整块飞到屏幕顶。
+  // 现在反过来做：.app 永远贴屏幕顶（CSS 里 top:0），只让高度跟着可视高度缩；
+  // 布局视口真被推走了就把它顶回 0，让「看得见的这一块」重新和 .app 对齐。
   function fixViewport() {
     const vv = window.visualViewport;
     if (!vv) return;
-    const top = Math.max(0, vv.offsetTop || 0);
-    const root = document.documentElement.style;
-    root.setProperty("--vtop", top + "px");
-    root.setProperty("--vvh", vv.height + "px");
+    document.documentElement.style.setProperty("--vvh", vv.height + "px");
+    // 只在真被推走时顶回去；已经是 0 就别碰，免得和用户的滚动打架。
+    if (vv.offsetTop > 1 || window.scrollY > 0) window.scrollTo(0, 0);
     // 本来就贴在底部的人，键盘起落之后继续贴底；翻到上面的保持原位，别抢滚动。
     if (stick) scrollEnd(false);
   }
@@ -77,7 +78,15 @@
     fixViewport();
     // 键盘起落有动画，resize 只报中间帧；落定之后再修一次并贴底。
     const input = $("input");
-    const late = function () { setTimeout(fixViewport, 320); };
+    const late = function () {
+      setTimeout(function () {
+        fixViewport();
+        // 兜底：万一输入行还是被推出视野，按「最近的边」把它拉回来（整页不动）。
+        if (input && document.activeElement === input && input.scrollIntoView) {
+          input.scrollIntoView({ block: "nearest", inline: "nearest" });
+        }
+      }, 320);
+    };
     if (input) {
       input.addEventListener("focus", late);
       input.addEventListener("blur", late);
@@ -433,28 +442,65 @@
   }
 
   // ── 态势带 ─────────────────────────────────────────────────
-  // ── 会话：我的页一张卡，切会话 / 新开 ─────────────────────
+  // ── 会话：我的页一张卡，切会话 / 新开 / 找一条 ─────────────
   // 列表直接吃 /api/state 里的 sessions（老页是单独打 /api/sessions，这里省一趟）。
   // 没变化就不重画：状态每 300 ms 可能刷一次，点一半被重画会把手指弹开。
   let sessKey = "";
-  const SESS_SHOW = 12;        // 手机上一屏能摸到的就这么多，再多得翻半天
+  let sessAll = [];            // 全量缓存：搜索/展开都在本地过滤，不占服务端往返
+  let sessMore = false;        // 「看更多」点过没有
+  const SESS_FIRST = 12;       // 先给一屏；找不着再展开
+  const SESS_MAX = 30;         // 展开后的上限；再多回桌面翻
+
+  // 分组按本地日算：今天 0 点之后 = 今天，昨天 0 点之后 = 昨天，其余更早。
+  function dayHead(ts) {
+    if (!Number(ts)) return "更早";
+    const t = new Date(Number(ts) * 1000);
+    const now = new Date();
+    const t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    if (t.getTime() >= t0) return "今天";
+    if (t.getTime() >= t0 - 86400000) return "昨天";
+    return "更早";
+  }
 
   function paintSessions(list) {
     const box = $("sessList");
     if (!box) return;
-    const all = (list || []).filter(function (r) { return r && r.id; });
-    const rows = all.slice(0, SESS_SHOW);
-    const key = all.map(function (r) { return r.id; }).join(",") + "|" + histSession;
-    if (key === sessKey && box.querySelector(".srow")) return;
+    if (list) sessAll = list.filter(function (r) { return r && r.id; });
+    const qEl = $("sessSearch");
+    const q = (qEl && qEl.value ? qEl.value : "").trim().toLowerCase();
+    const hit = q
+      ? sessAll.filter(function (r) {
+          return ((r.title || "") + " " + r.id).toLowerCase().indexOf(q) >= 0;
+        })
+      : sessAll;
+    const cap = (q || sessMore) ? SESS_MAX : SESS_FIRST;
+    const rows = hit.slice(0, cap);
+    const key = sessAll.map(function (r) { return r.id; }).join(",") + "|"
+              + histSession + "|" + q + "|" + (sessMore ? 1 : 0);
+    if (key === sessKey && box.childElementCount) return;
     sessKey = key;
     box.innerHTML = "";
-    if (!rows.length) {
+    if (!sessAll.length) {
       const none = el("div", "card-s");
       none.textContent = "还没有别的会话";
       box.appendChild(none);
       return;
     }
+    if (!rows.length) {
+      const miss = el("div", "card-s");
+      miss.textContent = "没有标题带「" + q + "」的，换个字试试";
+      box.appendChild(miss);
+      return;
+    }
+    let last = "";
     rows.forEach(function (r) {
+      const g = dayHead(r.updated);
+      if (g !== last) {
+        const head = el("div", "sgroup");
+        head.textContent = g;
+        box.appendChild(head);
+        last = g;
+      }
       const on = r.id === histSession;
       const row = el("div", "srow" + (on ? " on" : ""));
       const main = el("button", "srow-main");
@@ -477,10 +523,26 @@
       row.appendChild(delBtn(r));
       box.appendChild(row);
     });
-    if (all.length > rows.length) {
-      const more = el("div", "card-s");
-      more.textContent = "还有 " + (all.length - rows.length) + " 条更早的，桌面上翻";
+    if (hit.length > rows.length) {
+      const more = el("button", "sess-more");
+      more.type = "button";
+      more.textContent = "看更多（还有 " + (hit.length - rows.length) + " 条）";
+      more.addEventListener("click", function () {
+        sessMore = true;
+        sessKey = "";
+        paintSessions(null);
+      });
       box.appendChild(more);
+    } else if (!q && !sessMore && sessAll.length > rows.length) {
+      const flea = el("div", "card-s");
+      flea.textContent = "还有 " + (sessAll.length - rows.length) + " 条更早的";
+      box.appendChild(flea);
+    }
+    if (sessMore && sessAll.length > SESS_MAX) {
+      const over = el("div", "card-s");
+      over.textContent = "一共 " + sessAll.length + " 条，手机上最多列 " + SESS_MAX
+                       + " 条；更早的桌面上翻，或者搜标题";
+      box.appendChild(over);
     }
   }
 
@@ -687,7 +749,7 @@
   // 三个动作都不改「已经在跑的那一轮」，只改下一句；所以回执里都写「下一句起」。
   // 服务商/模型在跑着的时候后端会挡（409），照着它的 error 原话弹给人。
 
-  let chipCache = { settings: {}, personas: [], abilities: {} };
+  let chipCache = { settings: {}, personas: [], abilities: {}, tts: {} };
   const TIER_LABEL = { off: "关闭", auto: "自动", on: "开", low: "低", medium: "中", high: "高" };
 
   function tierShown(tier, effort) {
@@ -712,6 +774,7 @@
       settings: st,
       personas: (s && s.personas) || [],
       abilities: (s && s.abilities) || {},
+      tts: (s && s.tts) || {},
     };
     const tv = $("chipThinkV");
     if (tv) {
@@ -739,6 +802,9 @@
     if (v) v.textContent = n ? "· " + n : "· 无";
     const b = $("chipAbility");
     if (b) b.classList.toggle("off", !n);
+    // 每次状态回来都顺手把朗读卡的能力说明刷一遍：本机能不能念是服务端答的，
+    // 桌面那边装了/卸了 TTS 模型，这里不用重进页面就能看到新口径。
+    paintReadCard();
   }
 
   // ── 底部抽屉 ─────────────────────────────────────────────
@@ -822,13 +888,77 @@
     }
   }
 
+  // ── 模型探活（#25）─────────────────────────────────────────
+  // 光看服务端下发的清单，分不清「这家没配这个模型」和「模型压根没起」：两种都
+  // 只表现为「选完发一句才知道连不上」。这里问一句 GET /models，把线上真有哪些
+  // 捞回来，只换手机这份清单（`probed`），不落盘 —— 跟老页那颗「同步列表」一个口径。
+  let probed = null;           // { names, merged, added } 活到下次换服务商 / 再探一次
+  let probing = false;
+
   async function chipProvider(name) {
     try {
       await API.post("/api/switch-provider", { name: name });
+      probed = null;            // 换了家，之前那份线上清单就不再是这家的了
       toast("服务商 · " + name);
       await refreshState();
     } catch (e) {
       toast((e && e.message) || "没切成");
+    }
+  }
+
+  function openModelSheet() {
+    const st = chipCache.settings || {};
+    const provs = (st.providers || []).map(function (p) {
+      return {
+        key: p.name, label: p.label || p.name,
+        desc: (p.model || "") + (p.active ? " · 正在用" : ""),
+        on: !!p.active,
+        pick: function (x) { chipProvider(x.key); },
+      };
+    });
+    const list = probed ? probed.merged : (st.models || []);
+    const models = list.map(function (mm) {
+      return {
+        key: mm, label: mm, on: mm === st.model,
+        pick: function (x) { chipModel(x.key); },
+      };
+    });
+    const groups = [];
+    if (provs.length > 1) groups.push({ title: "服务商", items: provs });
+    groups.push({ title: "模型（" + (st.label || st.provider || "") + "）", items: models });
+    groups.push({
+      title: "换之前先确认",
+      items: [{
+        key: "probe", label: probing ? "正在问…" : "探一下服务端",
+        desc: "问一句现在真有哪些模型；只换这份清单，不回写配置",
+        disabled: probing,
+        pick: function () { probeModels(); },
+      }],
+    });
+    const note = probed
+      ? "刚探过：线上 " + probed.names.length + " 个，本地多配的 " + (probed.merged.length - probed.names.length) + " 个也一起列着"
+      : "改这里就是换后面每一句要算的脑子；跑着的时候换不了，等它说完。清单是服务端下发的，不确定在不在就「探一下」";
+    openSheet("换模型", groups, note);
+  }
+
+  async function probeModels() {
+    if (probing) return;
+    probing = true;
+    // 先把弹层重画一次，让那颗钮变成「正在问…」并按不动
+    openModelSheet();
+    try {
+      const r = await API.post("/api/models/probe", {});
+      const names = (r && r.names) || [];
+      const merged = (r && r.merged) || names;
+      if (!names.length) throw new Error("问不到清单");
+      probed = { names: names, merged: merged, added: (r && r.added) || [] };
+      toast("探到 " + names.length + " 个模型"
+            + (probed.added.length ? "，本地没配的 " + probed.added.length + " 个" : ""));
+    } catch (e) {
+      toast((e && e.message) || "问不到清单：服务没起、地址少了 /v1、Key 不对");
+    } finally {
+      probing = false;
+      openModelSheet();
     }
   }
 
@@ -893,27 +1023,7 @@
     }
 
     if (m) {
-      m.addEventListener("click", function () {
-        const st = chipCache.settings || {};
-        const provs = (st.providers || []).map(function (p) {
-          return {
-            key: p.name, label: p.label || p.name,
-            desc: (p.model || "") + (p.active ? " · 正在用" : ""),
-            on: !!p.active,
-            pick: function (x) { chipProvider(x.key); },
-          };
-        });
-        const models = (st.models || []).map(function (mm) {
-          return {
-            key: mm, label: mm, on: mm === st.model,
-            pick: function (x) { chipModel(x.key); },
-          };
-        });
-        const groups = [];
-        if (provs.length > 1) groups.push({ title: "服务商", items: provs });
-        groups.push({ title: "模型（" + (st.label || st.provider || "") + "）", items: models });
-        openSheet("换模型", groups, "改这里就是换后面每一句要算的脑子；跑着的时候换不了，等它说完");
-      });
+      m.addEventListener("click", function () { openModelSheet(); });
     }
 
     const ab = $("chipAbility");
@@ -1064,12 +1174,18 @@
   const TTS_MAX = 600;
   let ttsAudio = null;
   let ttsBtn = null;
+  let sysNow = null;         // 系统朗读正在念的这一句（stopTTS 要能掐掉它）
 
   function stopTTS() {
     if (ttsAudio) {
       try { ttsAudio.pause(); } catch (e) { /* 已经没了就算了 */ }
       ttsAudio = null;
     }
+    // 系统朗读是另一条通道（手机自己念），停的时候两边都要掐，不然「停」只停一半。
+    if (window.speechSynthesis) {
+      try { window.speechSynthesis.cancel(); } catch (e) { /* silent-ok: 没在念就算了 */ }
+    }
+    sysNow = null;
     ttsBtn = null;
     document.querySelectorAll(".listen").forEach(function (x) {
       x.textContent = "听";
@@ -1087,19 +1203,178 @@
     return b;
   }
 
+  // ── 朗读设置（#26）：语速 / 念法来源 / 自动朗读 ──────────────
+  // 三件都存 localStorage：这是「这台手机怎么念」的偏好，不是内核配置，不该
+  // 跟着账号走、也不该让手机去写桌面的 config.json（那面是高危不搬的）。
+  const READ_KEY = "halm.read";
+
+  function readCfg() {
+    let o = {};
+    try { o = JSON.parse(localStorage.getItem(READ_KEY) || "{}") || {}; }
+    catch (e) { o = {}; }        // silent-ok: 存坏了就当没设过，别让朗读把整页卡住
+    return {
+      rate: (o.rate === "slow" || o.rate === "fast") ? o.rate : "normal",
+      src: o.src === "sys" ? "sys" : "local",
+      voice: (o.voice === 0 || o.voice) ? String(o.voice) : "",
+      auto: !!o.auto,
+    };
+  }
+
+  function setReadCfg(patch) {
+    const next = Object.assign(readCfg(), patch || {});
+    try { localStorage.setItem(READ_KEY, JSON.stringify(next)); }
+    catch (e) { /* silent-ok: 无痕模式下写不进去，这一场里照样生效 */ }
+    paintReadCard();
+    return next;
+  }
+
+  // 系统朗读的中文音色：手机里一般有 1–2 个，多于一个才给人挑。
+  function sysVoices() {
+    if (!window.speechSynthesis) return [];
+    const all = window.speechSynthesis.getVoices() || [];
+    return all.filter(function (v) {
+      return /^(zh|cmn)|Chinese|中文/i.test((v.lang || "") + " " + (v.name || ""));
+    });
+  }
+
+  function paintReadCard() {
+    const cfg = readCfg();
+    const tts = chipCache.tts || {};
+    const note = $("readNote");
+    if (note) {
+      // 本机合成能不能用由服务端答；系统朗读能不能用由这台手机答。两句都摆出来。
+      const a = tts.ok ? ("本机：这台上能念，音色 " + (tts.speakers || 1) + " 种")
+                       : ("本机：念不了 —— " + (tts.why || "没读到"));
+      const b = window.speechSynthesis ? "手机：能念" : "手机：这台浏览器不支持系统朗读";
+      note.textContent = a + "；" + b;
+    }
+    const srcSeg = $("readSrc");
+    if (srcSeg) {
+      srcSeg.querySelectorAll("button").forEach(function (x) {
+        x.classList.toggle("on", x.dataset.src === cfg.src);
+      });
+    }
+    const rateSeg = $("readRate");
+    if (rateSeg) {
+      rateSeg.querySelectorAll("button").forEach(function (x) {
+        x.classList.toggle("on", x.dataset.rate === cfg.rate);
+      });
+    }
+    const vSeg = $("readVoice");
+    if (vSeg) {
+      const vs = cfg.src === "sys" ? sysVoices() : [];
+      const many = vs.length > 1;
+      // 只有「手机系统」且真能挑出多个中文音色时才摆这一排；本机那边只有一个
+      // 编号（不少模型就一种），摆出来是假选项。
+      vSeg.hidden = !many;
+      if (many && vSeg.childElementCount !== vs.length) {
+        vSeg.innerHTML = "";
+        vs.forEach(function (v) {
+          const b = el("button", "", v.name || v.lang || "音色");
+          b.dataset.voice = v.voiceURI || v.name || "";
+          b.addEventListener("click", function () {
+            setReadCfg({ voice: v.voiceURI || v.name || "", src: "sys" });
+          });
+          vSeg.appendChild(b);
+        });
+      }
+      if (many) {
+        vSeg.querySelectorAll("button").forEach(function (x) {
+          x.classList.toggle("on", x.dataset.voice === cfg.voice);
+        });
+      }
+    }
+    const auto = $("readAuto");
+    if (auto) {
+      auto.textContent = "自动朗读：" + (cfg.auto ? "开" : "关");
+      auto.classList.toggle("on", cfg.auto);
+    }
+  }
+
+  function bindReadCard() {
+    const srcSeg = $("readSrc");
+    if (srcSeg) {
+      srcSeg.querySelectorAll("button").forEach(function (x) {
+        x.addEventListener("click", function () {
+          if (x.dataset.src === "local" && (chipCache.tts || {}).ok === false) {
+            toast("这台上念不了，" + ((chipCache.tts || {}).why || "先装 TTS 模型"));
+            return;
+          }
+          if (x.dataset.src === "sys" && !window.speechSynthesis) {
+            toast("这台浏览器不支持系统朗读，用本机合成");
+            return;
+          }
+          setReadCfg({ src: x.dataset.src });
+          toast(x.dataset.src === "sys" ? "朗读交给手机念" : "朗读交给这台电脑合成");
+        });
+      });
+    }
+    const rateSeg = $("readRate");
+    if (rateSeg) {
+      rateSeg.querySelectorAll("button").forEach(function (x) {
+        x.addEventListener("click", function () { setReadCfg({ rate: x.dataset.rate }); });
+      });
+    }
+    const auto = $("readAuto");
+    if (auto) {
+      auto.addEventListener("click", function () {
+        const on = !readCfg().auto;
+        setReadCfg({ auto: on });
+        toast(on ? "新回复自动念（翻历史不念）" : "不再自动念");
+      });
+    }
+    // 安卓上的音色是异步到的，第一次是空表；到了再重画一次。
+    if (window.speechSynthesis && window.speechSynthesis.addEventListener) {
+      window.speechSynthesis.addEventListener("voiceschanged", paintReadCard);
+    }
+    paintReadCard();
+  }
+
+  // 手机自己念：SysTTS。开口快、能连着读，代价是音色与断句由系统说了算。
+  function sysSpeak(text, btn) {
+    const cfg = readCfg();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "zh-CN";
+    u.rate = cfg.rate === "slow" ? 0.85 : (cfg.rate === "fast" ? 1.15 : 1.0);
+    const vs = sysVoices();
+    const pick = vs.filter(function (v) {
+      return (v.voiceURI || v.name || "") === cfg.voice;
+    })[0] || vs[0];
+    if (pick) u.voice = pick;
+    sysNow = u;
+    ttsBtn = btn;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "停";
+      btn.classList.add("on");
+    }
+    u.addEventListener("end", stopTTS);
+    u.addEventListener("error", function () { stopTTS(); toast("这段手机念不出来"); });
+    window.speechSynthesis.speak(u);
+  }
+
   async function speak(col, btn) {
     const bubble = col.querySelector(".bubble");
     const text = bubble ? (bubble.innerText || bubble.textContent || "").trim() : "";
     if (!text) { toast("这段没字可念"); return; }
     // 同一条再点一次就是「停」，别的条点了就先停这一条
-    if (ttsAudio && ttsBtn === btn && !ttsAudio.paused) { stopTTS(); return; }
+    if ((ttsAudio && ttsBtn === btn && !ttsAudio.paused) ||
+        (sysNow && ttsBtn === btn && window.speechSynthesis.speaking)) {
+      stopTTS(); return;
+    }
     stopTTS();
+    const cfg = readCfg();
+    const cut = text.length > TTS_MAX;
+    const body = cut ? text.slice(0, TTS_MAX) : text;
+    if (cfg.src === "sys" && window.speechSynthesis) {
+      sysSpeak(body, btn);
+      if (cut) toast("只念了前 " + TTS_MAX + " 字");
+      return;
+    }
     btn.disabled = true;
     btn.textContent = "合成…";
     try {
-      const cut = text.length > TTS_MAX;
-      const r = await API.post("/api/tts",
-        { text: cut ? text.slice(0, TTS_MAX) : text, rate: "normal" });
+      const r = await API.post("/api/tts", { text: body, rate: cfg.rate, voice: cfg.voice });
       const f = r && r.file;
       if (!f) throw new Error("没拿到音频");
       const a = new Audio("/file/" + encodeURIComponent(f));
@@ -1401,7 +1676,13 @@
       }
       curBubble.innerHTML = MD.md(curRaw);          // 收尾再画一次，别停在半截
       // 念的是这一轮正文（不是思考流、不是工具输出），所以按气泡里的字来
-      ttsButton(curMsg.querySelector(".msg-col"));
+      const lb = ttsButton(curMsg.querySelector(".msg-col"));
+      // 自动朗读（#26）：只在一轮真正说完时念一句新的，翻历史（renderHistory）
+      // 不经过这儿，所以躺着翻旧账不会被念起来。移动到上面的、正在跑的都不念。
+      if (readCfg().auto && lb && !errText) {
+        // 等一帧让气泡布局落定再开口，否则系统朗读拿到的是半截文字
+        requestAnimationFrame(function () { speak(curMsg.querySelector(".msg-col"), lb); });
+      }
     }
     resetRound();
     setBusy(false);
@@ -1694,8 +1975,17 @@
     if (goalBtn) goalBtn.addEventListener("click", dispatchGoal);
     const newBtn = $("newSess");
     if (newBtn) newBtn.addEventListener("click", newSession);
+    // 搜会话：纯本地过滤，敲一个字就重画，不回服务端。
+    const qEl = $("sessSearch");
+    if (qEl) {
+      qEl.addEventListener("input", function () {
+        sessKey = "";
+        paintSessions(null);
+      });
+    }
     bindChips();
     bindEngines();
+    bindReadCard();
 
     const s = await refreshState();
     const since = (s && s.seq) || 0;

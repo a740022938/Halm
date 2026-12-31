@@ -153,6 +153,22 @@ def _split(text: str, max_chars: int = 120) -> list:
     return [p.strip() for p in merged if p.strip()]
 
 
+def voices() -> dict:
+    """手机端「朗读」卡要的两样：能不能合成、模型自带几个说话人（音色）。
+
+    只报数量、不编音色名：Melo 这类模型的 sid 就是个编号，没有可读名字，
+    硬起「女声甲/女声乙」是假信息。数量是 1 时前端就该老实说「只有一个音色」。
+    """
+    err = available()
+    if err:
+        return {"ok": False, "why": err, "speakers": 0}
+    try:
+        n = int(getattr(_engine(), "num_speakers", 1) or 1)
+    except Exception:      # silent-ok: 报不出数量就当 1，别让朗读设置把整页状态带挂
+        n = 1
+    return {"ok": True, "why": "", "speakers": max(1, n)}
+
+
 def synthesize(text: str, out_path, speed: float = 1.0, sid: int = 0) -> dict:
     """合成一段文本并写 wav；长稿自动分段合成后拼接。
 
@@ -167,13 +183,17 @@ def synthesize(text: str, out_path, speed: float = 1.0, sid: int = 0) -> dict:
         raise RuntimeError("文本是空的，没什么可念")
     engine = _engine()
     speed = max(0.5, min(2.0, float(speed or 1.0)))
+    # 说话人编号夹在模型真有的范围内：传个越界的号，某些模型会直接抛在底层，
+    # 报出来的错跟「音色选错」毫无关系，用户看不出是自己选错了。
+    n_spk = max(1, int(getattr(engine, "num_speakers", 1) or 1))
+    sid = max(0, min(n_spk - 1, int(sid or 0)))
     t0 = time.time()
 
     all_samples = []
     sr = 0
     gap = None
     for seg in _split(plain):
-        audio = engine.generate(seg, sid=int(sid or 0), speed=speed)
+        audio = engine.generate(seg, sid=sid, speed=speed)
         samples = list(audio.samples)
         if not samples:
             continue

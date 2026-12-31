@@ -101,11 +101,31 @@
         <button class="send wide ghost" id="engFetch" type="button">看状态</button>
         <div class="card-s">只能起 / 关在手机这边起的那些；桌面上手动开着的这边关不了，也不会假装能关。要改端点回电脑上改。</div>
       </div>
+      <!-- 朗读（#26）：语速 / 念法来源 / 自动朗读三件。来源不是随便起的名字——
+           本机合成是这台电脑离线念，手机系统是手机自己念，两路的音色和等待感不一样。 -->
+      <div class="card">
+        <div class="card-t">朗读</div>
+        <div class="card-s" id="readNote">还没读到这台电脑能不能念</div>
+        <div class="seg two" id="readSrc">
+          <button data-src="local">本机合成</button>
+          <button data-src="sys">手机系统</button>
+        </div>
+        <div class="seg" id="readRate">
+          <button data-rate="slow">慢</button>
+          <button data-rate="normal">正常</button>
+          <button data-rate="fast">快</button>
+        </div>
+        <div class="seg auto" id="readVoice" hidden></div>
+        <button class="send wide ghost" id="readAuto" type="button">自动朗读：关</button>
+        <div class="card-s">本机合成是这台电脑离线念：音质稳，几十字要等一两秒；手机系统是手机自己念：开口快、能连着读。语速两路都跟着走；自动朗读只念文字回复，不念工具流水，翻历史时不自动念</div>
+      </div>
       <div class="card">
         <div class="card-t">会话</div>
+        <input class="sess-q" id="sessSearch" type="search" placeholder="找一条：标题里有什么字"
+               autocomplete="off" enterkeyhint="search">
         <div class="sess-box" id="sessList">还没读到</div>
         <button class="send wide ghost" id="newSess">新开一个</button>
-        <div class="card-s">点一条就切过去，对话页跟着换；正在跑的时候切不了，等它说完</div>
+        <div class="card-s">点一条就切过去，对话页跟着换；正在跑的时候切不了，等它说完。按今天 / 昨天 / 更早分组，先给最近一屏，找不着就搜字或点「看更多」</div>
       </div>
       <div class="card">
         <div class="card-t">版本</div>
