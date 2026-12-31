@@ -66,7 +66,7 @@ chk("none 原样保留（不许被吞回 general）", personas.normalize("none")
 
 print("— block：拼进提示词的那一段 —")
 blk = personas.block("engineer")
-chk("开头点明角色", "## 这一场的角色：研发工程师" in blk)
+chk("开头点明角色", "## 这一场的角色：编程专家" in blk)
 chk("说明冲突时以它为准", "以这里为准" in blk)
 chk("每条铁律都出现", all(r in blk for r in
                           personas.by_key("engineer")["rules"]))
@@ -113,7 +113,7 @@ def _sys(sess, small=False, has_tools=False):
 
 
 txt = _sys(_sess("engineer"))
-chk("选了研发工程师就写进去", "## 这一场的角色：研发工程师" in txt)
+chk("选了编程专家就写进去", "## 这一场的角色：编程专家" in txt)
 chk("铁律跟着进 system", "改完必须跑对应测试" in txt)
 chk("角色段在通用规则之后", txt.find("## 这一场的角色") > txt.find("规则："))
 chk("通用助理的铁律不串场", "能一句话答完的" not in txt, )
@@ -125,7 +125,7 @@ txt3 = _sys(_sess("engineer"), small=True)
 chk("寒暄那一档不挂工作协议", "这一场的角色" not in txt3, txt3[:60])
 
 txt4 = _sys(_sess("engineer"), has_tools=True)
-chk("带工具那一版也挂上", "## 这一场的角色：研发工程师" in txt4)
+chk("带工具那一版也挂上", "## 这一场的角色：编程专家" in txt4)
 chk("带工具那版仍然完整（没把模板拼坏）", "单次任务最多" in txt4)
 
 print("— 底栏那颗按钮：单选、记住上次 —")
@@ -162,11 +162,11 @@ chk("当前档打了勾", sum(1 for a in acts if a.isChecked()) == 1)
 f._on_persona("engineer")
 chk("会话记住了这一场", f.ctl.session.persona == "engineer", f.ctl.session.persona)
 chk("全局也记住（新会话继承它）", f.cfg["persona"] == "engineer", f.cfg["persona"])
-chk("按钮跟着换字", "研发工程师" in btn.text(), btn.text())
+chk("按钮跟着换字", "编程专家" in btn.text(), btn.text())
 chk("两个都落盘了（会话 + 配置）", f.saved >= 2, f.saved)
-chk("提示位说了一句", any("研发工程师" in t for t in f.notes), f.notes)
+chk("提示位说了一句", any("编程专家" in t for t in f.notes), f.notes)
 chk("菜单勾跟着挪", [a.text() for a in btn.menu().actions()
-                    if a.isCheckable() and a.isChecked()] == ["研发工程师"])
+                    if a.isCheckable() and a.isChecked()] == ["编程专家"])
 
 f._on_persona("乱七八糟")
 chk("脏值落回通用助理", f.ctl.session.persona == "general", f.ctl.session.persona)
