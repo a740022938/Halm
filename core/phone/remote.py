@@ -39,6 +39,11 @@ class RemoteAgent:
 
     MAX_BUFFER = 500          # 事件缓冲上限：断连重连时回填最近一段，撑爆内存
 
+    # 挂起等人回话的三类事件：来了就记账，答完就销账（态势带那个数字的来源）
+    _WAITING = frozenset((events.APPROVAL, events.QUESTION, events.GRANT))
+    # 一轮走到头：账上还挂着的那些不会再有人来点了，整本清掉
+    _TURN_END = frozenset((events.DONE, events.ERROR))
+
     def __init__(self, cfg: dict):
         self.cfg = cfg
         self._lock = threading.RLock()
@@ -52,6 +57,9 @@ class RemoteAgent:
         self._rt = None
         self._auto_thread: threading.Thread | None = None
         self._auto_waiting = False     # 停在 awaiting：等人在手机上确认验收标准
+        # 态势带的账：call_id → 事件类型。挂起一批记一条，答完/一轮结束销账。
+        # 不去问 agent 内部那个信号量——那是单值变量，问不出"几件"，也容易踩线程。
+        self._pending: dict[str, str] = {}
 
     def _build_agent(self, cfg: dict):
         from core.agent import Agent
@@ -146,10 +154,16 @@ class RemoteAgent:
     # ── 事件缓冲 ──────────────────────────────────────────────────
 
     def _on_event(self, ev: dict) -> None:
+        t = ev.get("type")
+        cid = str(ev.get("call_id") or "")
         with self._lock:
             self._buffer.append(ev)
             if len(self._buffer) > self.MAX_BUFFER:
                 self._buffer.pop(0)
+            if cid and t in self._WAITING:
+                self._pending[cid] = t
+            elif t in self._TURN_END:
+                self._pending.clear()
             subs = list(self._subs)
         for cb in subs:
             self._safe(cb, ev)
@@ -172,6 +186,26 @@ class RemoteAgent:
     def busy(self) -> bool:
         # awaiting 也算忙：验收标准没确认，任务还挂在那儿，别让人误以为是空闲会话
         return self._busy or self._auto_waiting
+
+    @property
+    def pending_count(self) -> int:
+        """几件等着人点：审批 / 提问 / 目录授权，三类都算。"""
+        with self._lock:
+            return len(self._pending)
+
+    @property
+    def running_count(self) -> int:
+        """几件正在干：远程这一轮 + 自治任务。
+
+        定时任务那种「到点触发」不算在跑——它不是在干活，是在等钟。
+        """
+        n = 1 if self._busy else 0
+        try:
+            if self._auto_live():
+                n += 1
+        except Exception:            # silent-ok: 自治层读不到就当没在跑，别把整条态势带拖挂
+            pass
+        return n
 
     def history(self) -> list:
         return self._agent.session.messages
@@ -248,13 +282,21 @@ class RemoteAgent:
             self._busy = False
             self._save_session()
 
+    def _forget(self, call_id: str) -> None:
+        """答完就销账：不能等事件流回话，那条路可能已经断了。"""
+        with self._lock:
+            self._pending.pop(str(call_id or ""), None)
+
     def resolve_approval(self, call_id: str, allow: bool) -> None:
+        self._forget(call_id)
         self._agent.resolve_approval(call_id, bool(allow))
 
     def resolve_answer(self, call_id: str, picks: list) -> None:
+        self._forget(call_id)
         self._agent.resolve_answer(call_id, list(picks or []))
 
     def resolve_grant(self, call_id: str, allow: bool) -> None:
+        self._forget(call_id)
         self._agent.resolve_grant(call_id, bool(allow))
 
     def stop(self) -> None:

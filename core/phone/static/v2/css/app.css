@@ -1,0 +1,280 @@
+/* 手机端 v2 骨架样式。
+   规矩：这个文件里**不许出现任何颜色字面量**——十六进制、rgb 三兄弟、hsl 都不行。
+   颜色一律 var(--c-*)，由 css/tokens.css 从 core/tokens.py 生成。
+   tests/test_phone_v2.py 会拦：谁手写颜色就红。 */
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; }
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--c-bg);
+  color: var(--c-fg);
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  /* 键盘起落时高度跟着 visualViewport 走（--vvh 由 app.js 写），
+     不用 position:fixed 钉 body —— iPhone 上 fixed 的 body 会错位。 */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: var(--vvh, 100dvh);
+  max-height: var(--vvh, 100dvh);
+  overflow: hidden;
+}
+
+/* ── 顶栏 ───────────────────────────────────────────── */
+
+.top {
+  flex: 0 0 auto;
+  padding: var(--sp-sm) var(--sp-md) 0;
+  background: var(--c-bg);
+  border-bottom: 1px solid var(--c-border);
+}
+
+.top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-xs) 0 var(--sp-sm);
+}
+
+.brand {
+  font-size: var(--fs-h2);
+  font-weight: 600;
+  letter-spacing: .2px;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-xs);
+  color: var(--c-muted);
+  font-size: var(--fs-label);
+}
+
+.dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: var(--c-dot-idle);
+  flex: 0 0 auto;
+}
+.dot.on  { background: var(--c-ok); }
+.dot.err { background: var(--c-err); }
+
+/* 态势带：折叠态一行，展开成卡片 */
+.strip {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-sm);
+  width: 100%;
+  padding: var(--sp-sm) var(--sp-md);
+  margin: 0 0 var(--sp-sm);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-input);
+  background: var(--c-panel);
+  color: var(--c-fg);
+  font-size: var(--fs-label);
+  font-family: inherit;
+  cursor: pointer;
+}
+.strip-l { display: inline-flex; align-items: center; gap: var(--sp-xs); flex: 0 0 auto; }
+.strip-m { flex: 1 1 auto; color: var(--c-muted); text-align: center; }
+.strip-r { flex: 0 0 auto; color: var(--c-muted); transition: transform var(--ms-hover); }
+.strip[aria-expanded="true"] .strip-r { transform: rotate(180deg); }
+
+.pdot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--c-warn);
+  flex: 0 0 auto;
+}
+.pdot.zero { background: var(--c-dot-idle); }
+
+.strip-body {
+  display: grid;
+  gap: var(--sp-sm);
+  padding: 0 0 var(--sp-sm);
+}
+
+/* ── 卡片 ───────────────────────────────────────────── */
+
+.card {
+  background: var(--c-card-bg);
+  border: 1px solid var(--c-card-border);
+  border-radius: var(--r-card);
+  padding: var(--sp-md);
+}
+.card.tight { padding: var(--sp-sm) var(--sp-md); }
+.card-t { font-size: var(--fs-body); font-weight: 600; margin-bottom: var(--sp-xs); }
+.card-s { font-size: var(--fs-label); color: var(--c-muted); line-height: 1.6; }
+
+/* ── 中间舞台 ───────────────────────────────────────── */
+
+.stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: var(--sp-md);
+}
+
+.view { display: flex; flex-direction: column; gap: var(--sp-sm); }
+.view[hidden] { display: none; }
+
+.feed {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-md);
+  min-height: 100%;
+}
+
+.empty {
+  margin: auto;
+  text-align: center;
+  color: var(--c-muted);
+}
+.empty-t { font-size: var(--fs-h2); color: var(--c-fg); margin: 0 0 var(--sp-xs); }
+.empty-s { font-size: var(--fs-label); margin: 0; }
+
+/* ── 底栏：输入 + Tab ───────────────────────────────── */
+
+.foot {
+  flex: 0 0 auto;
+  background: var(--c-bg);
+  border-top: 1px solid var(--c-border);
+  padding: var(--sp-sm) var(--sp-md) calc(var(--sp-xs) + env(safe-area-inset-bottom));
+}
+
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-sm);
+  background: var(--c-input-bg);
+  border: 1px solid var(--c-input-border);
+  border-radius: var(--r-input);
+  padding: var(--sp-xs) var(--sp-xs) var(--sp-xs) var(--sp-sm);
+}
+
+.icon-btn {
+  flex: 0 0 auto;
+  width: 30px; height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--c-ghost-bg);
+  color: var(--c-ghost-fg);
+  font-size: var(--fs-body);
+  line-height: 1;
+  cursor: pointer;
+}
+
+#input {
+  flex: 1 1 auto;
+  min-height: 30px;
+  max-height: 120px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--c-fg);
+  font-family: inherit;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  padding: 6px 0;
+}
+#input::placeholder { color: var(--c-muted); }
+
+.send {
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: var(--r-input);
+  background: var(--c-send-bg);
+  color: var(--c-send-fg);
+  font-family: inherit;
+  font-size: var(--fs-label);
+  padding: 0 var(--sp-md);
+  height: 30px;
+  cursor: pointer;
+}
+.send:disabled { opacity: .5; cursor: default; }
+
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--sp-xs);
+  padding-top: var(--sp-sm);
+}
+
+.tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  border: 0;
+  background: transparent;
+  color: var(--c-muted);
+  font-family: inherit;
+  font-size: var(--fs-note);
+  padding: var(--sp-xs) 0;
+  cursor: pointer;
+}
+.tab.on { color: var(--c-accent); }
+.ti { font-size: var(--fs-body); line-height: 1; }
+
+/* ── 我的：三档外观 ─────────────────────────────────── */
+
+.seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-input);
+  overflow: hidden;
+  margin: var(--sp-xs) 0 var(--sp-sm);
+}
+.seg button {
+  border: 0;
+  background: transparent;
+  color: var(--c-ghost-fg);
+  font-family: inherit;
+  font-size: var(--fs-label);
+  padding: var(--sp-sm) 0;
+  cursor: pointer;
+}
+.seg button + button { border-left: 1px solid var(--c-border); }
+.seg button.on {
+  background: var(--c-accent-soft);
+  color: var(--c-accent);
+  font-weight: 600;
+}
+
+code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-note);
+  background: var(--c-code-bg);
+  color: var(--c-code-fg);
+  padding: 1px var(--sp-xs);
+  border-radius: var(--r-chip);
+}
+
+/* ── toast ──────────────────────────────────────────── */
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 88px;
+  transform: translateX(-50%);
+  background: var(--c-ghost-bg);
+  color: var(--c-ghost-fg);
+  font-size: var(--fs-label);
+  padding: var(--sp-sm) var(--sp-md);
+  border-radius: var(--r-input);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--c-fg) 18%, transparent);
+  z-index: 20;
+}

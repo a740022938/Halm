@@ -2,7 +2,9 @@
 
 不引第三方 Web 框架：`http.server.ThreadingHTTPServer` 足够一个单会话手机端。
 路由：
-  GET  /              手机对话页（内嵌 HTML）
+  GET  /              手机对话页（老页，内嵌 HTML）
+  GET  /v2            手机对话页 v2（真静态资源，见 static/v2/）
+  GET  /v2/<asset>    v2 的 css/js（带 ETag，改一行只重下那一块）
   GET  /events        SSE 长连接，回流内核事件
   GET  /api/state     空闲/忙碌 + 会话历史 + 角色清单
   GET  /api/launchers 本机启动器清单 + 各自探活（探活在电脑这侧做）
@@ -27,6 +29,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import secrets
 import sys
@@ -40,7 +43,7 @@ from core.infra import config, events
 from core.phone import netutil
 from core.phone.remote import RemoteAgent
 from core.phone.tokens import COOKIE_NAME, FileTokens, SessionAuth, digest
-from core.phone.static import page
+from core.phone.static import page, v2_asset, v2_page
 
 MAX_BODY = 64 * 1024            # 普通 JSON 请求（聊天、闸门回送）
 MAX_ATTACH_BODY = 12 * 1024 * 1024   # 上传 body（base64 膨胀后放宽）
@@ -358,16 +361,16 @@ class _Handler(BaseHTTPRequestHandler):
     def _sessions(self) -> SessionAuth:
         return self._phone()._sessions
 
-    def _redirect_exchange(self) -> None:
+    def _redirect_exchange(self, to: str = "/") -> None:
         """入场券换会话票：发 cookie，跳回不带参数的同一个页面。
 
         为什么要跳：`?token=` 留在地址栏就等于把钥匙留在浏览历史、分享链接、
-        截屏里。跳一次之后地址栏是干净的 `/`，票在 HttpOnly cookie 里，
+        截屏里。跳一次之后地址栏是干净的 `/`（或 `/v2`），票在 HttpOnly cookie 里，
         页面脚本读不到（读到了也没用，它只是票不是密码）。
         """
         sid = self._sessions.issue()
         self.send_response(302)
-        self.send_header("Location", "/")
+        self.send_header("Location", to or "/")
         # HttpOnly：防 JS 取走；SameSite=Strict：外站链接跳进来不带票；
         # 不设 Secure：局域网是明文 HTTP，设了这条 cookie 直接不被接受。
         self.send_header(
@@ -446,9 +449,17 @@ class _Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             # 拿入场券进来的第一下：换成 cookie 再跳，地址栏从此干净。
             if self._auth_via() == "token":
-                self._redirect_exchange()
+                self._redirect_exchange("/")
                 return
             self._html(page.PAGE)
+        elif path in ("/v2", "/v2/"):
+            # 新页走同一套换票：跳回干净的 /v2，票照样进 cookie。
+            if self._auth_via() == "token":
+                self._redirect_exchange("/v2")
+                return
+            self._html(v2_page())
+        elif path.startswith("/v2/"):
+            self._v2_file(path[len("/v2/"):])
         elif path == "/events":
             self._sse()
         elif path == "/api/state":
@@ -460,6 +471,9 @@ class _Handler(BaseHTTPRequestHandler):
                 "personas": personas.items(),
                 "session": r.current_session(),
                 "sessions": r.list_sessions(),
+                # 态势带要的两个数：几件等着人点、几件正在干（口径见 RemoteAgent）
+                "pending_count": r.pending_count,
+                "running_count": r.running_count,
             })
         elif path == "/api/sessions":
             self._json({"sessions": self._phone().remote.list_sessions()})
@@ -523,6 +537,35 @@ class _Handler(BaseHTTPRequestHandler):
             self._json({"error": "qrcode 库未安装"}, 404)
             return
         self._send(200, png, "image/png")
+
+    # ── v2 静态资源：带 ETag，改一行只重下那一块 ──────────────
+
+    # no-cache 不是「不缓存」，是「可缓存但每次回源校验」：配合 ETag 就是 304 秒回，
+    # 又没有「改了 css 手机上还是旧的」那种坑（那是最常见的一种"改完没生效"）。
+    V2_CACHE = "no-cache"
+
+    def _v2_file(self, rel: str) -> None:
+        got = v2_asset(urllib.parse.unquote(rel))
+        if not got:
+            self._json({"error": "not found"}, 404)
+            return
+        body, ctype = got
+        etag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"'
+        if self.headers.get("If-None-Match", "") == etag:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", self.V2_CACHE)
+            self._safe_headers()
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", self.V2_CACHE)
+        self._safe_headers()
+        self.end_headers()
+        self.wfile.write(body)
 
     _AUDIO_MIME = {
         ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4",

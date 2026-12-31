@@ -8,7 +8,8 @@
 
 1. `core/phone/` 只许六个名字：`__init__ / netutil / remote / server / tokens` + `static/`
    （`tokens.py` 是 S7b-4 的产物文件 token 表 + 会话票，单独成文件才守得住上限/过期/哈希三条）；
-2. `static/` 只许 `__init__.py` + `page.py`（页面不许再长出面条文件）；
+2. `static/` 只许 `__init__.py` + `page.py` + `v2/`（v2 里再只许 `index.html` + `css/` + `js/`
+   —— S9-1 起新页走真静态资源，但**目录层级也是白名单**，不许长出第四样）；
 3. 门面 `core.phone` 导出 `PhoneServer / RemoteAgent / PAGE / page`（外部只认这四个）；
 4. 页面真的还在（PAGE 以 DOCTYPE 开头、含 SSE 与几个接口路径），防止搬包搬丢；
 5. 手机层不许 import `ui` / PySide6——它是 L4 的另一半，和界面没有依赖关系。
@@ -40,7 +41,13 @@ print("static/ 的成员")
 STATIC = PHONE / "static"
 ok(STATIC.is_dir(), "static/ 存在")
 snames = sorted(p.name for p in STATIC.iterdir() if not p.name.startswith("__pycache__"))
-ok(snames == ["__init__.py", "page.py"], f"正好两个文件（实际 {snames}）")
+ok(snames == ["__init__.py", "page.py", "v2"], f"正好三个成员（实际 {snames}）")
+
+print("v2/ 的成员")
+V2 = STATIC / "v2"
+ok(V2.is_dir(), "v2/ 存在")
+v2names = sorted(p.name for p in V2.iterdir() if not p.name.startswith("__pycache__"))
+ok(v2names == ["css", "index.html", "js"], f"正好三样（实际 {v2names}）")
 
 print("门面导出")
 import core.phone as ph
