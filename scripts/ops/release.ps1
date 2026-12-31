@@ -1,0 +1,184 @@
+<#
+.SYNOPSIS
+    Halm 发版一条龙：改版本号 → 打包 → 编译安装器 → 算哈希 → 打 tag → 建 Release → 传包。
+
+.DESCRIPTION
+    把「发一个版本」压成一条命令。每一步都断言，中途任何一步不对就停——
+    发版最怕的不是失败，是发出去一个自己都没验证过的包。
+
+    版本号要写两处：core/infra/config.py 的 APP_VERSION（界面和日志显示用）
+    和 packaging/installer.nsi 的 APP_VER（安装器靠它判升级方向）。两边不一致
+    就会出现「装的是 1.2.0、日志说 1.1.0」这种最难查的错，所以这里一起改。
+
+.PARAMETER Ver
+    版本号，三段数字，如 1.2.0。
+
+.PARAMETER Notes
+    Release 说明的 Markdown 文件。里面写 __SIZE__ / __SHA__ 会被替换成安装包
+    的真实体积与哈希；不传就用一段兜底说明。
+
+.PARAMETER Draft
+    发成草稿，不公开。
+
+.PARAMETER SkipBuild
+    跳过 PyInstaller，直接用 build\exe\dist\Halm 现成产物编译。
+    改过代码却没重打包时不要用这个，否则装出去的是旧壳。
+
+.PARAMETER DryRun
+    只做前置检查并打印计划：版本号格式、工作区是否干净、makensis 在不在、
+    tag 是否被占用。一个文件都不改，一条网络请求都不发。
+
+.EXAMPLE
+    pwsh -NoProfile -File scripts\ops\release.ps1 -Ver 1.2.0 -Notes docs\release\v1.2.0.md
+
+.EXAMPLE
+    pwsh -NoProfile -File scripts\ops\release.ps1 -Ver 1.2.0 -DryRun
+#>
+param(
+    [Parameter(Mandatory = $true)][string]$Ver,
+    [string]$Notes = "",
+    [switch]$Draft,
+    [switch]$SkipBuild,
+    [switch]$DryRun
+)
+
+$ErrorActionPreference = "Stop"
+$Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+Set-Location -LiteralPath $Root
+
+$Repo     = "a740022938/Halm"
+$ExeName  = "Halm-Setup-$Ver.exe"
+$ExePath  = Join-Path $Root "build\exe\$ExeName"
+$Nsi      = Join-Path $Root "packaging\installer.nsi"
+$CfgPy    = Join-Path $Root "core\infra\config.py"
+$Makensis = "E:\AI\tools\NSIS\nsis-3.10\makensis.exe"
+
+function Step($m) { Write-Host ""; Write-Host "== $m ==" -ForegroundColor Cyan }
+function Die($m)  { Write-Host ""; Write-Host "!! $m" -ForegroundColor Red; exit 1 }
+
+# ---------------------------------------------------------------- 1. 前置检查
+Step "前置检查"
+
+if ($Ver -notmatch '^\d+\.\d+\.\d+$') { Die "版本号要三段数字，比如 1.2.0（收到 '$Ver'）" }
+
+$dirty = @(git status --porcelain)
+if ($dirty.Count -gt 0) {
+    Die ("工作区不干净，先提交或丢弃：`n  " + ($dirty -join "`n  "))
+}
+
+if (-not (Test-Path -LiteralPath $Makensis)) { Die "找不到 makensis：$Makensis" }
+
+if (@(git tag --list "v$Ver").Count -gt 0) { Die "tag v$Ver 已存在，版本号不能复用" }
+
+if ($Notes -and -not (Test-Path -LiteralPath $Notes)) { Die "说明文件不存在：$Notes" }
+
+Write-Host "  版本 $Ver · 工作区干净 · makensis 在 · tag 未占用" -ForegroundColor DarkGray
+
+if ($DryRun) {
+    Write-Host ""
+    Write-Host "DryRun：检查都过，没有改任何文件。" -ForegroundColor Yellow
+    exit 0
+}
+
+# ---------------------------------------------------------------- 2. 改版本号
+Step "改版本号 → $Ver"
+
+$py = [IO.File]::ReadAllText($CfgPy)
+$py2 = [regex]::Replace($py, 'APP_VERSION\s*=\s*".*?"', "APP_VERSION = `"$Ver`"")
+if ($py2 -eq $py) { Die "config.py 里没找到 APP_VERSION" }
+# config.py 原本无 BOM：保持无 BOM，别让一次发版把首行搞成不可见的 BOM 开头
+[IO.File]::WriteAllText($CfgPy, $py2, (New-Object System.Text.UTF8Encoding($false)))
+
+$nsi = [IO.File]::ReadAllText($Nsi)
+$nsi2 = [regex]::Replace($nsi, '!define\s+APP_VER\s+".*?"', "!define APP_VER   `"$Ver`"")
+if ($nsi2 -eq $nsi) { Die "installer.nsi 里没找到 APP_VER" }
+# .nsi 必须 UTF-8 带 BOM，否则 makensis 报 Bad text encoding —— 这个坑踩过
+[IO.File]::WriteAllText($Nsi, $nsi2, (New-Object System.Text.UTF8Encoding($true)))
+
+Write-Host "  config.py → $Ver" -ForegroundColor DarkGray
+Write-Host "  installer.nsi → $Ver（BOM 保留）" -ForegroundColor DarkGray
+
+git add "core/infra/config.py" "packaging/installer.nsi"
+git commit -q -m "chore(release): bump version to $Ver"
+if ($LASTEXITCODE -ne 0) { Die "提交版本号失败" }
+Write-Host "  已提交 $(git log --oneline -1)" -ForegroundColor DarkGray
+
+# ---------------------------------------------------------------- 3. 打包
+if ($SkipBuild) {
+    Step "跳过打包（用现成产物）"
+    if (-not (Test-Path -LiteralPath (Join-Path $Root "build\exe\dist\Halm\Halm.exe"))) {
+        Die "没有现成产物 build\exe\dist\Halm，不能 SkipBuild"
+    }
+} else {
+    Step "PyInstaller 打包（约 3 分钟）"
+    & pwsh -NoProfile -File (Join-Path $Root "packaging\build.ps1") -NoSmoke
+    if ($LASTEXITCODE -ne 0) { Die "打包失败，看上面的 PyInstaller 输出" }
+}
+
+# ---------------------------------------------------------------- 4. 编译安装器
+Step "编译安装器（LZMA，约 4 分钟）"
+& $Makensis /V2 $Nsi
+if ($LASTEXITCODE -ne 0) { Die "makensis 失败" }
+if (-not (Test-Path -LiteralPath $ExePath)) { Die "没产出 $ExePath" }
+
+$sizeBytes = (Get-Item -LiteralPath $ExePath).Length
+$sizeMb    = [math]::Round($sizeBytes / 1MB, 1)
+$sha       = (Get-FileHash -LiteralPath $ExePath -Algorithm SHA256).Hash.ToLower()
+Write-Host "  $ExeName  $sizeMb MB" -ForegroundColor DarkGray
+Write-Host "  SHA256 $sha" -ForegroundColor DarkGray
+
+# ---------------------------------------------------------------- 5. 说明
+Step "准备 Release 说明"
+if ($Notes) {
+    $body = Get-Content -LiteralPath $Notes -Raw -Encoding utf8
+    $body = $body.Replace("__SIZE__", "$sizeMb MB（$($sizeBytes.ToString('N0')) 字节）").Replace("__SHA__", $sha)
+} else {
+    $body = "## Halm v$Ver`n`n安装包 ``$ExeName``，双击安装，不需要管理员权限。`n`n``````n文件    $ExeName`n大小    $sizeMb MB`nSHA256  $sha`n``````"
+}
+Write-Host "  说明 $($body.Length) 字符" -ForegroundColor DarkGray
+
+# ---------------------------------------------------------------- 6. 打 tag 推送
+Step "打 tag v$Ver 并推送"
+git tag -a "v$Ver" -m "Halm v$Ver"
+git push origin HEAD 2>&1 | Out-Null
+git push origin HEAD:main 2>&1 | Out-Null
+git push origin "refs/tags/v$Ver" 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) { Die "推送 tag 失败" }
+Write-Host "  tag 已推（feature + main + tag）" -ForegroundColor DarkGray
+
+# ---------------------------------------------------------------- 7. 建 Release + 传包
+Step "建 Release 并上传"
+$env:GIT_TERMINAL_PROMPT = "0"
+$cred = "protocol=https`nhost=github.com`n`n" | git credential fill 2>$null
+$tok = ($cred | Where-Object { $_ -like "password=*" }) -replace "^password=", ""
+if (-not $tok) { Die "取不到 GitHub token（git credential fill 返回空）" }
+
+$h = @{ Authorization = "token $tok"; Accept = "application/vnd.github+json"; "User-Agent" = "Halm" }
+$payload = @{
+    tag_name   = "v$Ver"
+    name       = "Halm v$Ver"
+    body       = $body
+    draft      = [bool]$Draft
+    prerelease = $false
+} | ConvertTo-Json -Depth 3
+
+$rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases" -Method Post -Headers $h `
+       -Body ([Text.Encoding]::UTF8.GetBytes($payload)) -ContentType "application/json; charset=utf-8" -TimeoutSec 90
+Write-Host "  Release: $($rel.html_url)" -ForegroundColor DarkGray
+
+$up = "https://uploads.github.com/repos/$Repo/releases/$($rel.id)/assets?name=$ExeName"
+$sw = [Diagnostics.Stopwatch]::StartNew()
+$asset = Invoke-RestMethod -Uri $up -Method Post `
+         -Headers @{ Authorization = "token $tok"; Accept = "application/vnd.github+json"; "User-Agent" = "Halm" } `
+         -ContentType "application/octet-stream" -InFile $ExePath -TimeoutSec 1800
+$sw.Stop()
+Write-Host "  已上传 $($asset.name) $([math]::Round($asset.size/1MB,1)) MB，用时 $([math]::Round($sw.Elapsed.TotalSeconds,0)) s" -ForegroundColor DarkGray
+
+# ---------------------------------------------------------------- 8. 收尾
+Step "完成"
+Write-Host "  版本    v$Ver" -ForegroundColor Green
+Write-Host "  安装包  $ExePath" -ForegroundColor Green
+Write-Host "  SHA256  $sha" -ForegroundColor Green
+Write-Host "  下载    $($asset.browser_download_url)" -ForegroundColor Green
+Write-Host ""
+Write-Host "  提醒：机器上要是还开着源码态的壳，记得重开一次才看得见新版本号。" -ForegroundColor DarkGray
