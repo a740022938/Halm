@@ -38,8 +38,8 @@ def _bus_subscribe(fn) -> int:
     时（没装配总线的测试脚本）就是这个场景。
     """
     try:
-        from core.runtime import BUS
-        return BUS.subscribe(fn)
+        from ui.shell.adapter import KERNELS
+        return KERNELS.watch(fn)
     except Exception:                               # silent-ok: 总线没装配时不许带崩出图页
         return 0
 
@@ -49,8 +49,8 @@ def _bus_unsubscribe(tok) -> None:
     if not tok:
         return
     try:
-        from core.runtime import BUS
-        BUS.unsubscribe(tok)
+        from ui.shell.adapter import KERNELS
+        KERNELS.unwatch(tok)
     except Exception:                               # silent-ok: 同上，关窗不该被退订拖住
         return
 
@@ -252,9 +252,9 @@ class ImageGenPage(QWidget):
             dlg.raise_()
             dlg.activateWindow()
             return
-        from core.infra import config
         from ui.dialogs.engine_center import EngineCenter
-        self._engine_dlg = EngineCenter(config.load(), self)
+        from ui.shell.adapter import KERNELS
+        self._engine_dlg = EngineCenter(KERNELS.cfg(), self)
         self._engine_dlg.show()
 
     def _say(self, text: str) -> None:

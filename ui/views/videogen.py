@@ -42,8 +42,8 @@ ENGINE_EVENT = "engine.changed"
 def _bus_subscribe(fn) -> int:
     """引擎真有变化时叫我一声（S7m-2c-13q）。拿不到总线就不订，别带崩这一页。"""
     try:
-        from core.runtime import BUS
-        return BUS.subscribe(fn)
+        from ui.shell.adapter import KERNELS
+        return KERNELS.watch(fn)
     except Exception:                               # silent-ok: 纯页面自测时总线没装配
         return 0
 
@@ -52,8 +52,8 @@ def _bus_unsubscribe(tok) -> None:
     if not tok:
         return
     try:
-        from core.runtime import BUS
-        BUS.unsubscribe(tok)
+        from ui.shell.adapter import KERNELS
+        KERNELS.unwatch(tok)
     except Exception:                               # silent-ok: 退订失败不值得带崩关窗
         return
 
@@ -316,9 +316,9 @@ class VideoGenPage(QWidget):
             dlg.raise_()
             dlg.activateWindow()
             return
-        from core.infra import config
         from ui.dialogs.engine_center import EngineCenter
-        self._engine_dlg = EngineCenter(config.load(), self)
+        from ui.shell.adapter import KERNELS
+        self._engine_dlg = EngineCenter(KERNELS.cfg(), self)
         self._engine_dlg.show()
 
     def _say(self, text: str) -> None:

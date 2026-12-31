@@ -320,14 +320,14 @@ def show_observer(host):
     的实时来源、正在跑的自治任务标题——这三样都是「打开那一刻的实况」，所以归开窗
     这一层，不塞进窗口的 `__init__`。
     """
-    from core.infra import config
+    from ui.shell.adapter import KERNELS
 
     win = getattr(host, "observer", None)
     if win is None:
         win = ObserverWindow(host)
         host.observer = win
     act = host._active()
-    win.set_model(config.short_model(act.get("model") or ""))
+    win.set_model(KERNELS.short_model(act.get("model") or ""))
     # 概览的 Token 总消耗每秒跟会话的实时用量刷一次，不等流结束的 USAGE
     win.set_usage_source(host.ctl.session_usage)
     task = host.ctl.runtime_task()
