@@ -170,10 +170,34 @@ $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases" -Met
 Write-Host "  Release: $($rel.html_url)" -ForegroundColor DarkGray
 
 $up = "https://uploads.github.com/repos/$Repo/releases/$($rel.id)/assets?name=$ExeName"
+# 上传不留单次机会：100 MB 单发实测会在 260 s 上下被对端掐掉（curl 56 Recv failure），
+# 掐了以后 Release 建好了、包里却没东西，最坏是留下一个半截资产占着同一个名字。
+# 所以：失败就删半截、退避、重发；连失四次才认输，并且把 Release 地址打出来。
+$asset = $null
 $sw = [Diagnostics.Stopwatch]::StartNew()
-$asset = Invoke-RestMethod -Uri $up -Method Post `
-         -Headers @{ Authorization = "token $tok"; Accept = "application/vnd.github+json"; "User-Agent" = "Halm" } `
-         -ContentType "application/octet-stream" -InFile $ExePath -TimeoutSec 1800
+for ($try = 1; $try -le 4; $try++) {
+    try {
+        $asset = Invoke-RestMethod -Uri $up -Method Post `
+                 -Headers @{ Authorization = "token $tok"; Accept = "application/vnd.github+json"; "User-Agent" = "Halm" } `
+                 -ContentType "application/octet-stream" -InFile $ExePath -TimeoutSec 1800
+        break
+    } catch {
+        Write-Host "  第 $try 次上传失败：$($_.Exception.Message)" -ForegroundColor Yellow
+        if ($try -ge 4) { Die "上传连失 4 次——Release 已建但包里没东西，去这里收尾：$($rel.html_url)" }
+        try {
+            $list = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/$($rel.id)/assets" `
+                    -Headers $h -TimeoutSec 60
+            foreach ($a in @($list | Where-Object { $_.name -eq $ExeName })) {
+                Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/assets/$($a.id)" `
+                    -Method Delete -Headers $h -TimeoutSec 60 | Out-Null
+                Write-Host "  已删掉半截资产 $($a.name)（id $($a.id)）" -ForegroundColor DarkGray
+            }
+        } catch {
+            Write-Host "  清半截资产时出错（继续重发）：$($_.Exception.Message)" -ForegroundColor DarkYellow
+        }
+        Start-Sleep -Seconds 10
+    }
+}
 $sw.Stop()
 Write-Host "  已上传 $($asset.name) $([math]::Round($asset.size/1MB,1)) MB，用时 $([math]::Round($sw.Elapsed.TotalSeconds,0)) s" -ForegroundColor DarkGray
 
