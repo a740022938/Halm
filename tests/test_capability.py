@@ -63,7 +63,7 @@ def main() -> int:
     print("— 清单（对着 REGISTRY 点一遍）—")
     tools.load_builtin()
     c = domains.catalog()
-    ok(len(c["domains"]) == 8, "八个能力域", len(c["domains"]))
+    ok(len(c["domains"]) == 9, "九个能力域", len(c["domains"]))
     ok(c["errors"] == [], "域声明没有报错", str(c["errors"])[:120])
     ok(c["unfiled"] == [], "没有落在域外的工具", str([x["name"] for x in c["unfiled"]])[:120])
     ok(c["total"] == len(REGISTRY) - len(c["unfiled"]),
@@ -140,7 +140,7 @@ def main() -> int:
     ok(spec.where == "window", "它是一扇窗，不在右栏里挤着", spec.where)
     page2 = P.REGISTRY.make("capability")
     ok(page2.__class__.__name__ == "CapabilityPage", "注册表能造出能力页", page2.__class__.__name__)
-    ok(page2.nav.count() == 8, "造出来就带数据", page2.nav.count())
+    ok(page2.nav.count() == 9, "造出来就带数据", page2.nav.count())
     cat = KERNELS.capability_catalog()
     ok({"perm", "shell", "domains"} <= set(cat), "门面给的是整份表", str(list(cat))[:80])
     ok(cat["perm"]["label"] == KERNELS.capability_catalog()["perm"]["label"],

@@ -14,6 +14,15 @@
 
 ZH = {
     # ---- 内置 ----
+    "webview_open": "开网页",
+    "webview_read": "读正文",
+    "webview_click": "点页面",
+    "webview_fill": "填输入框",
+    "webview_js": "跑 JS",
+    "webview_shot": "截页面",
+    "webview_nav": "页面前后刷新",
+    "webview_state": "当前页",
+    "webview_show": "摆出窗口",
     "ask_user": "让你选",
     "authorize_path": "目录授权",
     "find_files": "找文件",
@@ -196,6 +205,7 @@ GROUPS = {
     "web": "联网",
     "image": "出图",
     "browser": "浏览器",
+    "webview": "内置浏览",
     "demo": "样例",
     "media": "多媒体",
     "freedl": "下载",

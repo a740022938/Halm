@@ -109,9 +109,9 @@ chk("指标是列表", isinstance(KERNELS.metrics(5), list))
 summ = KERNELS.summary()
 chk("汇总有累计字段", {"turns", "tool_calls", "tool_fails", "avg_elapsed"} <= set(summ), str(summ))
 dom = KERNELS.domains()
-chk("八个能力域都读得到", len(dom["domains"]) == 8 and dom["errors"] == [],
+chk("九个能力域都读得到", len(dom["domains"]) == 9 and dom["errors"] == [],
     str(list(dom["domains"])))
-chk("能力简报每域一条", len(KERNELS.capabilities()) == 8
+chk("能力简报每域一条", len(KERNELS.capabilities()) == 9
     and all({"name", "label", "caps"} <= set(b) for b in KERNELS.capabilities()))
 chk("会话表是列表", isinstance(KERNELS.sessions(), list))
 chk("没跑的会话 busy 为空", KERNELS.busy("nope") == "")

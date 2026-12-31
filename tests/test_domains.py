@@ -1,7 +1,7 @@
 """能力域契约测试（S7g / D08 + D10）。
 
 验五件事：
-    1. 现有 8 个域（desktop/dev/flow/fs/media/office/system/web）声明齐全，name 与目录一致；
+    1. 现有 9 个域（desktop/dev/flow/fs/media/office/system/web/webview）声明齐全，name 与目录一致；
     2. **加一个域只要「建目录 + 写一行 DOMAIN」**：临时树里造一个假域，loader 能发现；
     3. 声明写坏了（caps 不认识 / 缺 label / name 与目录不一致）要进错误清单，不静默吞；
     4. 装载后每个内置工具都能按**模块路径**归到某个已声明域（不许有无主工具）；
@@ -25,7 +25,8 @@ def check(name, ok, detail=""):
     print(("  OK  " if ok else "  FAIL") + f" {name}" + (f" — {detail}" if detail else ""))
 
 
-EXPECTED = ("desktop", "dev", "flow", "fs", "media", "office", "system", "web")
+EXPECTED = ("desktop", "dev", "flow", "fs", "media", "office", "system", "web",
+            "webview")   # webview：壳自带浏览器的自动化工具（S9-7c）
 
 INIT = '''"""假域。"""
 DOMAIN = {body}
@@ -33,9 +34,9 @@ DOMAIN = {body}
 
 
 def main():
-    # ---------- 1. 真实 8 域 ----------
+    # ---------- 1. 真实 9 域 ----------
     doms, errs = dom_mod.load()
-    check("8 个域全在", sorted(doms) == sorted(EXPECTED), str(sorted(doms)))
+    check("9 个域全在", sorted(doms) == sorted(EXPECTED), str(sorted(doms)))
     check("真实域声明无错", errs == [], str(errs[:3]))
     check("name 与目录一致",
           all(d.path.name == d.name for d in doms.values()),

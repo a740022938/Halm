@@ -30,8 +30,8 @@ FreeDL 那颗去掉了：它是 MCP 插头，本来就该在「工具·插头」
 CAPS = (
     {"key": "docs", "name": "文档助手", "groups": ("fs", "doc"),
      "hint": "读写文件、PDF / Word / Excel、批量改名"},
-    {"key": "browser", "name": "浏览器自动化", "groups": ("mcp:browser",),
-     "hint": "开浏览器登录、抓页面、填表"},
+    {"key": "browser", "name": "浏览器自动化", "groups": ("webview", "mcp:browser"),
+     "hint": "内置浏览器优先：开页、读正文、点、填、截图；要真 Edge 才走外部那台"},
     {"key": "desktop", "name": "操作电脑", "groups": ("desktop", "ui"),
      "hint": "截图、鼠标键盘、认控件点名点"},
     {"key": "image", "name": "图片", "groups": ("image", "mcp:media"),

@@ -129,7 +129,7 @@ def main():
         st, _ = _post(base, "/api/persona", {"key": "office"}, token)
         state = json.loads(_get(base, "/api/state", token).read().decode("utf-8"))
         check("切角色 200", st == 200, str(st))
-        check("状态里角色是办公专员",
+        check("状态里角色是办公专家",
               (state.get("settings") or {}).get("persona") == "office",
               str((state.get("settings") or {}).get("persona")))
         got = state.get("personas") or []
@@ -144,7 +144,7 @@ def main():
         check("乱传档位回 400 且不静默改成默认", st == 400 and not j.get("ok"), str((st, j)))
 
         st, j = _post(base, "/api/persona", {"key": "office"}, token)
-        check("改名接口回名字", st == 200 and j.get("name") == "办公专员", str((st, j)))
+        check("改名接口回名字", st == 200 and j.get("name") == "办公专家", str((st, j)))
 
         # ── 3. 启动器清单与白名单 ─────────────────────────────
         print("3. 启动器：清单、探活、白名单")

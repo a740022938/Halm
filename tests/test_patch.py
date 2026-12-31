@@ -421,7 +421,7 @@ def main():
     # 数的是「内置」这一层，不含 tools/ 下的用户工具：出图、视频这些是随需求加的，
     # 拿「内置+用户」的总数当固定值，加一个功能就红一次，而红的原因和这条测试毫无关系。
     # S7m-2c-13m：出图从外部插件位搬进内置（94）。
-    check("内置工具数到 95", n_builtin == 95, n_builtin)
+    check("内置工具数到 104", n_builtin == 104, n_builtin)
     from core.toolnames import ZH
     check("中文名叫改文档", ZH.get("doc_patch") == "改文档", ZH.get("doc_patch"))
 

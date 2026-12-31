@@ -57,7 +57,9 @@ SCENES = (
     {
         "key": "browser",
         "name": "浏览器操作",
-        "groups": ("web", "mcp:browser"),
+        # 内置（webview，壳自带）+ 外部（mcp:browser，直连 Edge）都给上；
+        # 谁先谁后由工具说明里的「优先内置」那句话说，不在这里排序。
+        "groups": ("web", "webview", "mcp:browser"),
         "kw": ("网页上", "登录", "填表", "表单", "下单", "购物车", "标签页", "浏览器", "打开这个链接",
                "收藏到", "点这个链接"),
     },
