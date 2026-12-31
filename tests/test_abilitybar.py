@@ -178,10 +178,13 @@ def main() -> int:
 
     chips["docs"].click()
     w._new_session()
-    chk("新会话回到全关",
-        not any(b.isChecked() for b in w.ability_chips.values())
-        and not any(a.isChecked() for a in w.ability_more.values())
-        and w.more_btn.text() == "更多 ▾")
+    # 新会话照上一场那份带过去（S9-7g）：每开一场都重勾一遍，这功能就没人用了。
+    # 这一步之前开着 docs（点出来的）+ memory/job（菜单里勾的），三套都该跟过来。
+    chk("新会话继承上一场", {"docs", "memory", "job"} <= set(w.ctl.session.abilities)
+        and w.ability_chips["docs"].isChecked()
+        and w.ability_more["memory"].isChecked()
+        and w.more_btn.text() == "更多 · 2 ▾",
+        str((w.ctl.session.abilities, w.more_btn.text())))
 
     # 切回那场：按钮要跟着回去（存过档的那一场）
     w.ctl.session.abilities = ["desktop", "memory"]

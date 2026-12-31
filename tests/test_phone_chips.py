@@ -258,6 +258,15 @@ try:
     ok(sm == 400 and not jm.get("ok"), "预留位按不开（点了也不下发）", str((sm, jm)))
     sx, jx = _post(base, "/api/abilities", {"key": "不存在的", "on": True}, token)
     ok(sx == 400 and not jx.get("ok"), "没有的那套被拒", str((sx, jx)))
+
+    # 新开会话：照上一场那份带过去（S9-7g），不退回裸手
+    sn, jn = _post(base, "/api/new-session", {}, token)
+    ok(sn == 200 and jn.get("ok"), "/api/new-session 开得动", str((sn, jn)))
+    state6 = json.loads(_get(base, "/api/state", token).read().decode("utf-8"))
+    ok((state6.get("abilities") or {}).get("on") == ["memory"],
+       "新会话继承上一场开着的", str((state6.get("abilities") or {}).get("on")))
+    ok(remote._agent.session.abilities == ["memory"],
+       "继承下来的也真进了这一场的会话", str(remote._agent.session.abilities))
 finally:
     ps.stop()
     config.DATA_DIR = ROOT / "data"

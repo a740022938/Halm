@@ -107,12 +107,18 @@ class SessionMixin:
         if self._busy():
             return
         self._save_session()
+        # 能力开关也跟角色走同一条规矩：新会话照上一场那份带过去（S9-7g 改的，
+        # 之前是全关）。每开一场都要重勾一遍，这功能就没人用了；而「切回老会话」
+        # 仍然是那一场当时自己那份，不会被这次的改动污染。
+        from core import abilities
+        carry = abilities.normalize(self.ctl.session.abilities)
         self.ctl.new_session()
-        # 角色是「我习惯怎么干活」，跟能力开关正好相反：新会话继承上次那一档，
+        # 角色是「我习惯怎么干活」，新会话继承上次那一档，
         # 不逼人每开一场都重选一次（那样这功能三天就没人用了）。
         self.ctl.session.persona = personas.normalize(self.cfg.get("persona"))
+        self.ctl.session.abilities = carry
         self._reset_view()
-        self._sync_abilities()      # 新会话默认全关，按钮跟着回到灰
+        self._sync_abilities()      # 新会话照上一场那份亮着
         self._sync_persona()        # 角色反过来：沿用上一场，按钮跟着亮到那一档
         self._refresh_sidebar()
         self._refresh_status()

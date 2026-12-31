@@ -534,12 +534,18 @@ class RemoteAgent:
     def new_session(self) -> None:
         if self._busy:
             raise RuntimeError("这一轮还没跑完，等它说完再开新对话")
+        from core import abilities as _ab
         from core import personas
         from core.session import Session
         self._save_session()
+        # 能力开关照桌面同一条规矩：新会话继承这一场开着的（S9-7g）。
+        # 手机上勾一套要点两下，每开一场都重来一遍，这功能就没人用了；
+        # 「切回老会话」仍然是那一场自己那份。
+        carry = _ab.normalize(self._agent.session.abilities)
         old = self._agent.session.id
         sess = Session()
         sess.persona = personas.normalize(self.cfg.get("persona"))
+        sess.abilities = carry
         self._agent.use_session(sess)
         self._rebind(old, sess.id)
         self._buffer.clear()
