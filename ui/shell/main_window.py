@@ -465,5 +465,38 @@ def main():
 
     w = MainWindow()
     w.show()
+
+    # 装完第一次启动：安装时勾了、机器上还没有的组件，提醒一次（同一批只响一次）。
+    # 延迟 1.2 秒，先让首屏画完——一句提示抢在窗口前面，看着像卡住。
+    from PySide6.QtCore import QTimer
+    QTimer.singleShot(1200, lambda: _announce_missing_components(w))
+
     sys.exit(app.exec())
+
+
+def _announce_missing_components(win) -> None:
+    """「安装时勾了、但没就位」的外送提醒：走托盘气泡，无托盘的环境自动跳过。
+
+    **只响一次**：账记在 data/.components-notified.json，同一批重装不会再烦第二次；
+    出现新的缺件 id 才会再响。真正的装法仍在引擎中心——这里只负责让人知道有这回事。
+    """
+    try:
+        from core import composetup as cs
+        lack = cs.should_notify()
+    except Exception:      # noqa: BLE001 silent-ok: 提示层坏了不许挡住启动
+        return
+    if not lack:
+        return
+    names = "、".join(str(m["label"]) for m in lack)
+    mb = sum(int(m["size_mb"] or 0) for m in lack)
+    try:
+        win._push_notification(
+            "info", "安装时勾选的组件还没就位",
+            f"{names}（约 {mb} MB）。装法：引擎中心 → 对应那张卡。")
+    except Exception:      # noqa: BLE001 silent-ok: 没有托盘（远程会话）就当没这回事
+        pass
+    try:
+        cs.mark_notified([m["id"] for m in lack])
+    except Exception:      # noqa: BLE001 silent-ok: 记不上就下次再提一次
+        pass
 

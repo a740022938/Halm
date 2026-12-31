@@ -193,5 +193,49 @@ def summary(scan: bool = False) -> dict:
             "size_mb": sum(int(r.get("size_mb") or 0) for r in lack)}
 
 
+# ---------------------------------------------------------------- 提醒记账
+#
+# 装完第一次启动要提示一次「安装时勾了、但还没就位」，但只能提示一次：
+# 同一批反复重装、每次开壳都弹一遍，就变成骚扰了。账记在 data/ 下的一个小 json，
+# 只记「已经提示过哪些 id」，不清旧的——出现新 id 才会再响。
+
+NOTIFIED = ROOT / "data" / ".components-notified.json"
+
+
+def _notified() -> set:
+    """已经提醒过的 id 集合（读不到就是空集，不是错误）。"""
+    try:
+        raw = json.loads(Path(NOTIFIED).read_text(encoding="utf-8"))
+        ids = raw.get("ids") if isinstance(raw, dict) else None
+        return set(str(i) for i in (ids or []))
+    except (OSError, ValueError):
+        return set()
+
+
+def should_notify() -> list:
+    """缺件里「还没提醒过」的那些。
+
+    同一批只响一次：所以「装了 webview、后来又勾了 comfyui」会再响一次
+    （comfyui 是新 id），而重复安装同一版不会每次都弹。
+    """
+    seen = _notified()
+    return [m for m in missing() if m["id"] not in seen]
+
+
+def mark_notified(ids) -> None:
+    """把提醒过的 id 记下来（并与旧账合并）。写不进去就算了，最多下次再提一次。"""
+    want = set(str(i) for i in (ids or []))
+    if not want:
+        return
+    seen = _notified() | want
+    p = Path(NOTIFIED)
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"ids": sorted(seen)}, ensure_ascii=False),
+                     encoding="utf-8")
+    except OSError:
+        pass        # silent-ok: 记账失败只是下次多提醒一次，不影响任何功能
+
+
 __all__ = ["ROOT", "INI", "DICT", "dictionary", "selected",
-           "status_of", "missing", "summary"]
+           "status_of", "missing", "summary", "should_notify", "mark_notified"]

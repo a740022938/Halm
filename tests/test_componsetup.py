@@ -74,6 +74,39 @@ s = cs.summary()
 t("summary 字段齐全",
   {"selected", "rows", "missing", "size_mb"} <= set(s), str(sorted(s)))
 
+# ---- 8. 提醒记账：同一批只响一次，但不清旧账 ----
+# 拿临时字典/ini/账本覆盖模块常量，绝不碰真机的 data/.components-notified.json。
+notify_dir = work / "notify"
+notify_dir.mkdir()
+cs.DICT = notify_dir / "d.json"
+cs.INI = notify_dir / "s.ini"
+cs.NOTIFIED = notify_dir / "n.json"
+cs.DICT.write_text(json.dumps({"components": {
+    "a": {"label": "甲", "size_mb": 100, "handled_by": "nobody-here"},
+    "b": {"label": "乙", "size_mb": 50, "handled_by": "nobody-here"},
+}}), encoding="utf-8")
+cs.INI.write_text("[selected]\na=1\nb=1\n", encoding="utf-8")
+
+first = cs.should_notify()
+t("首次：两个都算新缺件", [m["id"] for m in first] == ["a", "b"], str([m["id"] for m in first]))
+
+cs.mark_notified([m["id"] for m in first])
+t("记账后同一批不再提醒", cs.should_notify() == [], str(cs.should_notify()))
+
+cs.NOTIFIED.unlink()
+cs.mark_notified(["a"])
+cs.mark_notified(["b"])
+t("合并写：新账不冲掉旧账", cs._notified() == {"a", "b"}, str(cs._notified()))
+
+# a 已提醒、c 是新勾的 → 只响 c（这就是「装了 webview 后来又勾 comfyui」的场景）
+cs.DICT.write_text(json.dumps({"components": {
+    "a": {"label": "甲", "size_mb": 100, "handled_by": "nobody-here"},
+    "c": {"label": "丙", "size_mb": 10, "handled_by": "nobody-here"},
+}}), encoding="utf-8")
+cs.INI.write_text("[selected]\na=1\nc=1\n", encoding="utf-8")
+t("只有新出现的缺件才再响", [m["id"] for m in cs.should_notify()] == ["c"],
+  str([m["id"] for m in cs.should_notify()]))
+
 print()
 print("componsetup 测试：" + ("全过" if not FAILS else f"失败 {len(FAILS)} 项"))
 sys.exit(0 if not FAILS else 1)
