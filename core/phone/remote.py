@@ -14,7 +14,7 @@ import threading
 import time
 from typing import Callable
 
-from core import context, discover
+from core import context, discover, think
 from core.infra import config, events, store
 from core.infra.logging import problem
 
@@ -601,7 +601,11 @@ class RemoteAgent:
             **key_view(act),
             "temperature": act["temperature"],
             "request_timeout": act["request_timeout"],
-            "thinking": (self.cfg.get("ui") or {}).get("thinking", False),
+            # 档位是新的真相（off/auto/on/low/medium/high），`thinking` 那个三态
+            # 保留给还没改的老页：on→True / off→False / 其余→"auto"。
+            "think": think.tier_of(self.cfg),
+            "thinking": (None if think.tier_of(self.cfg) == "auto"
+                         else think.wants_think(think.tier_of(self.cfg))),
             "persona": self.persona(),
             "providers": self.providers(),
             "busy": self._busy,
@@ -650,9 +654,12 @@ class RemoteAgent:
         p["models"] = models[:40]
 
         self.cfg["provider"] = name
+        # 手机上那颗思考胶囊传上来的就是一档（off / auto / on / low / medium / high）。
+        # 以前这里折成 True/False/"auto" 存进全局 `ui.thinking`，等于把「低」抹成「开」，
+        # 而且换服务商还跟着走——现在按档位、按服务商各记一份。
         tv = draft.get("thinking")
-        thinking = True if tv == "on" else (False if tv == "off" else "auto")
-        self.cfg.setdefault("ui", {})["thinking"] = thinking
+        if tv is not None:
+            think.set_tier(self.cfg, tv, name)
 
         act = config.active(self.cfg)
         config.apply_model_ctx(self.cfg, act["name"], act["model"])
@@ -715,8 +722,11 @@ class RemoteAgent:
         }
 
     def set_thinking(self, value) -> None:
-        # True 开 / False 关 / "auto" 自动（不下发 thinking 参数）
-        self.cfg.setdefault("ui", {})["thinking"] = value
+        """手机端那颗思考胶囊：传一档（off / auto / on / low / medium / high）。
+
+        账号口径跟桌面是同一个：按服务商各记一份，存在 `ui.think` 里。
+        """
+        think.set_tier(self.cfg, value)
         config.save(self.cfg)
 
     # ── 内部 ─────────────────────────────────────────────────

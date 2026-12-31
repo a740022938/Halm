@@ -216,9 +216,14 @@ class SettingsDialog(QDialog):
         self.cap_json.setToolTip("response_format=json_object；很多本地服务商不认")
         self.cap_vision = QCheckBox("能看图（vision）")
         self.cap_vision.setToolTip("能接收图片输入；纯文本模型塞图进去多半直接报错")
+        self.cap_effort = QCheckBox("思考分档（reasoning_effort）")
+        self.cap_effort.setToolTip(
+            "这个模型认 reasoning_effort 才勾。勾了，底部那颗思考胶囊就多出"
+            " 低 / 中 / 高 三档；不勾只有 关闭 / 自动 / 开——给不认的模型"
+            "发这个字段会直接 400")
 
         capbox = kit.plain(spacing=tokens.SPACE["xs"])
-        for w in (self.cap_tools, self.cap_json, self.cap_vision):
+        for w in (self.cap_tools, self.cap_json, self.cap_vision, self.cap_effort):
             capbox.box.addWidget(w)
         card_think.add_row("能力", capbox)
 
@@ -541,6 +546,7 @@ class SettingsDialog(QDialog):
         self.cap_tools.setChecked(bool(caps.get("tools")))
         self.cap_json.setChecked(bool(caps.get("json")))
         self.cap_vision.setChecked(bool(caps.get("vision")))
+        self.cap_effort.setChecked(bool(caps.get("effort")))
         self._loading = False
 
     def _model_value(self) -> str:
@@ -634,6 +640,7 @@ class SettingsDialog(QDialog):
             "tools": self.cap_tools.isChecked(),
             "json": self.cap_json.isChecked(),
             "vision": self.cap_vision.isChecked(),
+            "effort": self.cap_effort.isChecked(),
         })
         config.set_model_steps(self.cfg, name, prev, self.max_steps.value())
 
@@ -680,6 +687,7 @@ class SettingsDialog(QDialog):
                 "tools": self.cap_tools.isChecked(),
                 "json": self.cap_json.isChecked(),
                 "vision": self.cap_vision.isChecked(),
+                "effort": self.cap_effort.isChecked(),
             })
             # 步数也按模型记：一档一档分开，切模型才不会被别人的值顶掉
             config.set_model_steps(self.cfg, name, cur, self.max_steps.value())

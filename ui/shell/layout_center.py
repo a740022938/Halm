@@ -122,6 +122,7 @@ def build_bar(w) -> QWidget:
 
     w.think_box = QComboBox()
     w.think_box.setObjectName("thinkBox")
+    # 先按「只认开关」那套填个底，拿到真正模型能力之后由 _sync_bar 重建
     for key, label in THINK_ITEMS:
         w.think_box.addItem(label, key)
     w.think_box.setToolTip(

@@ -8,7 +8,7 @@ import threading
 from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtWidgets import QApplication, QMenu
 
-from core import discover, tools
+from core import discover, think, tools
 from core.infra import config, engine
 from ui.theme import theme
 
@@ -203,20 +203,24 @@ class ModelMenuMixin:
 
     def _on_think_changed(self, idx: int) -> None:
         key = self.think_box.itemData(idx) or "off"
-        v = True if key == "on" else (False if key == "off" else "auto")
-        self.cfg.setdefault("ui", {})["thinking"] = v
+        # 存真正的一档，不折成布尔——「低 / 中 / 高」折了就只剩「开」，
+        # reasoning_effort 那一格也就再也发不出去了。按服务商各记一份。
+        think.set_tier(self.cfg, key)
         self._save_cfg()
         self.ctl.sync_cfg(self.cfg)
         act = self._active()
+        effort = bool(config.model_caps(self.cfg).get("effort"))
         # 本机引擎走模板变量（chat_template_kwargs），是认这个开关的；
         # 云端要看服务商自己支不支持（DeepSeek 一系认 thinking 字段）。
-        supported = self._is_local(act) or bool(act.get("thinking"))
+        supported = self._is_local(act) or bool(act.get("thinking")) or effort
         if not supported:
             self._note(f"{act['label']} 不认思考开关，这一档对它无效")
         elif key == "auto":
             self._note("思考交给模型自己决定")
         elif key == "on":
             self._note("思考开 · 推理过程显示在回复上方")
+        elif key in ("low", "medium", "high"):
+            self._note(f"思考 {think.label(key)} · 越高想得越细，也越费额度")
         else:
             # 「关」以前是直接清空提示，等于什么都没说。
             # 而这条恰恰最需要回执：用户点完要确认一下它真的关了。

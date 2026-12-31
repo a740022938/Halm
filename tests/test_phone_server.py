@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core import attach, tools, tts
+from core import attach, think, tools, tts
 from core.infra import config
 from core.phone import PhoneServer, RemoteAgent  # noqa: E402
 
@@ -231,12 +231,17 @@ def main():
     check("切模型 200 且回写", st == 200 and j.get("ok") and j["settings"]["model"] == ds_models[0],
           str((st, j)))
 
+    # 思考档位（S9-7）：胶囊传的是一档，按服务商记在 ui.think 里
     st, j = _post_body("/api/thinking", {"value": "off"})
-    check("思考关 200", st == 200 and cfg.get("ui", {}).get("thinking") is False, str((st, j)))
+    check("思考关 200", st == 200 and think.tier_of(cfg) == "off", str((st, j)))
     st, j = _post_body("/api/thinking", {"value": "auto"})
-    check("思考自动回写 auto", st == 200 and cfg.get("ui", {}).get("thinking") == "auto", str((st, j)))
+    check("思考自动回写 auto", st == 200 and think.tier_of(cfg) == "auto", str((st, j)))
     st, j = _post_body("/api/thinking", {"value": "on"})
-    check("思考开 200", st == 200 and cfg.get("ui", {}).get("thinking") is True, str((st, j)))
+    check("思考开 200", st == 200 and think.tier_of(cfg) == "on", str((st, j)))
+    st, j = _post_body("/api/thinking", {"value": "high"})
+    check("思考高档不被抹成「开」", st == 200 and think.tier_of(cfg) == "high", str((st, j)))
+    st, j = _post_body("/api/thinking", {"value": "乱写的"})
+    check("认不出的档落自动", st == 200 and think.tier_of(cfg) == "auto", str((st, j)))
 
     # ── 会话落盘与多会话（共享 data/sessions 临时库）──────────
     print("2c. 会话持久化 / 多会话切换与删除")

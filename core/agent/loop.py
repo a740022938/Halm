@@ -362,7 +362,9 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
                 self.emit({"type": events.STATUS,
                            "text": f"第 {step}/{max_steps} 步 · 推理中{hint}"})
 
-                thinking = self.thinking_on()
+                # 传档位而不是折好的三态：低 / 中 / 高 要落到 reasoning_effort 上，
+                # 在 client 里折成布尔就取不回来了。
+                thinking = self.thinking_mode()
                 try:
                     text, calls = self.client.stream(
                         messages,

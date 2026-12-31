@@ -30,7 +30,9 @@ APP_VERSION = "1.0.0"
 
 # 模型能力缺省值：没标过的模型按"支持工具、支持 JSON、不能看图"算，
 # 保证老配置不会因为没写 model_caps 就突然失去工具。
-CAPS_DEFAULT = {"tools": True, "json": True, "vision": False}
+# effort：这个模型认不认 `reasoning_effort`（低/中/高那三档靠它说话）。
+# 默认 False——不认的模型收到这个字段是 400，宁可少一档也别撞墙。
+CAPS_DEFAULT = {"tools": True, "json": True, "vision": False, "effort": False}
 
 PRESETS = {
     "deepseek": {
@@ -165,7 +167,9 @@ DEFAULTS = {
         "max_results": 8,
         "show_engine": True,
     },
-    "ui": {"font_size": 13, "window": [1240, 780], "thinking": False},
+    # think：按服务商记思考档位（off / auto / low / medium / high），见 core/think.py。
+    # 老配置里的全局 `ui.thinking` 由 think.migrate() 在第一次读时换算过来。
+    "ui": {"font_size": 13, "window": [1240, 780], "think": {}},
     # 后台任务外送通知：托盘气泡 + 提示音。tray/sound 各管一路，设置里可关。
     "notify": {"tray": True, "sound": True},
     # 手机局域网接入：同一 WiFi 下浏览器扫码/输地址连本机；token 空则运行时随机。

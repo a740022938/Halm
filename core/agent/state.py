@@ -223,22 +223,32 @@ class StateMixin:
                            + f"（配置里原本写的是{'能看图' if cur else '不能看图'}，"
                              f"已按{src or '服务端自述'}校正）"})
 
-    def thinking_on(self):
-        """UI 上那个三态：开 / 关 / 自动。返回 True / False / None。
+    def thinking_mode(self) -> str:
+        """界面那个下拉现在是哪一档：off / auto / on / low / medium / high。
 
-        - 开 → True，显式发 enabled
+        档位按服务商各记一份（`ui.think`），老配置的全局 `ui.thinking` 在读的时候
+        就地换算——见 `core/think.py`。这里只回答「这一档是什么」，不回答「发不发」。
+        """
+        from core import think
+        return think.tier_of(self.cfg)
+
+    def thinking_on(self):
+        """把档位折成请求层要的三态：开 / 关 / 自动。返回 True / False / None。
+
+        - 开（含低 / 中 / 高）→ True，显式发 enabled
         - 关 → False，显式发 disabled（DeepSeek 默认是开，不说它就会偷偷想）
         - 自动 → None，这个字段整个不提，交给服务端自己的默认。
           「自动」不等于「开」：认这个问题的服务（Qwen 官方）自有判断，
           我们硬塞一个 enabled 反而是替它做主。
+
+        低 / 中 / 高 的差别（`reasoning_effort`）在 client 那侧按模型能力补，
+        这里折成 True 是因为它们都属于「要思考」。
         """
-        ui = self.cfg.get("ui") or {}
-        if "thinking" not in ui:
-            return False        # 没设过，沿用老行为：关
-        v = ui["thinking"]
-        if v in ("auto", None):
+        from core import think
+        tier = think.tier_of(self.cfg)
+        if tier == "auto":
             return None
-        return bool(v)
+        return think.wants_think(tier)
 
     def add_user(self, text: str, images: list = None) -> None:
         self.session.add_user(text, images)

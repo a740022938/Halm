@@ -62,7 +62,8 @@ class LLMClient:
 
         每次调用都重新解析当前服务商，所以界面上切换服务商即时生效。
         on_usage(usage_dict) 在拿到用量时同步调用一次。
-        thinking: True 开思考 / False 关 / None 不提（交给服务端默认）。
+        thinking: 档位。True 开 / False 关 / None 自动，也接受 "off" "auto" "on"
+                  "low" "medium" "high"（见 core/think.py）。
         on_reasoning(piece) 只在服务端返回推理内容时被调用。
         on_metrics(meta) 报这一轮的速度账：流式里约 0.25s 一次，final=True 那次定稿。
         """
@@ -87,7 +88,7 @@ class LLMClient:
             "stream": True,
             "stream_options": {"include_usage": True},
         }
-        # 思考开关：两家走的路完全不同，实测过的（b13171 + Qwen4-35B-A3B）：
+        # 思考档位：两种参数风格完全不同，实测过的（b13171 + Qwen4-35B-A3B）：
         #   DeepSeek 一系认 OpenAI 的 {"thinking":{"type":...}}
         #   llama.cpp 不认这个字段（发了等于没发），只认模板变量
         #       {"chat_template_kwargs":{"enable_thinking":true/false}}
@@ -96,11 +97,21 @@ class LLMClient:
         # 用来分这两种参数风格——程序本身已经不再启停任何进程了。
         # 以前这里写的是 `and p.get("thinking")`，本地档 thinking=False 直接把整段
         # 跳过了——开关点了没反应，就是这一行。
-        if thinking is not None:
+        #
+        # 档位（core/think.py）：off / auto / on / low / medium / high。
+        # 「自动」= 这一整段都不发；其余都要发，区别只在能不能说到多细。
+        # 低 / 中 / 高 额外带 `reasoning_effort`，但**只在模型能力位认它的时候**
+        # （model_caps.effort）——给不认的模型发这个字段是拿 400 换教训。
+        from core import think as thinkmod
+        tier = thinkmod.norm(thinking)          # None → auto，True → on，False → off
+        if tier != "auto":
+            on = tier != "off"
             if engine.managed(self.cfg, p["name"]):
-                payload["chat_template_kwargs"] = {"enable_thinking": bool(thinking)}
+                payload["chat_template_kwargs"] = {"enable_thinking": on}
             elif p.get("thinking"):
-                payload["thinking"] = {"type": "enabled" if thinking else "disabled"}
+                payload["thinking"] = {"type": "enabled" if on else "disabled"}
+            if on and thinkmod.needs_effort(tier) and cfgmod.model_caps(self.cfg).get("effort"):
+                payload["reasoning_effort"] = tier
         if tool_schemas:
             payload["tools"] = tool_schemas
             payload["tool_choice"] = "auto"
@@ -158,9 +169,15 @@ class LLMClient:
                 if (e.code == 400 and "chat_template" in low
                         and "chat_template_kwargs" in payload):
                     payload.pop("chat_template_kwargs", None)
+                # reasoning_effort 也单独一格：有服务认 thinking、不认 effort
+                # （或者只认某几个取值）。掉了它仍保留 enable，等于退回「开」。
+                if (e.code == 400 and "reasoning_effort" in low
+                        and "reasoning_effort" in payload):
+                    payload.pop("reasoning_effort", None)
                 if e.code == 400 and ("stream_options" in payload
                                       or "thinking" in payload
-                                      or "chat_template_kwargs" in payload):
+                                      or "chat_template_kwargs" in payload
+                                      or "reasoning_effort" in payload):
                     resp = post(payload)
                 else:
                     raise explain(e, body) from None

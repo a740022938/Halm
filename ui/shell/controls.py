@@ -11,6 +11,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QPlainTextEdit, QScrollArea,
                                QVBoxLayout, QWidget)
 
+from core import think
 from core.infra import config
 
 ACCESS_ITEMS = [
@@ -19,13 +20,16 @@ ACCESS_ITEMS = [
     ("full", "完全"),
 ]
 
-# 思考三态。「自动」不发 thinking 参数，交给服务端自己判断——
+# 思考档位。「自动」不发 thinking 参数，交给服务端自己判断——
 # Qwen 官方就是让模型自己决定要不要想，比关键词规则可靠。
-THINK_ITEMS = [
-    ("on", "思考 · 开"),
-    ("off", "思考 · 关"),
-    ("auto", "思考 · 自动"),
-]
+# 档位集合跟**模型能力**走：认 reasoning_effort 的才有 低/中/高
+# （见 core/think.py）。这里只留一个兼容常量，真正填下拉要用 think_items()。
+def think_items(effort: bool = False) -> list:
+    """这一家该显示哪几档，按界面要的 (key, label) 列表返回。"""
+    return [(key, f"思考 · {name}") for key, name in think.items(effort)]
+
+
+THINK_ITEMS = think_items(False)
 
 # 顶栏那种「一眼认出是谁」的短名：量化档和 uncensored 这类尾巴都砍掉。
 # 完整名字在 tooltip 和菜单里，一个都不少。

@@ -16,7 +16,7 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from core import tools
+from core import think, tools
 from core.infra import config
 from core.tools._framework import registry as treg  # noqa: E402
 
@@ -62,15 +62,18 @@ def main():
     real_send()
     checks.append(("空白不发", w.worker is None))
 
-    # ⑤ 思考三态落盘（开 / 关 / 自动）
+    # ⑤ 思考档位落盘（关 / 自动 / 开，认 effort 的模型还有 低/中/高）
+    # 口径变了：不再写全局布尔 `ui.thinking`，改成按服务商记一档（core/think.py）。
     box = w.think_box
     box.setCurrentIndex(box.findData("on"))
-    checks.append(("思考·开写进配置", config.load().get("ui", {}).get("thinking") is True))
+    checks.append(("思考·开写进配置", think.tier_of(config.load()) == "on"))
     box.setCurrentIndex(box.findData("auto"))
-    checks.append(("思考·自动落成字符串，不是 True",
-                   config.load().get("ui", {}).get("thinking") == "auto"))
+    checks.append(("思考·自动落成 auto，不是 True",
+                   think.tier_of(config.load()) == "auto"))
     box.setCurrentIndex(box.findData("off"))
-    checks.append(("思考·关也落盘", config.load().get("ui", {}).get("thinking") is False))
+    checks.append(("思考·关也落盘", think.tier_of(config.load()) == "off"))
+    checks.append(("思考·换服务商不串档",
+                   think.tier_of(config.load(), "没配过的那家") == "off"))
 
     # ⑥ 权限切换即时生效
     idx = w.access_box.findData("read")

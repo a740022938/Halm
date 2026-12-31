@@ -38,7 +38,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from core import artifacts, attach, convert, launchers, personas, tools, tts as tts_engine
+from core import artifacts, attach, convert, launchers, personas, think, tools, tts as tts_engine
 from core.infra import config, events
 from core.phone import netutil
 from core.phone.remote import RemoteAgent
@@ -813,9 +813,9 @@ class _Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/thinking":
-            v = body.get("value")
-            val = True if v == "on" else (False if v == "off" else "auto")
-            remote.set_thinking(val)
+            # 一颗胶囊传一档：off / auto / on / low / medium / high（见 core/think.py）。
+            # 认不出来的值一律落「自动」——不猜用户想要哪档。
+            remote.set_thinking(think.norm(body.get("value"), "auto"))
             self._json({"ok": True, "settings": remote.current()})
             return
 

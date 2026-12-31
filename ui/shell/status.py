@@ -3,7 +3,7 @@
 灯答「能不能发消息」，中间行答「这一轮跑到哪」；运行信息面板退休但对象留着，
 方法照常写。任务面板只在任务表 / 流程目录指纹变了才重建。
 """
-from core import flows, jobs, ocr, tools
+from core import flows, jobs, ocr, think, tools
 from core.infra import config
 from ui.theme import theme
 
@@ -23,17 +23,28 @@ class StatusMixin:
         # 本机引擎走模板变量（chat_template_kwargs），它认这个开关——不能因为
         # providers.local.thinking 那个能力位是 False 就把下拉整个禁掉。
         # 以前这里只看了能力位，本地档下拉直接是灰的，点都点不动。
+        # 认 reasoning_effort 的模型额外给 低/中/高，那也算「支持思考」。
+        effort = bool(config.model_caps(self.cfg).get("effort"))
         supported = (self._is_local(self._active())
-                     or bool(self._active().get("thinking"))) and not hard_off
-        ui = self.cfg.get("ui") or {}
-        if "thinking" not in ui:
-            key = "off"
-        elif ui["thinking"] in ("auto", None):
+                     or bool(self._active().get("thinking")) or effort) and not hard_off
+
+        # 档位集合跟模型能力走：换到认 effort 的模型才多出 低/中/高，
+        # 换回来就收回三档。只在集合真变了的时候重建控件，不然每刷新一次
+        # 就 clear + addItem，用户正拉着下拉会被打断。
+        if getattr(self.think_box, "_effort", None) != effort:
+            self.think_box.blockSignals(True)
+            self.think_box.clear()
+            for key, name in think.items(effort):
+                self.think_box.addItem(f"思考 · {name}", key)
+            self.think_box._effort = effort
+            self.think_box.blockSignals(False)
+
+        key = think.tier_of(self.cfg)
+        if self.think_box.findData(key) < 0:
+            # 老档位落在新模型上：能说多细的说不出来了，语义上仍有「开」这个意思
+            key = think.ONOFF_TIER if think.wants_think(key) else "off"
+        if self.think_box.findData(key) < 0:
             key = "auto"
-        elif ui["thinking"]:
-            key = "on"
-        else:
-            key = "off"
 
         self.think_box.blockSignals(True)
         self.think_box.setCurrentIndex(max(0, self.think_box.findData(key)))
@@ -44,11 +55,18 @@ class StatusMixin:
                 "这家服务商配了 no_think：system 末尾挂 /no_think，思考已被关掉。\n"
                 "Qwen3 默认先写一大段推理再动手，Agent 每步都在等；实测关掉快四倍、"
                 "工具调用还更干净。\n想恢复：设置里去掉这家的 no_think")
+        elif supported and effort:
+            self.think_box.setToolTip(
+                "关闭：直接答，最快\n"
+                "自动：不发参数，交给模型自己判断\n"
+                "低 / 中 / 高：先推理再答，越高想得越细，也越费额度\n"
+                "（低 / 中 / 高 要模型认 reasoning_effort，本模型认）")
         elif supported:
             self.think_box.setToolTip(
                 "开：先推理再回答，过程显示在回复上方\n"
                 "关：直接答，最快\n"
-                "自动：不发参数，交给模型自己判断")
+                "自动：不发参数，交给模型自己判断\n"
+                "（这个模型只认开关，认不出 低/中/高）")
         else:
             self.think_box.setToolTip(
                 f"{self._active()['label']} 不支持 thinking 参数，换到支持的服务商才有用")
