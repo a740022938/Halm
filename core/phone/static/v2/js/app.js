@@ -135,6 +135,9 @@
     else stopTaskTick();
     // 产物页不自动刷：文件是落盘就有、不会自己长出来，每次下来都重拉一遍反而费流量。
     if (name === "products") loadArts();
+    // 引擎卡在「我的」页：进页才探一次。探活是每条 1.5s 的同步超时，
+    // 跟着每次 /api/state 刷会把换胶囊这个动作也拖慢。
+    if (name === "me") fetchEngines(true);
   }
 
   // ── 任务页：把 /api/auto 的快照摊成三段 ────────────────────
@@ -508,6 +511,107 @@
     } catch (e) {
       toast((e && e.message) || "开不了");
     }
+  }
+
+  // ══ 引擎：起 / 停这台电脑上的启动器（S9-8a）═════════════
+  //
+  // 桌面「引擎与启动器」那页的口径在这里落一份：清单只来自配置里登记过的那几条
+  // （服务端有白名单，前端传不了任意路径去执行），状态点跟顶栏那盏灯同一套判定。
+  // 探活是每条 1.5s 的同步超时，所以只在进「我的」页时拉一次、另有「看状态」手动刷。
+  const ENG_TEXT = {
+    ok: "在线", loading: "正在加载", down: "没起",
+    error: "应答不对", other: "跑的是别的档",
+  };
+
+  function engRow(it) {
+    const st = it.state || "";
+    const row = el("div", "eng");
+    const h = el("div", "eng-h");
+    h.appendChild(el("i", "edot " + (st || "idle")));
+    const t = el("span", "eng-t");
+    t.textContent = it.label || it.path || "未命名";
+    const s = el("span", "eng-s");
+    s.textContent = ENG_TEXT[st] || "看不出来";
+    h.appendChild(t);
+    h.appendChild(s);
+    row.appendChild(h);
+    if (it.detail) {
+      const dd = el("div", "eng-d");
+      dd.textContent = it.detail;
+      row.appendChild(dd);
+    }
+    const a = el("div", "eng-a");
+    const cold = Number(it.cold) || 0;
+    const fire = el("button", "send eng-btn");
+    fire.type = "button";
+    // 冷启要等几十秒，先把「大概多久」写给人，点完不至于以为卡死
+    fire.textContent = cold > 0 ? "启动 · 约 " + Math.round(cold) + " 秒" : "启动";
+    fire.disabled = st === "ok";
+    fire.addEventListener("click", function () { launcherDo("fire", it, fire); });
+    const shut = el("button", "send ghost eng-btn");
+    shut.type = "button";
+    shut.textContent = "关闭";
+    // 不是「从这边起的」就不亮：桌面上手动开的那份，这边关不了，也不该看起来能关
+    shut.disabled = !it.canClose;
+    shut.addEventListener("click", function () { launcherDo("close", it, shut); });
+    a.appendChild(fire);
+    a.appendChild(shut);
+    row.appendChild(a);
+    return row;
+  }
+
+  function paintEngines(list) {
+    const box = $("engList");
+    if (!box) return;
+    const rows = (list || []).filter(function (r) { return r && (r.path || r.label); });
+    box.innerHTML = "";
+    if (!rows.length) {
+      const none = el("div", "card-s");
+      none.textContent = "这台还没登记引擎。桌面上「引擎与启动器」加一条，这边跟着长。";
+      box.appendChild(none);
+      return;
+    }
+    rows.forEach(function (r) { box.appendChild(engRow(r)); });
+  }
+
+  async function fetchEngines(silent) {
+    const btn = $("engFetch");
+    if (btn && !silent) { btn.disabled = true; btn.textContent = "读着呢…"; }
+    try {
+      const r = await API.get("/api/launchers");
+      const list = (r && r.launchers) || [];
+      paintEngines(list);
+      if (!silent) {
+        const n = list.filter(function (x) { return x.state === "ok"; }).length;
+        toast(list.length ? "在线 " + n + " / " + list.length + " 条" : "还没登记引擎");
+      }
+    } catch (e) {
+      toast((e && e.message) || "读不到清单");
+      if (btn && !silent) { btn.disabled = false; btn.textContent = "看状态"; }
+    }
+    if (btn && !silent) { btn.disabled = false; btn.textContent = "看状态"; }
+  }
+
+  // 起引擎是「真在本机执行一个程序」：点过就置灰，回执回来再按新状态重画，
+  // 免得手抖连点两下起两份。
+  async function launcherDo(what, it, btn) {
+    if (btn) { btn.disabled = true; btn.dataset.keep = btn.textContent; }
+    if (btn) btn.textContent = what === "fire" ? "起…" : "关…";
+    try {
+      const r = await API.post("/api/launcher/" + what, { path: it.path });
+      if (r && r.ok === false) throw new Error(r.error || "没成");
+      if (r && r.message) toast(r.message + (r.detail ? " · " + r.detail : ""));
+      else if (r && r.detail) toast(r.detail);
+    } catch (e) {
+      toast((e && e.message) || "没成");
+    }
+    // 不管成没成，都按服务端真实状态重画一遍：这一条可能已经起了 / 已经关了
+    await fetchEngines(true);
+  }
+
+  function bindEngines() {
+    const btn = $("engFetch");
+    if (btn) btn.addEventListener("click", function () { fetchEngines(false); });
   }
 
   function bindStrip() {
@@ -1472,6 +1576,7 @@
     const newBtn = $("newSess");
     if (newBtn) newBtn.addEventListener("click", newSession);
     bindChips();
+    bindEngines();
 
     const s = await refreshState();
     const since = (s && s.seq) || 0;

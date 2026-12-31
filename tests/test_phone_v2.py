@@ -227,6 +227,22 @@ for cls in (".goal", ".send.wide", ".send.ghost", ".tactions", ".tact",
             ".srow-t", ".srow-s"):
     ok(cls in css, f"app.css 有 {cls}")
 
+# 引擎起停（S9-8a）：躺床上想起来 3060 那台没起，不用爬起来
+ok('id="engList"' in page and 'id="engFetch"' in page, "我的页有引擎清单与「看状态」")
+ok('"/api/launchers"' in app_js, "清单走 /api/launchers")
+ok('"/api/launcher/" + what' in app_js, "起与停分别走 /api/launcher/fire、/api/launcher/close")
+ok("it.canClose" in app_js, "不是从这边起的那条，关闭不亮也不假装能关")
+ok("ENG_TEXT" in app_js and "跑的是别的档" in app_js,
+   "状态名跟 core/launchers.py 的 _STATE_TEXT 同一套中文")
+ok('name === "me"' in app_js and "fetchEngines(true)" in app_js,
+   "进「我的」页才探一次，不跟着每次 state 刷（探活单条 1.5s）")
+ok("it.cold" in app_js, "冷启大约多少秒先写给人，点完不至于以为卡死")
+ok('btn.textContent = what === "fire"' in app_js, "点下去立刻改字（起…/关…）")
+ok("await fetchEngines(true)" in app_js, "起完/关完都按服务端真实状态重画一遍")
+for cls in (".eng", ".eng-h", ".edot", ".edot.ok", ".edot.loading",
+            ".edot.error", ".edot.other", ".eng-t", ".eng-s", ".eng-d", ".eng-a"):
+    ok(cls in css, f"app.css 有 {cls}")
+
 print()
 print(f"手机端 v2 形状测试：{PASS} 通过 / {FAIL} 失败")
 if FAIL:
