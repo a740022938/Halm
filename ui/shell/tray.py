@@ -14,7 +14,9 @@ class TrayMixin:
         self.tray = None
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return
-        ico = config.ROOT / "assets" / "app.ico"
+        # 图标在 assets\icons\ 下，不是 assets\ 根——写错过一次，症状是日志里
+        # 「QSystemTrayIcon::setVisible: No Icon set」，托盘空着但不报错。
+        ico = config.ROOT / "assets" / "icons" / "app.ico"
         icon = QIcon(str(ico)) if ico.exists() else self.windowIcon()
         self.tray = QSystemTrayIcon(icon, self)
         self.tray.setToolTip("Halm · 后台任务在跑")
