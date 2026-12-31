@@ -481,7 +481,7 @@ def _announce_missing_components(win) -> None:
     出现新的缺件 id 才会再响。真正的装法仍在引擎中心——这里只负责让人知道有这回事。
     """
     try:
-        from core import composetup as cs
+        from core import componsetup as cs
         lack = cs.should_notify()
     except Exception:      # noqa: BLE001 silent-ok: 提示层坏了不许挡住启动
         return

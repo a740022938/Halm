@@ -26,7 +26,7 @@ from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import (QDialog, QFrame, QLabel, QMessageBox,
                                QScrollArea, QVBoxLayout, QWidget)
 
-from core import composetup as cs
+from core import componsetup as cs
 from core import launchers, tokens
 from core.infra import config, engine, sources
 from core.infra.engine import overview as ov
