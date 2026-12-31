@@ -42,7 +42,11 @@ class AbilityMixin:
             self._note(f"已开：{cap['name']}，下一轮起工具就下发")
 
     def _sync_abilities(self) -> None:
-        """把按钮长相和会话里的开关对齐：亮不亮、是不是虚线（那组工具在不在）。"""
+        """把按钮长相和会话里的开关对齐：亮不亮、是不是虚线（那组工具在不在）。
+
+        两处要刷：底栏那一排实体胶囊（`ability_chips`）与「更多」菜单里的长尾项
+        （`ability_more`）。规矩同源——都从 `abilities` 问，不在界面里重写一遍。
+        """
         chips = getattr(self, "ability_chips", None)
         if not chips:
             return
@@ -58,11 +62,36 @@ class AbilityMixin:
             b.setChecked(key in on)
             b.blockSignals(False)
             b.setProperty("dead", dead)
-            tip = (cap.get("hint") or "") + "\n点一下按开，再点一下关掉；下一轮生效"
-            if dead:
-                tip += f"\n这台插件没在：{', '.join(miss)} 里一件工具都没有（去插件页看看）"
-            elif miss:
-                tip += f"\n{', '.join(miss)} 那台没在，这部分工具暂时没有，其余照常"
-            b.setToolTip(tip)
+            if not abilities.ready(key):
+                # 预留位：摆着、点不动。这里不写 tip，措辞由 core/abilities 给，
+                # 免得「还没接」这件事有两个版本。
+                b.setProperty("reserved", True)
+                b.setToolTip(cap.get("hint") or "")
+            else:
+                tip = (cap.get("hint") or "") + "\n点一下按开，再点一下关掉；下一轮生效"
+                if dead:
+                    tip += f"\n这台插件没在：{', '.join(miss)} 里一件工具都没有（去插件页看看）"
+                elif miss:
+                    tip += f"\n{', '.join(miss)} 那台没在，这部分工具暂时没有，其余照常"
+                b.setToolTip(tip)
             b.style().unpolish(b)
             b.style().polish(b)
+
+        # 「更多」：菜单项带勾；按钮上的字跟着「开了几个」走，
+        # 别让人以为是另一颗能点的能力。
+        more = getattr(self, "ability_more", None)
+        if more:
+            n = 0
+            for key, act in more.items():
+                on_it = key in on
+                act.blockSignals(True)
+                act.setChecked(on_it)
+                act.blockSignals(False)
+                if on_it:
+                    n += 1
+            btn = getattr(self, "more_btn", None)
+            if btn is not None:
+                btn.setText(f"更多 · {n} ▾" if n else "更多 ▾")
+                btn.setProperty("on", bool(n))
+                btn.style().unpolish(btn)
+                btn.style().polish(btn)

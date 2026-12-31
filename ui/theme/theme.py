@@ -557,10 +557,10 @@ QPushButton#chip:checked {{ background:{c['accent']}; color:{c['on_accent']};
                             border-color:{c['accent']}; }}
 QPushButton#chip:checked:hover {{ background:{c['accent_hover']};
                                   border-color:{c['accent_hover']}; }}
-/* 底栏能力胶囊（文档助手 / 浏览器自动化 / 操作电脑 / 图片 / 视频）：
+/* 底栏能力胶囊（文档助手 / 浏览器自动化 / 操作电脑 / 图片 / 视频 / 邮件）：
    和「思考·自动」「标准」同一副药丸长相，点亮**只换字和浅底**，不填实心蓝——
    实心蓝在这套界面里固定是「主操作 / 正在做」的语义（发送钮、批准按钮、
-   计划里 doing 的那行），五颗一起实心会把输入区整片压过去。 */
+   计划里 doing 的那行），一排一起实心会把输入区整片压过去。 */
 QPushButton#abilityChip {{ background:transparent; color:{c['muted']};
     border:1px solid {c['border']}; border-radius:13px;
     padding:5px 10px; font-size:12px; }}
@@ -576,6 +576,20 @@ QPushButton#abilityChip[dead="true"], QPushButton#abilityChip[dead="true"]:check
     border:1px dashed {c['border']}; }}
 QPushButton#abilityChip[dead="true"]:hover {{ border-color:{c['warn']};
     color:{c['warn']}; border-style:dashed; }}
+/* reserved = 预留位（能力还没接上，比如邮件）：位置占着、样子画出来，
+   但点不动。跟 dead 一样走虚线，区别是只读、不给 warn 的「去修一下」暗示
+   ——它不是配错了，是还没到时候。 */
+QPushButton#abilityChip[reserved="true"], QPushButton#abilityChip[reserved="true"]:checked {{
+    background:transparent; color:{c['muted']};
+    border:1px dashed {c['border']}; padding:5px 10px; }}
+/* 「更多」：长尾能力收在这儿。按钮跟能力胶囊同长相，开着东西时浅底+强调色，
+   菜单里每一项自己带勾。 */
+QToolButton#moreChip {{ background:transparent; color:{c['muted']};
+    border:1px solid {c['border']}; border-radius:13px;
+    padding:5px 10px; font-size:12px; }}
+QToolButton#moreChip:hover {{ border-color:{c['accent']}; color:{c['accent']}; }}
+QToolButton#moreChip[on="true"] {{ background:{c['accent_soft']}; color:{c['accent']};
+    border-color:{c['accent']}; }}
 /* 角色胶囊（「角色 · 研发工程师 ▾」）：单选菜单，不是开关。
    药丸长相跟能力胶囊一致，但文字用强调色——一眼看出它是「当前档位」，
    不是一个等着被按下去的东西；下拉箭头走文字里的 ▾，原生指示器关掉。 */

@@ -8,7 +8,7 @@
 """
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QHBoxLayout, QPushButton, QVBoxLayout, QWidget,
+    QComboBox, QHBoxLayout, QMenu, QPushButton, QToolButton, QVBoxLayout, QWidget,
 )
 
 from core import abilities
@@ -155,20 +155,53 @@ def build_bar(w) -> QWidget:
     # 能力胶囊：人明说要哪套工具（core/abilities.py）。
     # 和上面两个下拉同一种药丸长相，点亮只换字和浅底。
     # 高度不写死——取旁边下拉的 sizeHint，DPI 缩放到 150% 也跟得上。
+    #
+    # 只摆 bar_items()；长尾那几套收在右边「更多」菜单里（104 件工具 / 20 个组，
+    # 全摆一排一定截字）。预留位（ready=False）也占一格，但画虚线、点不动。
     w.ability_chips = {}
-    for cap in abilities.items():
+    for cap in abilities.bar_items():
         b = QPushButton(cap["name"])
         b.setObjectName("abilityChip")
         b.setCheckable(True)
         b.setCursor(Qt.PointingHandCursor)
         b.setToolTip(cap["hint"] + "\n点一下按开，再点一下关掉；下一轮生效")
         b.clicked.connect(lambda on, k=cap["key"]: w._on_ability(k, on))
+        if not abilities.ready(cap["key"]):
+            b.setEnabled(False)
+            b.setProperty("reserved", True)
+            b.setToolTip(cap["hint"])
         h.addWidget(b)
         w.ability_chips[cap["key"]] = b
+
+    # 「更多」：长尾能力的多选菜单。跟角色那颗（单选）长得像，但语义是开关，
+    # 所以菜单项带勾、按钮文字跟着「开了几个」走（见 abilitybar._sync_abilities）。
+    w.ability_more = {}
+    w.more_btn = None
+    more = abilities.more_items()
+    if more:
+        mb = QToolButton()
+        mb.setObjectName("moreChip")
+        mb.setCursor(Qt.PointingHandCursor)
+        mb.setPopupMode(QToolButton.InstantPopup)
+        mb.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        menu = QMenu(mb)
+        for cap in more:
+            a = menu.addAction(cap["name"])
+            a.setCheckable(True)
+            a.setToolTip(cap["hint"])
+            a.triggered.connect(lambda on, k=cap["key"]: w._on_ability(k, on))
+            w.ability_more[cap["key"]] = a
+        mb.setMenu(menu)
+        mb.setText("更多 ▾")
+        w.more_btn = mb
+        h.addWidget(mb)
+
     ref_h = w.think_box.sizeHint().height()
     persona_btn.setFixedHeight(ref_h)
     for b in w.ability_chips.values():
         b.setFixedHeight(ref_h)
+    if w.more_btn is not None:
+        w.more_btn.setFixedHeight(ref_h)
 
     h.addStretch(1)
 

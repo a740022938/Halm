@@ -27,17 +27,42 @@ FreeDL 那颗去掉了：它是 MCP 插头，本来就该在「工具·插头」
 
 # (key, 底栏上的字, 组, 一句话说明)
 # 组名和 registry 里的 `Tool.group` 完全一致；`mcp:` 开头的是插头那台给的。
+#
+# 三种去处（`more` / `ready` 两个标记决定，界面照这两个字段摆，不再各处写死）：
+#   · 底栏实体胶囊   —— 常用、且人一按就知道要干什么的那几套
+#   · 「更多」菜单里 —— 也是能力，但一个月点不了一次，摆一排会挤掉常用的
+#   · 预留位         —— 位置留着、胶囊摆出来，但 `ready=False` 点不动、也不下发
+#
+# 为什么要分「实体 / 更多」：底栏那一行已经有两个下拉 + 角色 + 一排胶囊，
+# 往上再加就截字。104 件工具 / 20 个组的覆盖面靠「常用在前、长尾收一处」补齐，
+# 不是靠把按钮排到屏幕外。
 CAPS = (
-    {"key": "docs", "name": "文档助手", "groups": ("fs", "doc"),
-     "hint": "读写文件、PDF / Word / Excel、批量改名"},
-    {"key": "browser", "name": "浏览器自动化", "groups": ("webview", "mcp:browser"),
-     "hint": "内置浏览器优先：开页、读正文、点、填、截图；要真 Edge 才走外部那台"},
+    {"key": "docs", "name": "文档助手", "groups": ("fs", "doc", "text", "data"),
+     "hint": "读写文件、PDF / Word / Excel、翻译摘要、比差异、表格与库查询"},
+    {"key": "browser", "name": "浏览器自动化",
+     "groups": ("web", "webview", "mcp:browser"),
+     "hint": "内置浏览器优先：开页、读正文、点、填、截图；"
+             "联网搜索、抓正文、下文件也在这（要真 Edge 才走外部那台）"},
     {"key": "desktop", "name": "操作电脑", "groups": ("desktop", "ui"),
      "hint": "截图、鼠标键盘、认控件点名点"},
     {"key": "image", "name": "图片", "groups": ("image", "mcp:media"),
      "hint": "出图、改图、换背景、做图表"},
     {"key": "video", "name": "视频", "groups": ("av", "mcp:media"),
      "hint": "生成视频、抽帧、转码、配音"},
+    # 预留位：位置留着，但还没接。`ready=False` 时 normalize 会把这个键滤掉
+    # （手改会话文件塞进来也不下发），界面照 reserved 画虚线、点不动。
+    # 接的那天只改这一行：ready=True，顺带把 hint 换成真的说法。
+    {"key": "mail", "name": "邮件", "groups": ("mail",), "ready": False,
+     "hint": "预留位，暂时没接：起草 .eml 与读本地邮件本来就能干，"
+             "发信要配账号（服务器 + 授权码）——等接上再开"},
+    # 长尾三套，收在「更多」菜单里。flow 只挂自己那一组：
+    # 桌面点按归「操作电脑」那颗管，这里再挂一遍会让人以为两处各有一套。
+    {"key": "memory", "name": "记忆档案", "groups": ("memory",), "more": True,
+     "hint": "记住偏好、翻旧会话、项目卡"},
+    {"key": "job", "name": "后台任务", "groups": ("job",), "more": True,
+     "hint": "后台跑命令、盯窗口、定时与提醒"},
+    {"key": "flow", "name": "流程回放", "groups": ("flow",), "more": True,
+     "hint": "把一套桌面操作存成流程、下次批量重放"},
 )
 
 # 老存档平滑：以前底栏是「画图/视频」一颗 + 「FreeDL下载」一颗。
@@ -54,6 +79,22 @@ _ORDER = {c["key"]: i for i, c in enumerate(CAPS)}
 def items() -> list:
     """按底栏上的顺序给出全部能力（浅拷贝，调用方改它不会污染定义）。"""
     return [dict(c) for c in CAPS]
+
+
+def bar_items() -> list:
+    """摆在底栏那一排的胶囊（含还没接的预留位——它也要占一格、画成虚线）。"""
+    return [dict(c) for c in CAPS if not c.get("more")]
+
+
+def more_items() -> list:
+    """收在「更多」菜单里的长尾能力。"""
+    return [dict(c) for c in CAPS if c.get("more")]
+
+
+def ready(key: str) -> bool:
+    """这颗是不是真接上了。`ready=False` 是预留位：摆在那儿、点不动、也不下发。"""
+    c = by_key(key)
+    return bool(c and c.get("ready", True))
 
 
 def keys() -> tuple:
@@ -88,7 +129,9 @@ def normalize(keys_) -> list:
     for k in keys_ or ():
         k = str(k or "").strip()
         for real in ALIASES.get(k, (k,)):
-            if real in _ORDER and real not in out:
+            # 预留位（ready=False）不是「认识」的键：老存档里手塞进来、或者哪天
+            # 把某颗改成预留，都得滤掉——不然点亮一颗点不动的按钮，工具照样下发。
+            if real in _ORDER and real not in out and ready(real):
                 out.append(real)
     return sorted(out, key=lambda k: _ORDER[k])
 
