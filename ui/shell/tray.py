@@ -4,7 +4,7 @@
 """
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from core.infra import config
+from core.infra.home import asset
 
 
 class TrayMixin:
@@ -16,8 +16,12 @@ class TrayMixin:
             return
         # 图标在 assets\icons\ 下，不是 assets\ 根——写错过一次，症状是日志里
         # 「QSystemTrayIcon::setVisible: No Icon set」，托盘空着但不报错。
-        ico = config.ROOT / "assets" / "icons" / "app.ico"
-        icon = QIcon(str(ico)) if ico.exists() else self.windowIcon()
+        # 路径必须走 asset()：打包后 assets 被收进 _internal，壳根下没有，
+        # 按壳根拼必然落空（1.1.1 打包版实测仍在报这句）。
+        ico = asset("assets/icons/app.ico")
+        icon = QIcon(str(ico)) if ico.exists() else QIcon()
+        if icon.isNull():
+            icon = self.windowIcon()        # 兜底：主窗图标（打包态来自 exe 内嵌）
         self.tray = QSystemTrayIcon(icon, self)
         self.tray.setToolTip("Halm · 后台任务在跑")
         menu = QMenu()

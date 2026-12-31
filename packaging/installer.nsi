@@ -34,6 +34,7 @@ VIAddVersionKey "LegalCopyright"  "Copyright (c) 2026 ${APP_PUB}"
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
+!include "WordFunc.nsh"        ; ${VersionCompare}：静默升级要自己判版本高低
 
 !define MUI_ICON "..\assets\icons\app.ico"
 !define MUI_ABORTWARNING
@@ -177,6 +178,10 @@ SectionEnd
 
 Function .onInit
   ; ---- 版本判定：同版走修复、异版摆出两个号让用户决策、不能悄悄降级 ----
+  ; 静默安装（/S /SILENT）不摆任何框：同版直接修复；异版用 VersionCompare 自己判，
+  ; 已装版本更高则拒装并给非 0 退出码。
+  ; 护栏：IfSilent 必须写在 MessageBox 之前 —— 顺序写反等于把门禁关掉
+  ;（1.1.1 之前就是这样，静默升级卡在弹框上白等 420 s）。
   ReadRegStr $0 HKCU "${REGKEY}" "Version"
 
   ${If} $0 == ""
@@ -184,12 +189,26 @@ Function .onInit
   ${EndIf}
 
   ${If} $0 == "${APP_VER}"
+    IfSilent halm_fresh
     MessageBox MB_YESNO|MB_ICONQUESTION "已安装同版本 v$0。$\n$\n继续将覆盖程序本体（修复安装），配置、数据、模型都不会被动。要继续吗？" IDYES halm_fresh
     Abort
   ${EndIf}
 
+  IfSilent halm_silent_decide
+
   MessageBox MB_YESNO|MB_ICONEXCLAMATION "检测到已安装 ${APP_NAME} v$0，本次安装的是 v${APP_VER}。$\n$\n· 升级：直接继续。配置 / 数据 / 模型 / 引擎 / 插件都不动$\n· 如果机器上那个版本比本次更新：请先卸载旧版再装，避免新旧文件混杂$\n$\n继续安装吗？" IDYES halm_fresh
   Abort
+
+halm_silent_decide:
+  ; $1：0 相等 / 1 已装更高 / 2 本次更新
+  ${VersionCompare} "$0" "${APP_VER}" $1
+  ${If} $1 == 1
+    DetailPrint "已安装 v$0 比本次 v${APP_VER} 更新，静默安装拒装（避免降级混杂）"
+    SetErrorLevel 3
+    Abort
+  ${EndIf}
+  DetailPrint "静默升级：v$0 -> v${APP_VER}，配置 / 数据 / 模型 / 引擎 / 插件保持不动"
+  Goto halm_fresh
 
 halm_fresh:
   ; ---- 默认勾选：核心必装；引擎全不勾（装完要下几 GB，交给用户在设置里按需开）----

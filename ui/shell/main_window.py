@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication, QMainWindow, QWidget
 
 from core import jobs, mcpcfg, searxng, tools
 from core.infra import config, store
+from core.infra.home import asset
 from core.agent import Agent
 from core.phone import PhoneServer
 from core.session import Session
@@ -459,7 +460,8 @@ def main():
     from ui.theme import theme as _theme
     _theme.set_pref((config.load().get("ui") or {}).get("theme") or "auto")
 
-    ico = config.ROOT / "assets" / "icons" / "app.ico"
+    # 走 asset()：打包后 assets 在 _internal 里，按壳根拼会落空（#36）
+    ico = asset("assets/icons/app.ico")
     if ico.exists():
         app.setWindowIcon(QIcon(str(ico)))
 

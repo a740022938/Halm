@@ -34,6 +34,26 @@ def shell_root() -> Path:
 
 ROOT = shell_root()
 
+
+def asset(rel: str) -> Path:
+    """只读的静态资源（图标等）：源码态在壳根下，打包态在 `_internal` 里。
+
+    打包后 `assets/` 是被 PyInstaller 收进 `_internal` 的，而壳根是 exe 同级，
+    所以按壳根拼路径必然落空——症状就是托盘那一句
+    `QSystemTrayIcon::setVisible: No Icon set`（1.1.1 打包版实测仍在报）。
+    写文件一律走 ROOT，别往这里写：这一层是私货，升级覆盖、卸载一起带走。
+    """
+    rel = str(rel or "").replace("\\", "/").lstrip("/")
+    bases = [ROOT]
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        bases.append(Path(meipass))
+    for base in bases:
+        p = base / rel
+        if p.exists():
+            return p
+    return ROOT / rel            # 两处都没有：返回壳根那份，调用方按 exists() 自己判
+
 # 常用子目录（不自动创建；要不要建、什么时候建，由用它的那一方决定）
 CONFIG_DIR = ROOT / "config"
 DATA_DIR = ROOT / "data"

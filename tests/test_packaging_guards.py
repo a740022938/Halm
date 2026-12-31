@@ -1,0 +1,105 @@
+"""打包护栏（#34 / #36）：两条写错就**静默失效**的东西，钉成断言。
+
+1. 安装器 `.onInit` 里的确认框：`IfSilent` 必须紧贴在每个 `MessageBox` 之前。
+   顺序写反，静默安装（`/S`）会卡在框上等人按键 —— 1.1.1 在虚拟机里白等 420 s
+   被 VBoxManage 掐掉（exit=20），注册表还停在旧版本号上，而全新安装不弹这个框，
+   所以这条错了很久都没暴露。
+
+2. 托盘图标路径必须走 `home.asset()`。打包后 `assets/` 被 PyInstaller 收进
+   `_internal`，壳根下没有；按壳根拼必然落空，日志只留一句
+   `QSystemTrayIcon::setVisible: No Icon set` —— 不报错、不崩，就是没图标。
+   （`ui/theme/theme.py` 走 `__file__` 上跳，打包后正好落在 `_internal`，所以它一直是对的。）
+"""
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from core.infra import home  # noqa: E402
+
+checks = []
+
+
+def chk(name, ok, detail=""):
+    checks.append(bool(ok))
+    print(("  OK  " if ok else "  FAIL") + f" {name}" + (f" — {detail}" if detail else ""))
+
+
+# ---------- 1. 安装器：IfSilent 必须在 MessageBox 之前 ----------
+print("安装器静默守卫（#34）")
+nsi = ROOT / "packaging" / "installer.nsi"
+chk("安装器脚本在", nsi.is_file(), str(nsi))
+text = nsi.read_text(encoding="utf-8-sig")
+lines = text.splitlines()
+
+chk("引了 WordFunc（静默要比版本号）", '!include "WordFunc.nsh"' in text)
+
+start = next((i for i, s in enumerate(lines) if s.strip().startswith("Function .onInit")), -1)
+end = next((i for i, s in enumerate(lines[start:], start)
+            if i > start and s.strip().startswith("FunctionEnd")), -1)
+chk(".onInit 段找得到", start >= 0 and end > start, f"{start + 1}..{end + 1}")
+
+body = list(range(start, end))
+if_silent = [i for i in body if lines[i].strip().startswith("IfSilent")]
+boxes = [i for i in body if lines[i].strip().startswith("MessageBox")]
+chk("有 IfSilent 分支", len(if_silent) >= 2, f"{len(if_silent)} 处")
+chk("两个确认框都还在（同版修复 + 异版升级）", len(boxes) >= 2, f"{len(boxes)} 处")
+
+# 每个确认框往上第一个「有效行」必须是 IfSilent —— 中间只允许注释与空行
+unguarded = []
+for i in boxes:
+    j = i - 1
+    while j > start:
+        s = lines[j].strip()
+        if s and not s.startswith(";"):
+            break
+        j -= 1
+    if not lines[j].strip().startswith("IfSilent"):
+        unguarded.append(f"第 {i + 1} 行（上面第 {j + 1} 行是 {lines[j].strip()[:40]}）")
+chk("每个确认框前都有 IfSilent 守卫", not unguarded, "；".join(unguarded))
+
+chk("静默降级要拒装（有非 0 退出码）",
+    "VersionCompare" in text and "SetErrorLevel" in text)
+
+# ---------- 2. 图标路径：必须走 home.asset() ----------
+print("\n图标资源解析（#36）")
+tray = (ROOT / "ui" / "shell" / "tray.py").read_text(encoding="utf-8")
+chk("托盘走 asset()", 'asset("assets/icons/app.ico")' in tray)
+chk("托盘不再按壳根拼 assets", 'ROOT / "assets"' not in tray and "config.ROOT" not in tray)
+
+mw = (ROOT / "ui" / "shell" / "main_window.py").read_text(encoding="utf-8")
+chk("主窗图标走 asset()", 'asset("assets/icons/app.ico")' in mw)
+chk("主窗不再按壳根拼 assets", 'ROOT / "assets" / "icons"' not in mw)
+
+ico = home.asset("assets/icons/app.ico")
+chk("源码态定位得到图标", ico.is_file(), str(ico))
+ghost = home.asset("assets/__no_such_dir__/x.png")
+chk("找不到时返回壳根那份、不抛异常",
+    ghost == home.ROOT / "assets/__no_such_dir__/x.png" and not ghost.exists(), str(ghost))
+
+# 模拟打包态：壳根没有 assets、_MEIPASS 里有 —— 必须取 _MEIPASS 那份
+empty = Path(tempfile.mkdtemp(prefix="shellroot-"))
+packed = Path(tempfile.mkdtemp(prefix="meipass-"))
+(packed / "assets" / "icons").mkdir(parents=True)
+(packed / "assets" / "icons" / "app.ico").write_bytes(ico.read_bytes() if ico.is_file() else b"\0")
+
+old_root = home.ROOT
+old_meipass = getattr(sys, "_MEIPASS", None)
+try:
+    home.ROOT = empty
+    sys._MEIPASS = str(packed)
+    got = home.asset("assets/icons/app.ico")
+finally:
+    home.ROOT = old_root
+    if old_meipass is None:
+        del sys._MEIPASS
+    else:
+        sys._MEIPASS = old_meipass
+chk("壳根没有时落到 _MEIPASS 下那份", str(got).startswith(str(packed)), str(got))
+
+print()
+passed = sum(checks)
+print(f"打包护栏：{passed}/{len(checks)} 通过" + ("" if passed == len(checks) else "  ← 有硬伤"))
+sys.exit(0 if passed == len(checks) else 1)

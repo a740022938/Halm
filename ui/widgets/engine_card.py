@@ -169,13 +169,20 @@ class EngineCard(kit.Card):
         if self.env and not self.env_ok:
             self.go.setText("安装环境")
             self.go.setEnabled(True)
-            self.go.setToolTip("点它给这台建一套独立的 Python 环境（装在 "
-                               f"engines/{b.get('name')}/runtime/，不碰壳自己的 venv）")
+            self.go.setToolTip("点它会下载并配一套独立环境（torch 等，首次约 3 GB；"
+                               f"装在 engines/{b.get('name')}/runtime/，不碰壳自己的 venv）")
             self.go.clicked.connect(lambda: self._call("env_install"))
         elif not self.ready:
-            self.go.setEnabled(False)
-            self.go.setToolTip("还没装这一版：点下面「上游」那行的「安装」，"
-                               f"壳自己下到 engines/{b.get('name')}/<tag>-<variant>/ 并切过去")
+            # #37：未装时不摆一颗灰着的「启动」——那看着像坏了。直接说「安装引擎」，
+            # 点了和「上游」那一行的按钮是同一回事。
+            can_pull = bool(self.brief.get("release") or self.brief.get("manual"))
+            self.go.setText("安装引擎")
+            self.go.setEnabled(can_pull)
+            if can_pull:
+                self.go.setToolTip("下载并装好这一台的引擎，装完再点它启动")
+            else:
+                self.go.setToolTip("这一台没配发布源，得手动放包："
+                                   "点下面的「打开目录」，把包解到引擎目录里")
         head.add(self.go)
 
         more = kit.icon_button("⋯", "更多：打开目录 / 看这一台的说明")
@@ -286,7 +293,8 @@ class EngineCard(kit.Card):
             self.ver_btn.setEnabled(bool(b.get("versions")))
         line.add(self.params_btn)
         line.add(self.ver_btn)
-        self.add(line)
+        # 注（#37）这一行挪到「上游 / 模型」两段之后才 add —— 没装的人先把安装入口
+        # 顶上来，装好了再往下找参数。落点在下面 set_models 之后。
 
         # —— 升级段：上游是哪个版本、要装的话进度在哪（没配发布源就整段不出现） ——
         self.up = kit.Band(spacing=8)
@@ -321,13 +329,14 @@ class EngineCard(kit.Card):
         self.mdl_hint = QLabel("")
         self.mdl_hint.setObjectName("muted")
         self.mdl.add(self.mdl_hint)
-        self.mdl_btn = kit.button("补齐", "primary")
+        self.mdl_btn = kit.button("下载模型", "primary")
         self.mdl.add(self.mdl_btn)
         self.add(self.mdl)
         self.mdl_bar = kit.Progress(0)
         self.mdl_bar.setVisible(False)
         self.add(self.mdl_bar)
         self.set_models(b.get("models"))
+        self.add(line)        # 参数 / 版本这行放最后（#37：未装时先把安装入口顶上去）
 
         # —— 版本抽屉（默认藏着） ——
         self.drawer = QWidget()
@@ -469,7 +478,10 @@ class EngineCard(kit.Card):
         return ""
 
     def _on_go(self) -> None:
-        """在跑就停、停着就起——同一颗按钮，按现在的状态说话。"""
+        """在跑就停、停着就起；还没装就先把它装上——同一颗按钮按状态说话。"""
+        if not self.ready and not self.env:
+            self._call("install")
+            return
         if self._state == "ok":
             self._call("stop")
         else:
@@ -648,7 +660,7 @@ class EngineCard(kit.Card):
         need = info.get("need") or []
         if need:
             self.mdl_hint.setText(f"缺 {len(need)} 个 · {info.get('need_size_text') or '—'}")
-            self.mdl_btn.setText("补齐")
+            self.mdl_btn.setText("下载模型")
             self.mdl_btn.setEnabled(True)
             self.mdl_btn.setToolTip("按清单里的地址下缺的那几个（镜像优先），下完按大小与 sha256 校验")
         else:
