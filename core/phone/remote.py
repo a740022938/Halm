@@ -275,7 +275,7 @@ class RemoteAgent:
         直接告诉人"电脑正在用这条会话"）——绝不再并排起第二个执行流。
         """
         from core.runtime import BROKER, Busy
-        from core.runtime.context import run_agent
+
         try:
             BROKER.submit(sid, lambda ctx: self._run(ctx), origin="phone",
                           unattended=True, blocking=False)
@@ -286,6 +286,11 @@ class RemoteAgent:
                             "ok": True})
 
     def _run(self, ctx=None) -> None:
+        # 导入必须在这里：_submit 里的局部 import 传不到这个方法里，
+        # 之前写成模块级名字会 NameError（手机发一句就"线程内部异常"，
+        # 页面上却只看到自己的气泡、没有回复）。
+        from core.runtime.context import run_agent
+
         try:
             run_agent(self._agent, ctx)
         except Exception as e:  # 兜底，别让线程静默死掉（与 GUI worker 同口径）
