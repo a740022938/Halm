@@ -18,6 +18,8 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 import secrets
 import threading
 import time
@@ -116,15 +118,27 @@ class FileTokens:
 
 
 class SessionAuth:
-    """页面会话票：发票、验票、过期。表里只存哈希。"""
+    """页面会话票：发票、验票、过期。表里只存哈希。
+
+    `store` 给了就把票表落盘（默认不给，纯内存）：服务重启后旧票仍然有效——
+    开发期每改一次代码重启一次，不落盘就得重扫一次码（待修 #23）。文件里同样
+    只有 `sha256`，没有明文票；写盘节流，命中只更新内存里的活跃时间，30 秒内
+    不重复写，发票 / 吊销 / 清空立刻写。
+    """
+
+    SAVE_GAP = 30.0
 
     def __init__(self, limit: int = SESSION_LIMIT, ttl: float = SESSION_TTL,
-                 clock=time.time):
+                 clock=time.time, store: Path | str | None = None):
         self.limit = max(1, int(limit))
         self.ttl = float(ttl)
         self._clock = clock
         self._lock = threading.Lock()
         self._sessions: OrderedDict[str, float] = OrderedDict()   # 哈希 → 最后活跃
+        self.store = Path(store) if store else None
+        self._last_save = 0.0
+        if self.store is not None:
+            self._load()
 
     def issue(self) -> str:
         """发一张新票，返回明文（只在这一刻存在，之后只知道它的哈希）。"""
@@ -135,6 +149,7 @@ class SessionAuth:
             self._expire(now)
             while len(self._sessions) > self.limit:
                 self._sessions.popitem(last=False)
+        self._save()
         return sid
 
     def check(self, sid: str) -> bool:
@@ -151,15 +166,18 @@ class SessionAuth:
                 return False
             self._sessions[h] = now
             self._sessions.move_to_end(h)
-            return True
+        self._maybe_save(now)
+        return True
 
     def revoke(self, sid: str) -> None:
         with self._lock:
             self._sessions.pop(digest(sid), None)
+        self._save()
 
     def clear(self) -> None:
         with self._lock:
             self._sessions.clear()
+        self._save()
 
     def __len__(self) -> int:
         with self._lock:
@@ -169,3 +187,51 @@ class SessionAuth:
         for h, ts in list(self._sessions.items()):
             if now - ts > self.ttl:
                 self._sessions.pop(h, None)
+
+    # ── 落盘 ──────────────────────────────────────────────────
+
+    def _load(self) -> None:
+        """读回上次落盘的票；文件没写过、写坏了都当「还没有票」，不报错。"""
+        try:
+            raw = self.store.read_text(encoding="utf-8")
+            data = json.loads(raw)
+        except (OSError, ValueError, TypeError):   # silent-ok: 票文件缺失/损坏等于没有票，重扫一次即可，不必惊动诊断
+            return
+        items = data.get("sessions") if isinstance(data, dict) else None
+        if not isinstance(items, dict):
+            return
+        now = self._clock()
+        rows = []
+        for h, ts in items.items():
+            if not isinstance(h, str) or not isinstance(ts, (int, float)):
+                continue
+            if now - float(ts) > self.ttl:      # 过期的不带回来
+                continue
+            rows.append((h, float(ts)))
+        rows.sort(key=lambda r: r[1])           # 旧的在前：裁条数时先裁最不常来的
+        with self._lock:
+            for h, ts in rows[-self.limit:]:
+                self._sessions[h] = ts
+            self._last_save = now
+
+    def _maybe_save(self, now: float) -> None:
+        """命中时只更新时间戳，写盘按 SAVE_GAP 节流：每个 API 请求都落盘没必要。"""
+        if self.store is None or now - self._last_save < self.SAVE_GAP:
+            return
+        self._save()
+
+    def _save(self) -> None:
+        if self.store is None:
+            return
+        # 先拷快照再出锁写盘：HTTP 是多线程的，别在锁里做 IO。
+        with self._lock:
+            now = self._clock()
+            data = {"saved": now, "sessions": dict(self._sessions)}
+            self._last_save = now
+        tmp = self.store.with_name(self.store.name + ".tmp")
+        try:
+            tmp.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(data), encoding="utf-8")
+            os.replace(tmp, self.store)
+        except OSError:     # silent-ok: 票文件写不进去不该把服务带崩，内存里的票这一轮仍然有效
+            return

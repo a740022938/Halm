@@ -85,8 +85,10 @@ class PhoneServer:
         self._thread: threading.Thread | None = None
         # 产物文件 token → 真实路径（LRU + 过期 + 同一文件复用 token，见 tokens.py）
         self._files = FileTokens()
-        # 页面会话票（cookie），重启即全部失效
-        self._sessions = SessionAuth()
+        # 页面会话票（cookie）：落盘到 data/phone/tickets.json，服务重启后旧票仍然有效。
+        # 开发期每改一次代码就要重启一次，票只在内存的话每次都得重扫一次码（待修 #23）；
+        # 文件里同样只有 sha256，没有明文票。
+        self._sessions = SessionAuth(store=Path(config.DATA_DIR) / "phone" / "tickets.json")
 
     # ── 产物文件安全 ──────────────────────────────────────────
 
