@@ -773,19 +773,39 @@ class _Handler(BaseHTTPRequestHandler):
 
         if path == "/api/attach":
             ids: list[str] = []
-            for f in (body.get("files") or [])[:MAX_IMAGES]:
+            failed: list[dict] = []
+            files = list(body.get("files") or [])
+            # 三处都不许再静默 continue（2026-12-31 真机就是这么丢的：一个字节都没到，
+            # 手机端只显「没传上去」，日志里一个字都没有，只能靠翻 attachments 目录猜）。
+            # 现在逐张给出原因：手机端照原话显示，日志里留一笔。
+            for f in files[:MAX_IMAGES]:
                 name = str(f.get("name") or "")
                 ext = Path(name).suffix.lower()
                 if ext not in attach.MIME:
+                    failed.append({"name": name, "reason": "不支持这种格式"})
                     continue
                 try:
                     raw = base64.b64decode(str(f.get("data") or ""), validate=False)
                 except ValueError:
+                    failed.append({"name": name, "reason": "图片数据坏了"})
                     continue
-                if not raw or len(raw) > MAX_ATTACH:
+                if not raw:
+                    failed.append({"name": name, "reason": "图片是空的"})
+                    continue
+                if len(raw) > MAX_ATTACH:
+                    mb = len(raw) / 1048576.0
+                    failed.append({"name": name,
+                                   "reason": "%.1f MB 超过 %d MB 上限"
+                                             % (mb, MAX_ATTACH // 1048576)})
                     continue
                 ids.append(attach.save_bytes(raw, ext))
-            self._json({"ok": True, "images": ids})
+            for extra in files[MAX_IMAGES:]:
+                failed.append({"name": str(extra.get("name") or ""),
+                               "reason": "一条消息最多 %d 张" % MAX_IMAGES})
+            if failed:
+                log("手机上传 %d 张没落盘：%s" % (
+                    len(failed), "；".join("%s（%s）" % (x["name"], x["reason"]) for x in failed)))
+            self._json({"ok": True, "images": ids, "failed": failed})
             return
 
         if path == "/api/chat":

@@ -1990,11 +1990,16 @@
       const thumbUrl = URL.createObjectURL(got.blob);
       const data = String(await readAsDataURL(got.blob)).split(",")[1] || "";
       let id = "";
+      let why = "";
       try {
         const r = await API.post("/api/attach", { files: [{ name: got.name, data: data }] });
         id = ((r && r.images) || [])[0] || "";
+        // 服务端会逐张说清是格式不对、图坏了还是太大——照它的原话显，
+        // 不要一律「没传上去」（那种话只告诉人失败了，没告诉人怎么办）。
+        const bad = ((r && r.failed) || [])[0];
+        if (!id && bad && bad.reason) why = bad.reason;
       } catch (e) {
-        id = "";
+        why = "没连上电脑";
       }
       slot.busy = false;
       slot.name = got.name;
@@ -2006,7 +2011,7 @@
         URL.revokeObjectURL(thumbUrl);
         URL.revokeObjectURL(slot.url);
         slot.url = "";
-        slot.err = "没传上去";
+        slot.err = why || "没传上去";
       }
       renderThumbs();
     }

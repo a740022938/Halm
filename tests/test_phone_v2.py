@@ -163,6 +163,14 @@ ok("images: ids" in app_js, "发送时带 images: ids")
 ok("pendingImgs" in app_js and "renderThumbs" in app_js, "待发图片能移除、能重排")
 ok("imagesBox(imgs, true)" in app_js, "刚发的图用本地地址画，历史用 /file/")
 
+# 上传失败不许再静默（2026-12-31 真机：图一张没到、界面只说「没传上去」、日志一个字没有）。
+# 服务端逐张给原因 + 写日志，手机端照原话显示——两半都得钉住，只改一半等于没改。
+SERVER_PY = (ROOT / "core" / "phone" / "server.py").read_text(encoding="utf-8")
+ok("failed.append" in SERVER_PY, "/api/attach 逐张记下失败原因")
+ok('"failed": failed' in SERVER_PY, "失败清单随响应回给手机端")
+ok("手机上传 %d 张没落盘" in SERVER_PY, "没落盘要在日志里留一笔")
+ok("bad.reason" in app_js, "手机端照服务端的原话显示，不一律「没传上去」")
+
 # 任务页（S9-3 第二刀）：/api/auto 摊成 跑着 / 等你确认 / 结束
 ok('id="taskList"' in page and 'id="taskEmpty"' in page, "任务页有列表容器与空态")
 ok('"/api/auto"' in app_js, "任务页读 /api/auto")
