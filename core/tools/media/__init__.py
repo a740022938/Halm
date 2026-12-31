@@ -17,4 +17,5 @@ DOMAIN = {
     "label": "媒体",
     "caps": ('read', 'write', 'media'),
     "desc": "音视频转换、图片处理、文生图、播放",
+    "scopes": ("media:process", "fs:read", "fs:write"),
 }

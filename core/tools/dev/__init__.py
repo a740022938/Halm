@@ -17,4 +17,5 @@ DOMAIN = {
     "label": "开发",
     "caps": ('read', 'write', 'exec'),
     "desc": "跑 Python 片段、git、命令行、打包 exe",
+    "scopes": ("shell:run", "fs:read", "fs:write", "dev:build"),
 }

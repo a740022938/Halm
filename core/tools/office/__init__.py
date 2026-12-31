@@ -17,4 +17,5 @@ DOMAIN = {
     "label": "办公",
     "caps": ('read', 'write', 'exec', 'office'),
     "desc": "Word/Excel/PPT/PDF、图表、邮件、翻译",
+    "scopes": ("office:edit", "fs:read", "fs:write"),
 }

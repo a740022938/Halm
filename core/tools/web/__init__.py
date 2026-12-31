@@ -17,4 +17,5 @@ DOMAIN = {
     "label": "联网",
     "caps": ('read', 'write', 'net'),
     "desc": "抓网页、搜索、下载、网络请求",
+    "scopes": ("net:fetch", "net:download", "fs:write"),
 }

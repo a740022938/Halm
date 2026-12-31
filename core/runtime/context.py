@@ -153,9 +153,16 @@ class TurnContext:
         if not access and perm is not None:
             access = str(getattr(perm, "access", "") or "")
         act = None if active_groups is None else frozenset(active_groups)
+        # scope 没显式给就按权限快照推（S8-3a：`of_perm` 严格镜像 Perm 的语义，
+        # 所以缺省推导与她等价，永远不会拦掉现在能跑的工具）。入口显式传更窄的
+        # scope 时以它为准——那是将来「子任务降权 / 只读旁观」的落点。
+        sc = frozenset(scope or ())
+        if not sc and perm is not None:
+            from core.tools._framework import scope as _scope
+            sc = _scope.of_perm(perm)
         return cls(sid=str(sid or ""), perm=perm, access=access,
                    unattended=bool(unattended),
-                   scope=frozenset(scope or ()), origin=origin,
+                   scope=sc, origin=origin,
                    extras=dict(extras or {}),
                    tools=ToolState(disabled=disabled, active_groups=act,
                                    deny_groups=deny_groups, settings=settings),

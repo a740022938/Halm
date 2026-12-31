@@ -14,16 +14,24 @@
         "label": "文件",          # 界面上显示的中文名
         "caps": ("read", "write", "delete"),
         "desc": "盘上的东西：列目录、读写、批量、打包、检索",
+        "scopes": ("fs:read", "fs:write", "fs:delete"),   # 本域会用到哪些授权范围（S8-3a）
     }
 
 `caps` 只认 `CAPS` 里那几种（与 `perm.ALLOWED_MODES` 对齐的 read/write/exec，加上 delete/net/ui
 这类「域专属风险位」）。**多写不认识的 → 记账报错**，不静默放过：声明写错了就是写错了。
+
+`scopes` 是**授权范围**（S8-3a，方案 §4.4 的 C 预留）：本域的工具会用到哪几种 scope，
+取值必须在 `core/tools/_framework/scope.py::KINDS` 里。它与 `caps` 不是一回事——
+`caps` 说「这个域能不能写」，`scopes` 说「写的时候以什么名义被授权」，将来要钉到路径
+（`fs:write:path`）时也只有 scope 这一层能承载。可以不写（缺省空集），写了就必须写对。
 
 读声明用 AST，不 import 域包：域包一 import 就会连带装载工具模块（有副作用、慢、还可能抛），
 而 loader 需要「先看契约、再决定装不装」。
 """
 import ast
 from pathlib import Path
+
+from core.tools._framework import scope as _scope
 
 # 权限语义（read/write/exec 与工具注册时的 mode 一一对应；其余是域专属风险位）
 CAPS = ("read", "write", "exec", "delete", "net", "ui", "media", "office", "system", "flow", "memory")
@@ -36,19 +44,24 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent
 class Domain:
     """一个能力域的声明。字段缺省都不许（缺了就是契约没写全）。"""
 
-    def __init__(self, name: str, label: str = "", caps=(), desc: str = "", path: Path = None):
+    def __init__(self, name: str, label: str = "", caps=(), desc: str = "", path: Path = None,
+                 scopes=()):
         self.name = name
         self.label = label
         self.caps = tuple(caps or ())
         self.desc = desc
         self.path = Path(path) if path else None
+        # 本域的授权范围（S8-3a）：空集表示「这个域还没有按 scope 表达过」，
+        # 判定层对空集一律放行（读/写不需要专令牌），不凭空加严。
+        self.scopes = tuple(scopes or ())
 
     def allows(self, mode: str) -> bool:
         """这个域声明自己能不能干 `mode`（read/write/exec）。"""
         return mode in self.caps or (mode in MODE_CAPS and mode in self.caps)
 
     def brief(self) -> dict:
-        return {"name": self.name, "label": self.label, "caps": list(self.caps), "desc": self.desc}
+        return {"name": self.name, "label": self.label, "caps": list(self.caps),
+                "scopes": list(self.scopes), "desc": self.desc}
 
     def __repr__(self):
         return f"<Domain {self.name} caps={','.join(self.caps)}>"
@@ -110,7 +123,17 @@ def load(root: Path = None) -> tuple:
         if not label:
             errors.append(f"{p.name}: 缺 label（界面要显示它）")
             continue
-        out[name] = Domain(name, label, caps, str(data.get("desc") or ""), p)
+        raw_scopes = data.get("scopes") or ()
+        if isinstance(raw_scopes, str):
+            raw_scopes = (raw_scopes,)
+        bad_scope = [s for s in raw_scopes if not _scope.known(s)]
+        if bad_scope:
+            errors.append(
+                f"{p.name}: scopes 里有不认识的授权范围 {bad_scope}"
+                f"（只认 scope.KINDS 里那几种）")
+            continue
+        out[name] = Domain(name, label, caps, str(data.get("desc") or ""), p,
+                           scopes=tuple(raw_scopes))
     return out, errors
 
 

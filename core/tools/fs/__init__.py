@@ -17,4 +17,5 @@ DOMAIN = {
     "label": "文件",
     "caps": ('read', 'write', 'delete'),
     "desc": "列目录、读写编辑、批量、打包、检索",
+    "scopes": ("fs:read", "fs:write", "fs:delete"),
 }

@@ -17,4 +17,5 @@ DOMAIN = {
     "label": "流程",
     "caps": ('read', 'write', 'exec'),
     "desc": "计划、任务、提醒、记忆、批量、提问",
+    "scopes": ("flow:plan", "memory:write"),
 }

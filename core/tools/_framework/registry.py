@@ -20,6 +20,7 @@ from pathlib import Path
 from core.tools._framework.perm import (ACCESS_HINTS, ACCESS_LABELS,
                                         ALLOWED_MODES, Perm)
 from core.tools._framework.perm import WRITE_DENY_HINT as _WRITE_DENY_HINT
+from core.tools._framework import scope as _scope
 from core.tools._framework.validate import validate
 
 REGISTRY: dict = {}
@@ -242,6 +243,11 @@ class Tool:
         if not p.can(self.mode):
             return (f"当前访问权限是「{p.label()}」，"
                     f"不允许 {self.mode} 类操作（{self.name}）")
+        # 授权范围（S8-3a）：这一轮手上有没有这一步要的 scope。缺省推导与 Perm
+        # 等价，所以这里永远不该拦住本来能跑的工具；`scope.ENFORCE` 为假时只记账。
+        why_scope = _scope.check(self, perm=p)
+        if why_scope:
+            return why_scope
         return None
 
 

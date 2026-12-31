@@ -17,4 +17,5 @@ DOMAIN = {
     "label": "桌面操控",
     "caps": ('read', 'write', 'exec'),
     "desc": "截图、找窗口、点按输入、快捷方式",
+    "scopes": ("gui:control", "fs:write"),
 }

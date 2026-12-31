@@ -21,4 +21,5 @@ DOMAIN = {
     "label": "内置浏览",
     "caps": ('read', 'write', 'exec'),
     "desc": "壳自带浏览器：开页、读正文、点、填、跑 JS、截图",
+    "scopes": ("gui:control", "net:fetch", "fs:write"),
 }

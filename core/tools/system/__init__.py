@@ -17,4 +17,5 @@ DOMAIN = {
     "label": "系统",
     "caps": ('read', 'write', 'exec', 'system'),
     "desc": "权限、工具目录、历史、项目、安装卸载",
+    "scopes": ("system:admin", "shell:run", "fs:read", "fs:write"),
 }
