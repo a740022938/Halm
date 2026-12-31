@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "note": "组件清单：安装器只记录用户勾选，应用首次启动时按此表下载。换源只改 urls 一行；分片包的 urls 指向 .parts.json 清单，下载端按清单取片并逐片校验 sha256。",
+  "components": {
+    "webview": {
+      "label": "浏览器内核 WebView2",
+      "size_mb": 663,
+      "target": "engines/webview",
+      "sha256": "",
+      "urls": []
+    },
+    "comfyui": {
+      "label": "出图引擎 ComfyUI",
+      "size_mb": 5731,
+      "target": "engines/comfyui",
+      "sha256": "",
+      "urls": []
+    },
+    "llama": {
+      "label": "本地模型 llama-server",
+      "size_mb": 1381,
+      "target": "engines/llama-server",
+      "sha256": "",
+      "urls": []
+    },
+    "sd": {
+      "label": "SD 出图 sd-server",
+      "size_mb": 1362,
+      "target": "engines/sd-server",
+      "sha256": "",
+      "urls": []
+    },
+    "freedl": {
+      "label": "下载器后端 freedl",
+      "size_mb": 321,
+      "target": "engines/freedl",
+      "sha256": "",
+      "parts": "freedl.parts.json",
+      "urls": [
+        "https://huggingface.co/datasets/a740022938/halm-engines/resolve/main/freedl.parts.json",
+        "https://hf-mirror.com/datasets/a740022938/halm-engines/resolve/main/freedl.parts.json"
+      ]
+    }
+  }
+}

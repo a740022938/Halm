@@ -159,6 +159,7 @@ foreach ($d in $dirs) { New-Item -ItemType Directory -Path (Join-Path $Dist $d) 
 # 两个都必须跟着走，少了下载页就不知道往哪归位。
 Copy-Item -LiteralPath (Join-Path $Root "config\defaults.json") -Destination (Join-Path $Dist "config") -Force
 Copy-Item -LiteralPath (Join-Path $Root "config\models.manifest.json") -Destination (Join-Path $Dist "config") -Force
+Copy-Item -LiteralPath (Join-Path $Root "config\components.manifest.json") -Destination (Join-Path $Dist "config") -Force
 
 # 现役 config.json 里带着加密后的 key 和各服务商地址——测试期直接借来用，
 # 免得打包版一启动是台「空壳」看不出问题。
