@@ -1889,10 +1889,66 @@
     });
   }
 
-  // 手机端只收图片：后缀白名单与 `core/attach.MIME` 对齐（.heic 不在里面——iPhone 直拍
-  // 常是 HEIC，相册里选「照片」一般会转 JPG，真给了 HEIC 就当场说清，别让它静默消失）。
-  const IMG_EXT = /\.(png|jpe?g|webp|gif|bmp)$/i;
+  // 手机端只收图片：后缀白名单在 core/attach.MIME 之外多认 heic/heif——浏览器能解就
+  // 转成 JPEG 再传（iPhone 直拍常是它），解不了就当场说清，别让它静默消失。
+  const IMG_EXT = /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i;
+  const PNG_EXT = /\.(png|gif|bmp)$/i;
   const MAX_ONE = 8 * 1024 * 1024;   // 与 server.py 的 MAX_ATTACH 对齐：单张 8 MB
+  const MAX_SIDE = 2048;             // 长边上限：再大对模型没意义，只让上传变慢
+
+  // 上传前把图规整一遍（2026-12-31 用户提的「png 清晰度最高」）：
+  //   截图 / 图表（png gif bmp）**留 PNG 无损**——文字边缘和细线不该被再压一道；
+  //   照片（jpg webp）留 JPEG q0.92，**不转 PNG**：一张 5 MB 的 JPG 转 PNG 能涨到
+  //     30–40 MB，而清晰度一点也不会回来（JPG 里已经丢掉的细节变不回去），传得慢还占盘；
+  //   HEIC 交给浏览器解成 JPEG。
+  // 只有「长边超限」或「格式该换」才重画，其余原样发，一次画质都不多损失。
+  function decodeImage(f) {
+    return new Promise(function (res, rej) {
+      const url = URL.createObjectURL(f);
+      const img = new Image();
+      img.onload = function () { res({ img: img, url: url }); };
+      img.onerror = function () { URL.revokeObjectURL(url); rej(new Error("read")); };
+      img.src = url;
+    });
+  }
+
+  async function normalize(f) {
+    const name = String(f.name || "");
+    const wantPng = PNG_EXT.test(name) || !/\.(jpe?g|webp|heic|heif)$/i.test(name);
+    let got;
+    try {
+      got = await decodeImage(f);
+    } catch (e) {
+      return { err: "这张读不出来" };
+    }
+    const img = got.img;
+    const w = img.naturalWidth || img.width || 0;
+    const h = img.naturalHeight || img.height || 0;
+    const scale = (w && h) ? Math.min(1, MAX_SIDE / Math.max(w, h)) : 1;
+    // 够小、够清晰、后缀本来就是这一类（png 留 png、照片留 jpg）——原样发，不重画
+    const sameKind = wantPng ? /\.png$/i.test(name) : /\.jpe?g$/i.test(name);
+    if (scale === 1 && f.size <= MAX_ONE && (sameKind || /\.gif$/i.test(name))) {
+      URL.revokeObjectURL(got.url);
+      return { blob: f, name: name };
+    }
+    const cv = document.createElement("canvas");
+    cv.width = Math.max(1, Math.round(w * scale));
+    cv.height = Math.max(1, Math.round(h * scale));
+    const cx = cv.getContext("2d");
+    if (!cx) {
+      URL.revokeObjectURL(got.url);
+      return { blob: f, name: name };
+    }
+    cx.drawImage(img, 0, 0, cv.width, cv.height);
+    URL.revokeObjectURL(got.url);
+    const type = wantPng ? "image/png" : "image/jpeg";
+    const blob = await new Promise(function (res) {
+      cv.toBlob(res, type, wantPng ? undefined : 0.92);
+    });
+    if (!blob) return { blob: f, name: name };
+    const base = name.replace(/\.[^.]+$/, "") || "图片";
+    return { blob: blob, name: base + (wantPng ? ".png" : ".jpg") };
+  }
 
   async function pickFiles(files) {
     const list = Array.prototype.slice.call(files || []).slice(0, MAX_IMGS);
@@ -1909,32 +1965,48 @@
       const f = list[i];
       const slot = slots[i];
       if (!IMG_EXT.test(f.name || "")) {
+        URL.revokeObjectURL(slot.url);
+        slot.url = "";
         slot.busy = false;
         slot.err = "不是图片";
         renderThumbs();
         continue;
       }
-      if (f.size > MAX_ONE) {
+      const got = await normalize(f);
+      if (got.err) {
+        URL.revokeObjectURL(slot.url);
+        slot.url = "";
         slot.busy = false;
-        slot.err = Math.max(1, Math.round(f.size / 1048576)) + "MB 太大";
+        slot.err = got.err;
         renderThumbs();
         continue;
       }
-      const data = String(await readAsDataURL(f)).split(",")[1] || "";
+      if (got.blob.size > MAX_ONE) {
+        slot.busy = false;
+        slot.err = Math.max(1, Math.round(got.blob.size / 1048576)) + "MB 太大";
+        renderThumbs();
+        continue;
+      }
+      const thumbUrl = URL.createObjectURL(got.blob);
+      const data = String(await readAsDataURL(got.blob)).split(",")[1] || "";
       let id = "";
       try {
-        const r = await API.post("/api/attach", { files: [{ name: f.name, data: data }] });
+        const r = await API.post("/api/attach", { files: [{ name: got.name, data: data }] });
         id = ((r && r.images) || [])[0] || "";
       } catch (e) {
         id = "";
       }
       slot.busy = false;
+      slot.name = got.name;
       if (id) {
         slot.id = id;
+        URL.revokeObjectURL(slot.url);
+        slot.url = thumbUrl;   // 缩略图换成规整后那份：看到的就是真发出去的那张
       } else {
-        slot.err = "没传上去";
+        URL.revokeObjectURL(thumbUrl);
         URL.revokeObjectURL(slot.url);
         slot.url = "";
+        slot.err = "没传上去";
       }
       renderThumbs();
     }
