@@ -307,6 +307,133 @@ body {
   line-height: 20px;
 }
 
+/* ── 胶囊条：思考 / 角色 / 模型（S9-7d，跟桌面底栏同一口径）────
+   三颗横排、超宽能横滑；值用粗一档的字，一眼看到现在是什么档。
+   颜色只准走 var(--c-*)，本文件不许出现颜色字面量（test_phone_v2 会拦）。 */
+
+.chips {
+  display: flex;
+  gap: var(--sp-xs);
+  padding: var(--sp-xs) 0 var(--sp-sm);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.chips::-webkit-scrollbar { display: none; }
+
+.chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-xs);
+  max-width: 46vw;
+  padding: 5px var(--sp-sm);
+  border: 1px solid var(--c-border);
+  border-radius: 999px;
+  background: var(--c-panel);
+  color: var(--c-ghost-fg);
+  font-family: inherit;
+  font-size: var(--fs-label);
+  cursor: pointer;
+}
+.chip-k { color: var(--c-muted); flex: 0 0 auto; }
+.chip-v {
+  color: var(--c-fg);
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chip:active { background: var(--c-ghost-hover); }
+/* 现在是「关」的胶囊：值退成灰字，剩下的用颜色说话，不加新色 */
+.chip.off .chip-v { color: var(--c-muted); font-weight: 400; }
+
+/* ── 底部抽屉：点胶囊挑一项 ──────────────────────────── */
+
+.sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.sheet[hidden] { display: none; }
+
+.sheet-mask {
+  position: absolute;
+  inset: 0;
+  background: var(--c-cover-bg);
+  opacity: .55;
+}
+
+.sheet-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-height: 72%;
+  padding: var(--sp-md) var(--sp-md) calc(var(--sp-md) + env(safe-area-inset-bottom));
+  background: var(--c-panel);
+  border-top: 1px solid var(--c-border);
+  border-radius: var(--r-dialog) var(--r-dialog) 0 0;
+}
+
+.sheet-t { font-size: var(--fs-body); font-weight: 600; }
+.sheet-s {
+  font-size: var(--fs-note);
+  color: var(--c-muted);
+  line-height: 1.6;
+  margin: var(--sp-xs) 0 0;
+}
+.sheet-s[hidden] { display: none; }
+
+.sheet-list {
+  display: grid;
+  gap: var(--sp-xs);
+  margin: var(--sp-sm) 0 0;
+  overflow-y: auto;
+}
+
+.sheet-sec {
+  font-size: var(--fs-note);
+  color: var(--c-muted);
+  padding: var(--sp-xs) 0 0;
+}
+
+.sheet-item {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  padding: var(--sp-sm) var(--sp-md);
+  border: 1px solid var(--c-card-border);
+  border-radius: var(--r-input);
+  background: var(--c-card-bg);
+  color: var(--c-fg);
+  font-family: inherit;
+  font-size: var(--fs-body);
+  cursor: pointer;
+}
+.sheet-item.on {
+  border-color: var(--c-accent);
+  background: var(--c-accent-soft);
+}
+.si-t { font-weight: 600; }
+.si-s { font-size: var(--fs-note); color: var(--c-muted); line-height: 1.5; }
+
+.sheet-cancel {
+  flex: 0 0 auto;
+  margin: var(--sp-sm) 0 0;
+  padding: var(--sp-sm) 0;
+  border: 0;
+  border-radius: var(--r-input);
+  background: var(--c-ghost-bg);
+  color: var(--c-ghost-fg);
+  font-family: inherit;
+  font-size: var(--fs-label);
+  cursor: pointer;
+}
+
 .composer {
   display: flex;
   align-items: flex-end;

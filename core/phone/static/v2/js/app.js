@@ -521,6 +521,196 @@
     });
   }
 
+  // ══ 胶囊条：思考 / 角色 / 模型（S9-7d）═══════════════════
+  //
+  // 桌面底栏那三颗的口径在这里落一份，但**档位集合、中文名都由后端给**
+  // （`/api/state` 的 think_items / effort），手机不重抄一份对照表：
+  // 后端 think.py 哪天加一档，这里跟着长，不会画成老五档。
+  //
+  // 三个动作都不改「已经在跑的那一轮」，只改下一句；所以回执里都写「下一句起」。
+  // 服务商/模型在跑着的时候后端会挡（409），照着它的 error 原话弹给人。
+
+  let chipCache = { settings: {}, personas: [] };
+  const TIER_LABEL = { off: "关闭", auto: "自动", on: "开", low: "低", medium: "中", high: "高" };
+
+  function tierShown(tier, effort) {
+    const t = tier || "off";
+    // 认 effort 的模型才有低/中/高；在老档位上选了「高」再切到三档模型，
+    // 真实发生的是「开」——界面上就照实显示「开」，不假装还有个高。
+    if (!effort && (t === "low" || t === "medium" || t === "high")) return "开";
+    return TIER_LABEL[t] || t;
+  }
+
+  function personaName(key) {
+    const list = chipCache.personas || [];
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] && list[i].key === key) return list[i].name || key;
+    }
+    return key || "通用助理";
+  }
+
+  function paintChips(s) {
+    const st = (s && s.settings) || {};
+    chipCache = { settings: st, personas: (s && s.personas) || [] };
+    const tv = $("chipThinkV");
+    if (tv) {
+      tv.textContent = "· " + tierShown(st.think, !!st.effort);
+      const b = $("chipThink");
+      if (b) b.classList.toggle("off", !st.think || st.think === "off");
+    }
+    const rv = $("chipRoleV");
+    if (rv) {
+      rv.textContent = "· " + personaName(st.persona);
+      const b = $("chipRole");
+      // 「无角色」那颗的 key 是 none：灰着，一眼看出这轮没挂协议
+      if (b) b.classList.toggle("off", !st.persona || st.persona === "none");
+    }
+    const mv = $("chipModelV");
+    if (mv) mv.textContent = "· " + (st.model || "—");
+  }
+
+  // ── 底部抽屉 ─────────────────────────────────────────────
+  // groups: [{ title?, items: [{ key, label, desc?, on?, pick }] }]
+  function closeSheet() {
+    const wrap = $("sheet");
+    if (wrap) wrap.hidden = true;
+  }
+
+  function openSheet(title, groups, note) {
+    const wrap = $("sheet");
+    const list = $("sheetList");
+    if (!wrap || !list) return;
+    const t = $("sheetTitle");
+    if (t) t.textContent = title || "";
+    const n = $("sheetNote");
+    if (n) {
+      n.textContent = note || "";
+      n.hidden = !note;
+    }
+    list.innerHTML = "";
+    (groups || []).forEach(function (g) {
+      if (g.title) list.appendChild(el("div", "sheet-sec", g.title));
+      (g.items || []).forEach(function (it) {
+        const b = el("button", "sheet-item" + (it.on ? " on" : ""));
+        b.type = "button";
+        b.appendChild(el("span", "si-t", it.label || it.key || ""));
+        if (it.desc) b.appendChild(el("span", "si-s", it.desc));
+        b.addEventListener("click", function () {
+          closeSheet();
+          if (it.pick) it.pick(it);
+        });
+        list.appendChild(b);
+      });
+    });
+    wrap.hidden = false;
+  }
+
+  async function chipThink(key) {
+    try {
+      await API.post("/api/thinking", { value: key });
+      toast("思考 · " + (TIER_LABEL[key] || key) + "（下一句起）");
+      await refreshState();
+    } catch (e) {
+      toast((e && e.message) || "这一档没改成");
+    }
+  }
+
+  async function chipPersona(key) {
+    try {
+      const r = await API.post("/api/persona", { key: key });
+      toast("角色 · " + ((r && r.name) || key) + "（下一句起）");
+      if (r && r.busy) toast("这一轮已经开跑，改的是下一句用的协议");
+      await refreshState();
+    } catch (e) {
+      toast((e && e.message) || "这一档没改成");
+    }
+  }
+
+  async function chipModel(model) {
+    try {
+      await API.post("/api/switch-model", { model: model });
+      toast("模型 · " + model);
+      await refreshState();
+    } catch (e) {
+      toast((e && e.message) || "没切成");
+    }
+  }
+
+  async function chipProvider(name) {
+    try {
+      await API.post("/api/switch-provider", { name: name });
+      toast("服务商 · " + name);
+      await refreshState();
+    } catch (e) {
+      toast((e && e.message) || "没切成");
+    }
+  }
+
+  function bindChips() {
+    const t = $("chipThink");
+    const r = $("chipRole");
+    const m = $("chipModel");
+    const mask = $("sheetMask");
+    const cancel = $("sheetCancel");
+    if (mask) mask.addEventListener("click", closeSheet);
+    if (cancel) cancel.addEventListener("click", closeSheet);
+
+    if (t) {
+      t.addEventListener("click", function () {
+        const st = chipCache.settings || {};
+        const items = (st.think_items || []).map(function (it) {
+          return {
+            key: it.key, label: it.label, on: it.key === st.think,
+            pick: function (x) { chipThink(x.key); },
+          };
+        });
+        openSheet("思考用多少力", [{ items: items }],
+          st.effort
+            ? "越高想得越细，也越费额度；「自动」是不发这个字段、交给模型自己判断"
+            : "这家模型只认开关：关闭 / 自动 / 开。认 reasoning_effort 的模型才多出低中高");
+      });
+    }
+
+    if (r) {
+      r.addEventListener("click", function () {
+        const st = chipCache.settings || {};
+        const items = (chipCache.personas || []).map(function (p) {
+          return {
+            key: p.key, label: p.name, desc: p.hint || "",
+            on: p.key === st.persona,
+            pick: function (x) { chipPersona(x.key); },
+          };
+        });
+        openSheet("这一场按哪档干活", [{ items: items }],
+          "只改干活的路数（改哪些文件、先验证还是先动手），不改模型、不改工具组");
+      });
+    }
+
+    if (m) {
+      m.addEventListener("click", function () {
+        const st = chipCache.settings || {};
+        const provs = (st.providers || []).map(function (p) {
+          return {
+            key: p.name, label: p.label || p.name,
+            desc: (p.model || "") + (p.active ? " · 正在用" : ""),
+            on: !!p.active,
+            pick: function (x) { chipProvider(x.key); },
+          };
+        });
+        const models = (st.models || []).map(function (mm) {
+          return {
+            key: mm, label: mm, on: mm === st.model,
+            pick: function (x) { chipModel(x.key); },
+          };
+        });
+        const groups = [];
+        if (provs.length > 1) groups.push({ title: "服务商", items: provs });
+        groups.push({ title: "模型（" + (st.label || st.provider || "") + "）", items: models });
+        openSheet("换模型", groups, "改这里就是换后面每一句要算的脑子；跑着的时候换不了，等它说完");
+      });
+    }
+  }
+
   function paintState(s) {
     const wait = Number(s && s.pending_count) || 0;
     const run = Number(s && s.running_count) || 0;
@@ -539,6 +729,8 @@
       host.textContent = bits.length ? bits.join(" · ") : "还没读到";
     }
     paintSessions(s && s.sessions);
+    // 关心三类活法的那三颗胶囊：跟 /api/state 一次下发的数据同源，不多打一趟
+    paintChips(s);
   }
 
   // ══ 对话流 ═══════════════════════════════════════════════
@@ -1200,6 +1392,7 @@
     if (goalBtn) goalBtn.addEventListener("click", dispatchGoal);
     const newBtn = $("newSess");
     if (newBtn) newBtn.addEventListener("click", newSession);
+    bindChips();
 
     const s = await refreshState();
     const since = (s && s.seq) || 0;

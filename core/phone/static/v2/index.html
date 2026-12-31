@@ -112,6 +112,13 @@
   <footer class="foot">
     <!-- 待发图片：选了图先在这儿排一排，能单张移除，发送时一起走 -->
     <div class="thumbs" id="thumbs" hidden></div>
+    <!-- 胶囊条：跟桌面底栏同一口径的三颗——思考用多少力、按哪档角色干活、换模型。
+         手机屏窄，点开是底部抽屉，不占对话页。 -->
+    <div class="chips" id="chips">
+      <button class="chip" id="chipThink" type="button"><span class="chip-k">思考</span><span class="chip-v" id="chipThinkV">· 关闭</span></button>
+      <button class="chip" id="chipRole" type="button"><span class="chip-k">角色</span><span class="chip-v" id="chipRoleV">· 通用助理</span></button>
+      <button class="chip" id="chipModel" type="button"><span class="chip-k">模型</span><span class="chip-v" id="chipModelV">· —</span></button>
+    </div>
     <input type="file" id="file" accept="image/*" multiple hidden>
     <div class="composer">
       <button class="icon-btn" id="attach" title="添加图片" aria-label="添加图片">＋</button>
@@ -126,6 +133,17 @@
       <button class="tab" data-tab="me"><span class="ti" aria-hidden="true">◎</span>我的</button>
     </nav>
   </footer>
+  <!-- 底部抽屉：点胶囊从这儿挑。放在 .app 里面（不是 body 下），
+       这样键盘弹起时它跟着「看得见的那一块」一起缩，不会被键盘压住。 -->
+  <div class="sheet" id="sheet" hidden>
+    <div class="sheet-mask" id="sheetMask"></div>
+    <div class="sheet-body">
+      <div class="sheet-t" id="sheetTitle"></div>
+      <div class="sheet-s" id="sheetNote" hidden></div>
+      <div class="sheet-list" id="sheetList"></div>
+      <button class="sheet-cancel" id="sheetCancel" type="button">取消</button>
+    </div>
+  </div>
 
 </div>
 

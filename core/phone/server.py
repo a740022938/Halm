@@ -475,7 +475,10 @@ class _Handler(BaseHTTPRequestHandler):
                 "busy": r.busy,
                 "history": self._phone()._wrap_history(r.history()),
                 "settings": r.current(),
-                "personas": personas.items(),
+                # 只给手机要的那三样（key / 名字 / 一句话）。rules 是给内核拼 prompt 用的
+                # 长文本，手机每次刷新都跟着下发纯属白花流量与解析时间。
+                "personas": [{"key": p["key"], "name": p["name"], "hint": p["hint"]}
+                             for p in personas.items()],
                 "session": r.current_session(),
                 "sessions": r.list_sessions(),
                 # 态势带要的两个数：几件等着人点、几件正在干（口径见 RemoteAgent）

@@ -590,6 +590,10 @@ class RemoteAgent:
     def current(self) -> dict:
         """当前服务商/模型/地址/Key/思考 + 角色 + 忙碌态，给前端设置面板回填。"""
         act = config.active(self.cfg)
+        tier = think.tier_of(self.cfg)
+        # 这一家这个模型认不认 `reasoning_effort`（能力位，见 config.CAPS_DEFAULT）。
+        # 手机上那颗思考胶囊要靠它决定画三档还是五档——不能自己猜。
+        effort = bool(config.model_caps(self.cfg).get("effort"))
         return {
             "provider": act["name"],
             "label": act["label"],
@@ -603,9 +607,13 @@ class RemoteAgent:
             "request_timeout": act["request_timeout"],
             # 档位是新的真相（off/auto/on/low/medium/high），`thinking` 那个三态
             # 保留给还没改的老页：on→True / off→False / 其余→"auto"。
-            "think": think.tier_of(self.cfg),
-            "thinking": (None if think.tier_of(self.cfg) == "auto"
-                         else think.wants_think(think.tier_of(self.cfg))),
+            "think": tier,
+            "effort": effort,
+            # 这一家该显示哪几档，连中文名一起给——手机不重抄一份对照表，
+            # 免得 core/think.py 加一档、手机还画老五档。
+            "think_items": [{"key": k, "label": lab}
+                            for k, lab in think.items(effort)],
+            "thinking": (None if tier == "auto" else think.wants_think(tier)),
             "persona": self.persona(),
             "providers": self.providers(),
             "busy": self._busy,
