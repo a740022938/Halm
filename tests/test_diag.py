@@ -146,6 +146,31 @@ ok("只带最后" in got, "超长文件带一行截断标注")
 ok(got.rstrip().endswith("尾"), "带的是尾部，不是开头")
 ok(len(got.encode("utf-8")) < 2500, "没把整个文件塞进来")
 
+print("\n── 正文脱敏（#7）──")
+ok(diag._short("C:\\Users\\a\\b.txt") == "C:\\Users\\a\\b.txt", "短值原样：路径留着")
+_talk = "这是一段很长的对话内容" * 6
+ok("…（共 %d 字）" % len(_talk) in diag._short(_talk), "长值截断并标明原本多少字")
+ok(_talk not in diag._short(_talk), "长值的内容本身没跟着走")
+
+_big = "Get-ChildItem " + "x" * 200
+_line = ('[06:16:03] [exec] run_shell OK kind=ok 0.42s out=2312B '
+         'args={"command": "%s", "timeout": 30, "api_key": "sk-abcdef123456"}' % _big)
+_out = diag.scrub_line(_line)
+ok("Get-ChildItem" in _out, "参数开头留着（一眼认得出干了什么）")
+ok("xxxxxxxxxxxxxxxxxxxx" not in _out, "长参数正文没跟着走")
+ok("共 %d 字" % len(_big) in _out, "长参数标了总字数")
+ok('"timeout": 30' in _out, "数字参数原样")
+ok('"command"' in _out, "键名一个不少")
+ok("sk-abcdef123456" not in _out, "args 里的密钥也打码了")
+ok("run_shell OK" in _out, "行首的工具账没被破坏")
+
+_out2 = diag.scrub_line('[1] [exec] x args={"command": "带裸\n换行"}')
+ok("解不开" in _out2 and "整段不带" in _out2, "解不开的参数整段省略，但说明原因")
+
+ok("诊断包已截断" in diag.scrub_line("y" * 5000), "超长行带截断标注")
+_plain = "[01:35:02] engine sd-server 起 gen=1 ok=True 716.5ms"
+ok(diag.scrub_line(_plain) == _plain, "没有 args 的行原样（排障价值不砍）")
+
 print("\n── 打包 ──")
 fake_root = TMP / "shell"
 (fake_root / "var" / "log" / "trace").mkdir(parents=True, exist_ok=True)
@@ -163,6 +188,12 @@ config.load = lambda: {
     "providers": {"local": {"api_key": "sk-should-not-leak", "base_url": "https://ok"}},
     "model": "qwen3",
 }
+# 往真日志目录塞一行"带正文"的工具账：要验的是 collect 洗没洗，不是 scrub 单测
+_dirty = today_log()
+_dirty.parent.mkdir(parents=True, exist_ok=True)
+with _dirty.open("a", encoding="utf-8") as f:
+    f.write('[test] [exec] demo args={"command": "%s", "n": 1}\n' % ("正文" * 100))
+_disk_before = _dirty.read_text(encoding="utf-8")
 try:
     items = diag.collect()
     ok("README.txt" in items, "包里有说明")
@@ -177,6 +208,12 @@ try:
     ok("logs/" in "".join(items.keys()), "带上了日志")
     ok(any(k.startswith("obs/") for k in items), "带上了观测账")
     ok(any(k.startswith("obs/trace/") for k in items), "带上了最近会话流水")
+
+    _box = "".join(v.decode("utf-8", "replace") for k, v in items.items() if k.startswith("logs/"))
+    ok(("正文" * 100) not in _box, "日志正文里的长内容没进包")
+    ok("共 200 字" in _box, "但长度进了包（知道它塞了多大一坨）")
+    ok('"n": 1' in _box, "短参数照旧带走了")
+    ok(_dirty.read_text(encoding="utf-8") == _disk_before, "盘上那份日志一个字节没动")
 
     out_dir = TMP / "out"
     zip_path = diag.export(out_dir)
