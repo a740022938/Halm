@@ -56,6 +56,19 @@ $Makensis = "E:\AI\tools\NSIS\nsis-3.10\makensis.exe"
 function Step($m) { Write-Host ""; Write-Host "== $m ==" -ForegroundColor Cyan }
 function Die($m)  { Write-Host ""; Write-Host "!! $m" -ForegroundColor Red; exit 1 }
 
+# 推 ref 也要能重来。2027-01-01 发 1.1.3 时，包都编好了（100.4 MB、sha 已算出），
+# 就卡在 `git push origin refs/tags/vX` 一句上——GitHub 连接抽风是全链路的，
+# 光给上传步加锁没用，推代码/tag 一样会断。所以推也走重试。
+function Push-Ref($ref, $n = 8) {
+    for ($i = 1; $i -le $n; $i++) {
+        git push origin $ref 2>&1 | Out-Null
+        if ($LASTEXITCODE -eq 0) { return $true }
+        Write-Host ("    推 {0} 第 {1} 次没成，等 8 秒再试" -f $ref, $i) -ForegroundColor Yellow
+        Start-Sleep -Seconds 8
+    }
+    return $false
+}
+
 # ---------------------------------------------------------------- 1. 前置检查
 Step "前置检查"
 
@@ -68,7 +81,10 @@ if ($dirty.Count -gt 0) {
 
 if (-not (Test-Path -LiteralPath $Makensis)) { Die "找不到 makensis：$Makensis" }
 
-if (@(git tag --list "v$Ver").Count -gt 0) { Die "tag v$Ver 已存在，版本号不能复用" }
+# 只拦「远程已有」：本地留着 tag、远程没有，那是上次推到一半断了，属于可续跑的情形。
+# （网络不通时 ls-remote 也会返回空 → 当作没占用，真占用了后面推 tag 会撞回来，不吃亏。）
+$remoteTag = @(git ls-remote --tags origin "refs/tags/v$Ver" 2>$null)
+if ($remoteTag.Count -gt 0) { Die "远程 tag v$Ver 已存在，版本号不能复用（要改用新版本号）" }
 
 if ($Notes -and -not (Test-Path -LiteralPath $Notes)) { Die "说明文件不存在：$Notes" }
 
@@ -84,27 +100,36 @@ if ($DryRun) {
 Step "改版本号 → $Ver"
 
 $py = [IO.File]::ReadAllText($CfgPy)
-$py2 = [regex]::Replace($py, 'APP_VERSION\s*=\s*".*?"', "APP_VERSION = `"$Ver`"")
-if ($py2 -eq $py) { Die "config.py 里没找到 APP_VERSION" }
-# config.py 原本无 BOM：保持无 BOM，别让一次发版把首行搞成不可见的 BOM 开头
-[IO.File]::WriteAllText($CfgPy, $py2, (New-Object System.Text.UTF8Encoding($false)))
+$curPy = [regex]::Match($py, 'APP_VERSION\s*=\s*"(.*?)"')
+if (-not $curPy.Success) { Die "config.py 里没找到 APP_VERSION" }
 
 # 变压器名：PowerShell 变量名大小写不敏感，$Nsi 和 $nsi 是同一个变量。
 # 以前这里写成 $nsi = ReadAllText($Nsi)，读完全文就把路径覆盖了，
 # 下一行 WriteAllText 收到的是整篇 .nsi 正文，报「文件名、目录名或卷标语法不正确」。
 $nsiText = [IO.File]::ReadAllText($Nsi)
-$nsi2 = [regex]::Replace($nsiText, '!define\s+APP_VER\s+".*?"', "!define APP_VER   `"$Ver`"")
-if ($nsi2 -eq $nsiText) { Die "installer.nsi 里没找到 APP_VER" }
-# .nsi 必须 UTF-8 带 BOM，否则 makensis 报 Bad text encoding —— 这个坑踩过
-[IO.File]::WriteAllText($Nsi, $nsi2, (New-Object System.Text.UTF8Encoding($true)))
+$curNsi = [regex]::Match($nsiText, '!define\s+APP_VER\s+".*?"')
+if (-not $curNsi.Success) { Die "installer.nsi 里没找到 APP_VER" }
 
-Write-Host "  config.py → $Ver" -ForegroundColor DarkGray
-Write-Host "  installer.nsi → $Ver（BOM 保留）" -ForegroundColor DarkGray
+if ($curPy.Groups[1].Value -eq $Ver) {
+    # 续跑：上次跑到一半断在推 tag / 上传，版本号早就是目标值了，别再提交一遍空的 bump
+    Write-Host "  版本号已经是 $Ver（续跑），跳过改版本与提交" -ForegroundColor Yellow
+} else {
+    $py2 = [regex]::Replace($py, 'APP_VERSION\s*=\s*".*?"', "APP_VERSION = `"$Ver`"")
+    # config.py 原本无 BOM：保持无 BOM，别让一次发版把首行搞成不可见的 BOM 开头
+    [IO.File]::WriteAllText($CfgPy, $py2, (New-Object System.Text.UTF8Encoding($false)))
 
-git add "core/infra/config.py" "packaging/installer.nsi"
-git commit -q -m "chore(release): bump version to $Ver"
-if ($LASTEXITCODE -ne 0) { Die "提交版本号失败" }
-Write-Host "  已提交 $(git log --oneline -1)" -ForegroundColor DarkGray
+    $nsi2 = [regex]::Replace($nsiText, '!define\s+APP_VER\s+".*?"', "!define APP_VER   `"$Ver`"")
+    # .nsi 必须 UTF-8 带 BOM，否则 makensis 报 Bad text encoding —— 这个坑踩过
+    [IO.File]::WriteAllText($Nsi, $nsi2, (New-Object System.Text.UTF8Encoding($true)))
+
+    Write-Host "  config.py → $Ver" -ForegroundColor DarkGray
+    Write-Host "  installer.nsi → $Ver（BOM 保留）" -ForegroundColor DarkGray
+
+    git add "core/infra/config.py" "packaging/installer.nsi"
+    git commit -q -m "chore(release): bump version to $Ver"
+    if ($LASTEXITCODE -ne 0) { Die "提交版本号失败" }
+    Write-Host "  已提交 $(git log --oneline -1)" -ForegroundColor DarkGray
+}
 
 # ---------------------------------------------------------------- 3. 打包
 if ($SkipBuild) {
@@ -142,11 +167,13 @@ Write-Host "  说明 $($body.Length) 字符" -ForegroundColor DarkGray
 
 # ---------------------------------------------------------------- 6. 打 tag 推送
 Step "打 tag v$Ver 并推送"
-git tag -a "v$Ver" -m "Halm v$Ver"
-git push origin HEAD 2>&1 | Out-Null
-git push origin HEAD:main 2>&1 | Out-Null
-git push origin "refs/tags/v$Ver" 2>&1 | Out-Null
-if ($LASTEXITCODE -ne 0) { Die "推送 tag 失败" }
+# 本地已有同一个 tag 就复用（续跑），不重复打
+if (@(git tag --list "v$Ver").Count -eq 0) {
+    git tag -a "v$Ver" -m "Halm v$Ver"
+}
+foreach ($ref in @("HEAD", "HEAD:main", "refs/tags/v$Ver")) {
+    if (-not (Push-Ref $ref)) { Die "推送 $ref 连试 8 次都没成——网络稳住后重跑同一条命令即可续" }
+}
 Write-Host "  tag 已推（feature + main + tag）" -ForegroundColor DarkGray
 
 # ---------------------------------------------------------------- 7. 建 Release + 传包
@@ -165,9 +192,16 @@ $payload = @{
     prerelease = $false
 } | ConvertTo-Json -Depth 3
 
-$rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases" -Method Post -Headers $h `
-       -Body ([Text.Encoding]::UTF8.GetBytes($payload)) -ContentType "application/json; charset=utf-8" -TimeoutSec 90
-Write-Host "  Release: $($rel.html_url)" -ForegroundColor DarkGray
+# 同 tag 的 Release 已经建过（上次断在上传）就复用，别建出两个抢同一个 tag
+$rel = $null
+try {
+    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/tags/v$Ver" -Headers $h -TimeoutSec 60
+    Write-Host "  复用已有 Release（续跑）：$($rel.html_url)" -ForegroundColor Yellow
+} catch {
+    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases" -Method Post -Headers $h `
+           -Body ([Text.Encoding]::UTF8.GetBytes($payload)) -ContentType "application/json; charset=utf-8" -TimeoutSec 90
+    Write-Host "  Release: $($rel.html_url)" -ForegroundColor DarkGray
+}
 
 $up = "https://uploads.github.com/repos/$Repo/releases/$($rel.id)/assets?name=$ExeName"
 # 上传不留单次机会：100 MB 单发实测会在 260 s 上下被对端掐掉（curl 56 Recv failure），
