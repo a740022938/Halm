@@ -243,6 +243,24 @@ for cls in (".eng", ".eng-h", ".edot", ".edot.ok", ".edot.loading",
             ".edot.error", ".edot.other", ".eng-t", ".eng-s", ".eng-d", ".eng-a"):
     ok(cls in css, f"app.css 有 {cls}")
 
+# 删会话 + 朗读（S9-8b）
+ok('"/api/session/delete"' in app_js, "删会话走 /api/session/delete")
+ok("srow-del" in app_js and "armed" in app_js,
+   "删是不可逆的：同一颗钮点两次才真删（第一次变「删?」）")
+ok("ev.stopPropagation()" in app_js and "delBtn" in app_js,
+   "点 × 不会顺带把会话切过去")
+ok("clearTimeout(timer)" in app_js, "三秒内没再点就自己复位")
+ok("await refreshState()" in app_js, "删的可能就是当前那条，删完整份重读")
+ok('"/api/tts"' in app_js, "朗读走 /api/tts")
+ok("TTS_MAX" in app_js and "text.slice(0, TTS_MAX)" in app_js,
+   "长段落截断（手机上不该替人决定念多久）")
+ok("stopTTS" in app_js and "new Audio(" in app_js, "念着的能停，换了条先停旧的")
+ok('"/file/" + encodeURIComponent(f)' in app_js, "音频按文件票取（/file/<票>）")
+ok("ttsButton(col)" in app_js and "ttsButton(curMsg" in app_js,
+   "历史和刚跑完那一轮都有「听」")
+for cls in (".srow-main", ".srow.on .srow-main", ".srow-del", ".srow-del.armed", ".listen", ".listen.on"):
+    ok(cls in css, f"app.css 有 {cls}")
+
 print()
 print(f"手机端 v2 形状测试：{PASS} 通过 / {FAIL} 失败")
 if FAIL:

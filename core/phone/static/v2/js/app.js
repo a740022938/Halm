@@ -456,8 +456,9 @@
     }
     rows.forEach(function (r) {
       const on = r.id === histSession;
-      const row = el("button", "srow" + (on ? " on" : ""));
-      row.type = "button";
+      const row = el("div", "srow" + (on ? " on" : ""));
+      const main = el("button", "srow-main");
+      main.type = "button";
       const t = el("span", "srow-t");
       t.textContent = r.title || r.id;
       const s = el("span", "srow-s");
@@ -466,12 +467,14 @@
       if (r.updated) bits.push(agoText(r.updated));
       bits.push(on ? "正在聊" : "点一下切过去");
       s.textContent = bits.join(" · ");
-      row.appendChild(t);
-      row.appendChild(s);
-      row.addEventListener("click", function () {
+      main.appendChild(t);
+      main.appendChild(s);
+      main.addEventListener("click", function () {
         if (on) { toast("就是这一条"); return; }
         switchSession(r.id);
       });
+      row.appendChild(main);
+      row.appendChild(delBtn(r));
       box.appendChild(row);
     });
     if (all.length > rows.length) {
@@ -510,6 +513,53 @@
       showTab("chat");
     } catch (e) {
       toast((e && e.message) || "开不了");
+    }
+  }
+
+  // ── 删一条会话（待修 #24）────────────────────────────────
+  //
+  // 手机上一直只能切不能删。删是不可逆的，所以照桌面右栏任务那套「同一颗钮点两次」
+  // 来做：第一次变成红「删?」，三秒内再点一次才真删，走开就自己复位——
+  // 比弹一个系统 confirm 强的地方是不挡屏，也不会误认成「这是浏览器在问」。
+  function delBtn(r) {
+    const b = el("button", "srow-del");
+    b.type = "button";
+    b.textContent = "×";
+    b.title = "删掉这一条";
+    let timer = 0;
+    const reset = function () {
+      b.dataset.armed = "";
+      b.textContent = "×";
+      b.classList.remove("armed");
+      if (timer) { clearTimeout(timer); timer = 0; }
+    };
+    b.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      if (b.dataset.armed !== "1") {
+        b.dataset.armed = "1";
+        b.textContent = "删?";
+        b.classList.add("armed");
+        timer = setTimeout(reset, 3000);
+        return;
+      }
+      reset();
+      dropSession(r);
+    });
+    return b;
+  }
+
+  async function dropSession(r) {
+    try {
+      const res = await API.post("/api/session/delete", { sid: r.id });
+      if (!res || res.ok === false) throw new Error((res && res.error) || "删不掉");
+      sessKey = "";
+      // 删的可能就是当前这条：服务端会当场换一条新的出来，所以整份状态重读最稳
+      histSession = (res.session && res.session.id) || histSession;
+      paintSessions(res.sessions);
+      await refreshState();
+      toast("删了「" + (r.title || "这条") + "」");
+    } catch (e) {
+      toast((e && e.message) || "删不掉");
     }
   }
 
@@ -995,11 +1045,75 @@
     const b = el("div", "bubble");
     b.innerHTML = text ? MD.md(text) : "";
     col.appendChild(b);
+    if (text) ttsButton(col);
     m.appendChild(col);
     feed.appendChild(m);
     if (imgs && imgs.length) feed.appendChild(imagesBox(imgs));
     (arts || []).forEach(artLinkInto(feed));
     scrollEnd(true);
+  }
+
+  // ══ 朗读（S9-8b）═══════════════════════════════════════
+  //
+  // 一段回复配一颗「听」，走 `POST /api/tts`（离线合成，几十字一两秒）拿回文件票，
+  // 再按 `/file/<票>` 放。长段落按 TTS_MAX 截断：整篇念下来人要等，手机不该替人
+  // 决定听多久——截了就明说一句。
+  const TTS_MAX = 600;
+  let ttsAudio = null;
+  let ttsBtn = null;
+
+  function stopTTS() {
+    if (ttsAudio) {
+      try { ttsAudio.pause(); } catch (e) { /* 已经没了就算了 */ }
+      ttsAudio = null;
+    }
+    ttsBtn = null;
+    document.querySelectorAll(".listen").forEach(function (x) {
+      x.textContent = "听";
+      x.classList.remove("on");
+      x.disabled = false;
+    });
+  }
+
+  function ttsButton(col) {
+    const b = el("button", "listen");
+    b.type = "button";
+    b.textContent = "听";
+    b.addEventListener("click", function () { speak(col, b); });
+    col.appendChild(b);
+    return b;
+  }
+
+  async function speak(col, btn) {
+    const bubble = col.querySelector(".bubble");
+    const text = bubble ? (bubble.innerText || bubble.textContent || "").trim() : "";
+    if (!text) { toast("这段没字可念"); return; }
+    // 同一条再点一次就是「停」，别的条点了就先停这一条
+    if (ttsAudio && ttsBtn === btn && !ttsAudio.paused) { stopTTS(); return; }
+    stopTTS();
+    btn.disabled = true;
+    btn.textContent = "合成…";
+    try {
+      const cut = text.length > TTS_MAX;
+      const r = await API.post("/api/tts",
+        { text: cut ? text.slice(0, TTS_MAX) : text, rate: "normal" });
+      const f = r && r.file;
+      if (!f) throw new Error("没拿到音频");
+      const a = new Audio("/file/" + encodeURIComponent(f));
+      ttsAudio = a;
+      ttsBtn = btn;
+      btn.disabled = false;
+      btn.textContent = "停";
+      btn.classList.add("on");
+      a.addEventListener("ended", stopTTS);
+      a.addEventListener("error", function () { stopTTS(); toast("这段放不出来"); });
+      await a.play();
+      if (cut) toast("只念了前 " + TTS_MAX + " 字");
+    } catch (e) {
+      btn.disabled = false;
+      btn.textContent = "听";
+      toast((e && e.message) || "念不出来");
+    }
   }
 
   function ensureRound() {
@@ -1283,6 +1397,8 @@
         curMsg.querySelector(".msg-col").appendChild(meta);
       }
       curBubble.innerHTML = MD.md(curRaw);          // 收尾再画一次，别停在半截
+      // 念的是这一轮正文（不是思考流、不是工具输出），所以按气泡里的字来
+      ttsButton(curMsg.querySelector(".msg-col"));
     }
     resetRound();
     setBusy(false);
