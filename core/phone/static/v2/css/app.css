@@ -155,6 +155,44 @@ body {
   padding: var(--sp-sm) var(--sp-md) calc(var(--sp-xs) + env(safe-area-inset-bottom));
 }
 
+/* 待发图片：选了先排一排，单张能移除，发送时一起走 */
+.thumbs {
+  display: flex;
+  gap: var(--sp-xs);
+  padding: var(--sp-xs) var(--sp-sm) 0;
+  overflow-x: auto;
+}
+.thumbs[hidden] { display: none; }
+.thumb {
+  position: relative;
+  flex: 0 0 auto;
+  width: 54px;
+  height: 54px;
+  border-radius: var(--r-input);
+  overflow: hidden;
+  border: 1px solid var(--c-border);
+}
+.thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.thumb .rm {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 0 0 0 var(--r-chip);
+  background: var(--c-card-bg);
+  color: var(--c-muted);
+  font-size: var(--fs-note);
+  line-height: 20px;
+}
+
 .composer {
   display: flex;
   align-items: flex-end;

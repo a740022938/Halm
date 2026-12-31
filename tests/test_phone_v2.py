@@ -153,6 +153,16 @@ ok("since: since" in app_js, "首次连 /events 带 since")
 ok('"/file/"' in app_js, "图片/附件走 /file/<token>")
 ok("MD.md(" in app_js and "MD.esc(" in app_js, "气泡走 MD 渲染、文本走 MD.esc")
 
+# 发图（S9-3 第一刀）：选图 → 本地预览 → /api/attach 换 id → 发送带 id
+ok('id="file"' in page and 'type="file"' in page, "页面有选图用的 file 输入")
+ok('id="thumbs"' in page, "页面有待发图片条")
+ok('"/api/attach"' in app_js, "app.js 会打 /api/attach")
+ok("readAsDataURL" in app_js, "选好的图读成 data URL")
+ok("createObjectURL" in app_js, "本地预览走 objectURL（不占服务端往返）")
+ok("images: ids" in app_js, "发送时带 images: ids")
+ok("pendingImgs" in app_js and "renderThumbs" in app_js, "待发图片能移除、能重排")
+ok("imagesBox(imgs, true)" in app_js, "刚发的图用本地地址画，历史用 /file/")
+
 md_js = read("js/md.js")
 ok("window.MD" in md_js, "md.js 导出 window.MD")
 ok("function esc(" in md_js, "md.js 自带 esc（先转义再内联）")
@@ -161,7 +171,8 @@ ok("esc(buf.join" in md_js, "代码块内容先 esc 再进 <pre>")
 
 css = read("css/app.css")
 for cls in (".bubble", ".msg.me", ".tool-flow", ".card.q", ".opts", ".opt",
-            ".acts", ".act.primary", ".reason", ".code", ".jump", ".send.stop"):
+            ".acts", ".act.primary", ".reason", ".code", ".jump", ".send.stop",
+            ".thumbs", ".thumb", ".thumb .rm"):
     ok(cls in css, f"app.css 有 {cls}")
 
 print()

@@ -12,6 +12,7 @@
   const sendBtn = $("send");
   const stopBtn = $("stop");
   const jumpBtn = $("jump");
+  const thumbs = $("thumbs");
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -204,7 +205,7 @@
     hideEmpty();
     const m = el("div", "msg me");
     const col = el("div", "msg-col");
-    if (imgs && imgs.length) col.appendChild(imagesBox(imgs));
+    if (imgs && imgs.length) col.appendChild(imagesBox(imgs, true));
     if (text) {
       const b = el("div", "bubble");
       b.textContent = text;
@@ -305,10 +306,12 @@
     scrollEnd(false);
   }
 
-  function imagesBox(toks) {
+  // local=true 时传进来的是 blob:/data: 这种本地预览地址（刚选好还没发送的图），原样用；
+  // 否则是服务端 file token，走 /file/。
+  function imagesBox(toks, local) {
     const box = el("div", "images");
     toks.forEach(function (t) {
-      const url = "/file/" + encodeURIComponent(t);
+      const url = local ? t : "/file/" + encodeURIComponent(t);
       const a = el("a", "img-cell");
       a.href = url;
       a.target = "_blank";
@@ -661,18 +664,80 @@
     input.style.height = Math.min(120, input.scrollHeight) + "px";
   }
 
+  // 待发图片：口径照老页——先 createObjectURL 做本地预览（不占服务端往返），
+  // 再单张 POST /api/attach 换 id；发送时只带 id 数组。
+  let pendingImgs = [];
+  const MAX_IMGS = 6;
+
+  function readAsDataURL(f) {
+    return new Promise(function (res) {
+      const fr = new FileReader();
+      fr.onload = function () { res(fr.result || ""); };
+      fr.onerror = function () { res(""); };
+      fr.readAsDataURL(f);
+    });
+  }
+
+  function renderThumbs() {
+    if (!thumbs) return;
+    thumbs.innerHTML = "";
+    thumbs.hidden = pendingImgs.length === 0;
+    pendingImgs.forEach(function (im, i) {
+      const t = el("div", "thumb");
+      const img = document.createElement("img");
+      img.src = im.url;
+      img.alt = im.name || "待发图片";
+      const rm = el("button", "rm");
+      rm.type = "button";
+      rm.setAttribute("aria-label", "移除这张");
+      rm.textContent = "×";
+      rm.addEventListener("click", function () {
+        URL.revokeObjectURL(im.url);
+        pendingImgs.splice(i, 1);
+        renderThumbs();
+      });
+      t.appendChild(img);
+      t.appendChild(rm);
+      thumbs.appendChild(t);
+    });
+  }
+
+  async function pickFiles(files) {
+    const list = Array.prototype.slice.call(files || []).slice(0, MAX_IMGS);
+    if (!list.length) return;
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i];
+      const url = URL.createObjectURL(f);
+      const data = String(await readAsDataURL(f)).split(",")[1] || "";
+      let id = "";
+      try {
+        const r = await API.post("/api/attach", { files: [{ name: f.name, data: data }] });
+        id = ((r && r.images) || [])[0] || "";
+      } catch (e) {
+        id = "";
+      }
+      if (id) pendingImgs.push({ id: id, url: url, name: f.name });
+      else { URL.revokeObjectURL(url); toast("这张没传上去"); }
+    }
+    renderThumbs();
+  }
+
   async function send() {
     if (!input) return;
     const text = input.value.trim();
-    if (!text) return;
+    const ids = pendingImgs.map(function (i) { return i.id; });
+    const urls = pendingImgs.map(function (i) { return i.url; });
+    if (!text && !ids.length) return;
     if (busy) { toast("上一轮还在跑，等它或者点「停下」"); return; }
     input.value = "";
     autoGrow();
-    appendUser(text);
+    appendUser(text, urls);
+    pendingImgs = [];
+    renderThumbs();
     ensureRound();
     setBusy(true);
     try {
-      await API.post("/api/chat", { text: text });
+      await API.post("/api/chat", { text: text, images: ids });
     } catch (e) {
       finishRound((e && e.message) || "发不出去");
     }
@@ -721,9 +786,13 @@
     }
     if (input) input.addEventListener("input", autoGrow);
     const attach = $("attach");
-    if (attach) {
-      attach.addEventListener("click", function () {
-        toast("发图在产物那一片接进来（S9-3）");
+    const fileInput = $("file");
+    if (attach && fileInput) {
+      attach.addEventListener("click", function () { fileInput.click(); });
+      fileInput.addEventListener("change", function () {
+        const picked = fileInput.files;
+        fileInput.value = "";   // 同一张再选一次也要能触发 change
+        pickFiles(picked);
       });
     }
     MD.bindCopy(feed, toast);
