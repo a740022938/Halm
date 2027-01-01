@@ -130,10 +130,15 @@ DEFAULTS = {
     },
     "max_steps": 8,
     "access": "standard",       # read / standard / full，见 core/tools/registry.py
-    "work_dir": str(Path.home()),
+    # 工作目录（#51）：给的是「文档\Halm」这个子目录，不是整个用户家目录——
+    # 家目录下有浏览器档案、密钥、别家软件的配置，一次 full 权限就把它们全交出去，
+    # 面太宽。默认值只用于首次运行，用户改过的值一个字节都不动。
+    "work_dir": str(Path.home() / "Documents" / "Halm"),
     # 模型权重放哪儿（S7m-2c-3）：manifest 里的 `${MODELS}` 占位就吃这一条。
-    # 默认是本机现成的 D:\AI-Models；换盘只改这里，manifest 一个都不动。
-    "models_dir": r"D:\AI-Models",
+    # 默认给壳内正式仓 `<壳根>/models`，写 `${ROOT}` 占位而不是盘符：
+    # 老值 `D:\AI-Models` 是没有 D 盘的机器上一装就废的那条（#40 / #51），
+    # 而写死盘符的默认值换台电脑就得回来手改。
+    "models_dir": "${ROOT}/models",
     # 另外几个模型目录（S7m-2c-9）：壳自带的 models_dir 永远是第一根，这些排在后面。
     # 加一个盘/文件夹就是往这一行里多写一个路径，引擎的「模型」下拉里就多出一批。
     # 默认给壳内正式仓 `<宿主>/models`：下载器按类型往那儿落，写 ${ROOT} 占位而不是
@@ -279,6 +284,17 @@ def set_tool_switch(cfg: dict, names, provider: str = None) -> None:
     cfg.setdefault("tools", {})["disabled"] = d
 
 
+def _expand_root(x) -> str:
+    """把 `${ROOT}` / `$ROOT` / `%VAR%` 展开成绝对路径（#51）。
+
+    `models_dir` 与 `model_roots` 共用这一套：默认值写占位，内存里一律是展开后的
+    绝对路径（拿起来就能用），落盘前由 `_portable()` 再还原成占位，整个壳换盘
+    或换台电脑都不用回来改配置。
+    """
+    s = str(x or "").replace("${ROOT}", str(ROOT)).replace("$ROOT", str(ROOT)).strip()
+    return os.path.normpath(os.path.expandvars(s)) if s else ""
+
+
 def load() -> dict:
     cfg = copy.deepcopy(DEFAULTS)
     for src in (_read(DEFAULTS_FILE), _read(CONFIG_FILE)):
@@ -309,14 +325,14 @@ def load() -> dict:
     # 模型根（S7m-2c-9）：models_dir 永远第一根，用户加的排后面；去重、去空、展开变量。
     # 顺手并进 extra_roots——模型目录里得能读（算 sha256、看清单），不然「加了目录」
     # 却读不了自己加的盘，等于没加。
-    roots = [str(cfg.get("models_dir") or DEFAULTS["models_dir"])]
+    # 内存里的 models_dir 是**展开后的绝对路径**（#51）：下游拿起来就能 makedirs /
+    # 拼路径，不必人人再自己 replace 一遍占位。
+    first = _expand_root(cfg.get("models_dir") or DEFAULTS["models_dir"])
+    if first:
+        cfg["models_dir"] = first
+    roots = [first] if first else []
     for x in cfg.get("model_roots") or []:
-        # 先认 ${ROOT}（壳自己装在哪），再让 expandvars 认 %VAR%/$VAR。
-        # 只写盘符的话，整个壳换个盘就得回来改配置——那正是要避免的病。
-        # normpath 收一下斜杠：`${ROOT}/models` 展开后是 `D:\Halm/models`，
-        # 混着两种斜杠看着像两个人写的，比大小、去重也容易对不上。
-        s = str(x or "").replace("${ROOT}", str(ROOT)).replace("$ROOT", str(ROOT))
-        s = os.path.normpath(os.path.expandvars(s.strip())) if s.strip() else ""
+        s = _expand_root(x)
         if s and s not in roots:
             roots.append(s)
     cfg["model_roots"] = roots
@@ -366,21 +382,16 @@ def _decrypt_keys(cfg: dict) -> dict:
 
 
 def _builtin_local_roots() -> list:
-    """本机该被文件工具碰的目录：排障要读自己壳的代码/工具定义，也要读本机各
-    AI 链路的配置和日志。按现路径 / 环境变量现取，目录不存在就不并进来（换机器 /
-    卸了引擎都不报错）。不整盘放开 AppData，权重大盘也不放进名单。"""
+    """本机该被文件工具碰的目录：壳自身代码目录 + data 下的下载/产物夹。
+
+    这里**只留壳自己**（#51）：早先还并过 `%LOCALAPPDATA%\\Strata` 与 `C:\\llama.cpp`
+    ——那是开发机上的自用链路，装到别人机器上只会变成两条不存在的路径，或者更糟：
+    一台装着同名目录的机器白得两个可访问目录。产品默认值只认自己壳根下那几处，
+    用户要加自己的盘，走设置里的「可访问目录」。"""
     roots = []
     # 壳自身代码目录：翻工具定义、默认配置排障时，不该被围栏挡在自己壳外。
     if ROOT.is_dir():
         roots.append(str(ROOT))
-    candidates = []
-    local = os.environ.get("LOCALAPPDATA")
-    if local:
-        candidates.append(Path(local) / "Strata")     # 新链路引擎配置/日志
-    candidates.append(Path(r"C:\llama.cpp"))          # 旧 llama.cpp 面板（存在才并）
-    for p in candidates:
-        if p.is_dir():
-            roots.append(str(p))
     return roots
 
 
@@ -451,8 +462,28 @@ def _keep_backup() -> None:
             pass                     # silent-ok: 删不动（占用/权限）不影响这次写盘
 
 
+def _portable(cfg: dict) -> dict:
+    """落盘形态：把「默认模型目录」还原成 `${ROOT}/models` 占位（#51）。
+
+    内存里 models_dir 是展开后的绝对路径（`<壳根>\models`），直接落盘等于把
+    安装位置固化进配置文件——壳整个搬到别的盘、或换台电脑装到别的目录，配置就
+    指向一个不存在的地方。只有**恰好等于默认值**时才还原；用户在设置里自己挑的
+    目录原样写（那是他自己的选择，固化了正是他要的）。
+    """
+    out = copy.deepcopy(cfg)
+    d = out.get("models_dir")
+    default_abs = os.path.normpath(str(Path(ROOT) / "models"))
+    if (isinstance(d, str) and d.strip()
+            and os.path.normcase(os.path.normpath(d)) == os.path.normcase(default_abs)):
+        out["models_dir"] = "${ROOT}/models"
+    return out
+
+
 def _disk_matches(cfg: dict) -> bool:
     """盘上那份（解密后）是不是已经等于要写的这份。
+
+    `cfg` 传的是**落盘形态**（`_portable()` 之后），否则盘上的 `${ROOT}/models`
+    永远比不过内存里的绝对路径，每次都白轮转一份 autobak。
 
     不能比字符串：DPAPI 每次加密都带随机量，同一把 key 两次写出的密文不一样，
     照字符串比就永远"内容变了"，每次起停启动器都白轮转一份 autobak。
@@ -485,9 +516,10 @@ def save(cfg: dict) -> None:
         if msg not in CONFIG_WARNINGS:
             CONFIG_WARNINGS.append(msg)
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(_encrypt_keys(cfg), ensure_ascii=False, indent=2)
+    form = _portable(cfg)
+    text = json.dumps(_encrypt_keys(form), ensure_ascii=False, indent=2)
     with _WRITE_LOCK:
-        if CONFIG_FILE.is_file() and _disk_matches(cfg):
+        if CONFIG_FILE.is_file() and _disk_matches(form):
             return                       # 一个字都没变：不写盘，也不留档
         _keep_backup()
         _atomic_write(CONFIG_FILE, text)

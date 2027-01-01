@@ -126,19 +126,19 @@ def main():
     chk("传给 resolve 的字面量路径也展开",
         tools.resolve("%TEST_XROOT%\\note.txt") == (desk / "note.txt").resolve())
 
-    print("— 内置本机引擎目录：存在才并进来 —")
+    print("— 内置目录只认壳自己（#51：开发者自用路径不许随包发给别人）—")
     old_local = os.environ.get("LOCALAPPDATA")
     tmp2 = Path(tempfile.mkdtemp(prefix="xlocal-"))
     os.environ["LOCALAPPDATA"] = str(tmp2)
-    chk("Strata 目录不存在就不并进来",
+    chk("Strata 目录不存在也不并进来",
         str(tmp2 / "Strata") not in config._builtin_local_roots())
     (tmp2 / "Strata").mkdir()
-    chk("存在才并进来",
-        str(tmp2 / "Strata") in config._builtin_local_roots())
+    chk("Strata 目录存在也不并进来（那是作者自用链路）",
+        str(tmp2 / "Strata") not in config._builtin_local_roots())
     chk("壳根目录始终在内", str(config.ROOT) in config._builtin_local_roots())
     old_panel = Path(r"C:\llama.cpp")
-    chk("旧 llama.cpp 面板存在才并进来",
-        (str(old_panel) in config._builtin_local_roots()) == old_panel.is_dir())
+    chk("旧 llama.cpp 面板存不存在都不并进来",
+        str(old_panel) not in config._builtin_local_roots())
     if old_local is None:
         os.environ.pop("LOCALAPPDATA", None)
     else:

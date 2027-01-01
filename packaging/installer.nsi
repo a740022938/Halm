@@ -70,15 +70,18 @@ SectionGroup "核心运行环境（已含在安装包中）"
     SetOutPath "$INSTDIR\mcp"
     File /r "${SRC}\mcp\*.*"
 
-    ; config：模板总是刷新；用户改过的 config.json 一个字都不动
+    ; config：只拷三个**模板**（defaults / 清单），一个都不带 config.json。
+    ; #51：以前这里用一条「文件不存在就拷一份」的兜底，把开发者本机的私有配置
+    ; 原样发给用户——工作目录、十条可访问路径、模型盘、甚至 DPAPI 密文的 api key
+    ; 全是作者机器上的；`config/config.json` 早就被 .gitignore 关在库外（所以 git 干净），
+    ; 漏的正是那一条兜底。首次运行由 config.load() 拿 DEFAULTS + defaults.json 现拼一份，
+    ; 不需要任何兜底文件；升级时用户自己那份也不会被碰。
+    ; 护栏：tests/test_packaging_guards.py 钉死「安装器不许再拷 config.json」。
     SetOutPath "$INSTDIR\config"
     Delete "$INSTDIR\config\components.selected.ini"
     File "${SRC}\config\defaults.json"
     File "${SRC}\config\models.manifest.json"
     File "${SRC}\config\components.manifest.json"
-    ${IfNot} ${FileExists} "$INSTDIR\config\config.json"
-      File "${SRC}\config\config.json"
-    ${EndIf}
 
     ; 用户层骨架
     CreateDirectory "$INSTDIR\data"

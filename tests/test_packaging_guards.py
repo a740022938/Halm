@@ -99,6 +99,32 @@ finally:
         sys._MEIPASS = old_meipass
 chk("壳根没有时落到 _MEIPASS 下那份", str(got).startswith(str(packed)), str(got))
 
+# ---------- 3. 发行包不许带开发者私有配置（#51） ----------
+# 这一条错了不会报错：安装器照装、壳照跑，只是用户机器里凭空多出一份
+# 「D:\agent-work + 十条作者机路径 + 作者那把 api key 密文」。1.1.3 就是这条。
+print("\n发行包不带私有配置（#51）")
+nsi = (ROOT / "packaging" / "installer.nsi").read_text(encoding="utf-8")
+chk("安装器不再兜底拷贝 config\\config.json",
+    'File "${SRC}\\config\\config.json"' not in nsi)
+chk("三个配置模板照旧要带",
+    all(f'File "${{SRC}}\\config\\{n}"' in nsi
+        for n in ("defaults.json", "models.manifest.json", "components.manifest.json")))
+
+from core.infra import config as _cfg  # noqa: E402
+
+default_models = str(_cfg.DEFAULTS["models_dir"])
+chk("默认模型目录不是写死盘符", not any(default_models.startswith(d) for d in ("C:", "D:", "E:", "F:")),
+    default_models)
+chk("默认模型目录用 ${ROOT} 占位", default_models.replace("\\", "/").startswith("${ROOT}/"),
+    default_models)
+chk("默认工作目录不收整个家目录",
+    Path(_cfg.DEFAULTS["work_dir"]) != Path.home(), _cfg.DEFAULTS["work_dir"])
+chk("默认工作目录不含开发者名（源码里没硬编码）",
+    "卷王" not in (ROOT / "core" / "infra" / "config.py").read_text(encoding="utf-8"),
+    "运行时按 Path.home() 现算，作者机上当然是他自己那一层")
+chk("内置可访问目录只有壳自己",
+    [r for r in _cfg._builtin_local_roots() if "Strata" in r or "llama.cpp" in r] == [])
+
 print()
 passed = sum(checks)
 print(f"打包护栏：{passed}/{len(checks)} 通过" + ("" if passed == len(checks) else "  ← 有硬伤"))
