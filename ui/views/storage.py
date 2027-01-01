@@ -501,7 +501,7 @@ class StoragePanel(QWidget):
             "清之前先备份一份，路径会告诉你。重开程序后生效。")
         go = box.addButton("恢复默认", QMessageBox.DestructiveRole)
         box.addButton("取消", QMessageBox.RejectRole)
-        box.exec()
+        kit.exec_modal(box)      # 恢复默认/恢复出厂两道闸门，也别先闪一下（#49）
         if box.clickedButton() is not go:
             return
         self.reset_settings.emit()
@@ -533,7 +533,7 @@ class StoragePanel(QWidget):
         box.addButton("取消", QMessageBox.RejectRole)
         go.setEnabled(False)                      # 不勾就不许按：这是唯一一道拦人的门
         chk.toggled.connect(go.setEnabled)
-        box.exec()
+        kit.exec_modal(box)      # 恢复默认/恢复出厂两道闸门，也别先闪一下（#49）
         if box.clickedButton() is not go:
             return
         # 备份几百 MB 要压一阵，压在界面线程里就是「点了没反应」

@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QDialog, QMessageBox
 from core import tools
 from core.infra import config
 from ui.dialogs.settings import SettingsDialog
+from ui.widgets import kit
 
 
 class SettingsMixin:
@@ -29,7 +30,7 @@ class SettingsMixin:
         dlg.storage_page.factory_reset.connect(lambda: self._factory_reset(dlg))
         if tab is not None:
             dlg.tabs.setCurrentIndex(tab)
-        if dlg.exec() == QDialog.Accepted:
+        if kit.exec_modal(dlg) == QDialog.Accepted:
             self.cfg.update(dlg.values())
             self._save_cfg()
             self.apply_config(self.cfg)      # 里头已经 tools.configure(cfg)

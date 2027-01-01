@@ -312,7 +312,7 @@ class ResumeCheckDialog(QDialog):
 def pick_task(loader, on_delete=None, parent=None) -> tuple[str, str]:
     """返回 (动作, tid)；动作是 resume / delete / new，取消返回 ("", "")。"""
     dlg = TaskPickDialog(loader, on_delete, parent)
-    if dlg.exec() != QDialog.Accepted:
+    if kit.exec_modal(dlg) != QDialog.Accepted:
         return "", ""
     return dlg.action, dlg.tid
 
@@ -320,4 +320,4 @@ def pick_task(loader, on_delete=None, parent=None) -> tuple[str, str]:
 def confirm_resume(task: dict, check: dict, parent=None) -> bool:
     """恢复前核对，返回是否推进。"""
     dlg = ResumeCheckDialog(task, check, parent)
-    return dlg.exec() == QDialog.Accepted
+    return kit.exec_modal(dlg) == QDialog.Accepted

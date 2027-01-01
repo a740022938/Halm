@@ -10,6 +10,7 @@ from core.autonomous import task as auto_task
 
 from ui.dialogs.approval import build as build_approval
 from ui.shell.status import brief_error
+from ui.widgets import kit
 
 
 class EventsMixin:
@@ -195,6 +196,7 @@ class EventsMixin:
         """危险操作的人工闸门：模态弹窗，工作线程在那边等结果。"""
         name = ev.get("name", "?")
         dlg = build_approval(self, name, ev.get("args") or {})
+        kit.settle(dlg)          # 审批框带参数清单，不先量就闪个窄条（#49）
         dlg.exec()
         self.ctl.resolve_approval(ev.get("call_id", ""), dlg.allowed)
         print(f"[审批] {name} {'允许' if dlg.allowed else '拒绝'}")
@@ -211,6 +213,7 @@ class EventsMixin:
         verb = "放行" if action == "grant" else "移除"
         name = f"目录授权 · {verb}"
         dlg = build_approval(self, name, {"path": path, "action": action})
+        kit.settle(dlg)          # 同上（#49）
         dlg.exec()
         self.ctl.resolve_grant(ev.get("call_id", ""), dlg.allowed)
         print(f"[授权] {action} {path} {'允许' if dlg.allowed else '拒绝'}")

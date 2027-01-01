@@ -210,6 +210,6 @@ class AcceptanceDialog(QDialog):
 def ask_acceptance(task: dict, parent=None) -> list[dict] | None:
     """返回判据列表；取消返回 None（调用方按「停掉这条任务」处理）。"""
     dlg = AcceptanceDialog(task, parent)
-    if dlg.exec() != QDialog.Accepted:
+    if kit.exec_modal(dlg) != QDialog.Accepted:
         return None
     return dlg.acceptance()

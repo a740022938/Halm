@@ -321,7 +321,7 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         b_tray = box.addButton("系统托盘", QMessageBox.ButtonRole.ActionRole)
         b_cancel = box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(b_cancel)
-        box.exec()
+        kit.exec_modal(box)
         if box.clickedButton() is b_quit:
             return "quit"
         if box.clickedButton() is b_tray:

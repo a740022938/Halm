@@ -162,7 +162,7 @@ class ParamsDialog(QDialog):
                                label=str(self.brief.get("label") or self._env_name),
                                parent=self)
         dlg.installed.connect(lambda _ok: self._refresh_env())
-        dlg.exec()
+        kit.exec_modal(dlg)
         self._refresh_env()
 
     def _env_remove(self):

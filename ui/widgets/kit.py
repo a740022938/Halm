@@ -610,3 +610,40 @@ def icon_button(text: str, tip: str = "", parent=None) -> QToolButton:
 __all__ = ["Card", "Divider", "Band", "FormRow", "Switch", "NumberField",
            "EmptyState", "Chip", "StatCard", "button", "icon_button", "plain",
            "LABEL_W", "ROW_H", "VARIANTS"]
+
+
+def settle(dlg, size=None):
+    """弹窗显示前先把布局算完（#49）。
+
+    **为什么需要它。** `exec()` / `show()` 之前，Qt 会先按创建那一刻的 sizeHint 把窗摆出来
+    一次，字体、QSS、换行、滚动条都要到显示后才补齐——于是那些「内容不少、却没写死尺寸」
+    的框会先闪一个又小又空的壳，再跳成正常大小。用户的话就是「弹窗前会有瞬闪小窗口」。
+
+    做法：把它**在离屏状态下**量一遍（`WA_DontShowOnScreen` 期间不真显示窗口，Windows 上
+    不会出那半个帧），拿到最终尺寸再清掉属性、正常显示。给了 `size` 就按它摆——内容多、
+    注定要滚的窗（设置、引擎中心那种）用这个，`adjustSize()` 会把它算成一个窄条。
+    """
+    from PySide6.QtCore import Qt
+
+    if dlg is None:
+        return dlg
+    was = dlg.testAttribute(Qt.WA_DontShowOnScreen)
+    dlg.setAttribute(Qt.WA_DontShowOnScreen, True)
+    try:
+        if size:
+            dlg.resize(int(size[0]), int(size[1]))
+        else:
+            dlg.adjustSize()
+            # 最小尺寸写着的窗（600 高那种）adjustSize 会算出比它还小的值，按最小兜住
+            ms = dlg.minimumSize()
+            cur = dlg.size()
+            dlg.resize(max(cur.width(), ms.width()), max(cur.height(), ms.height()))
+    finally:
+        dlg.setAttribute(Qt.WA_DontShowOnScreen, was)
+    return dlg
+
+
+def exec_modal(dlg, size=None):
+    """弹窗统一入口：先 settle 再 exec。新写的窗请走这个，别再裸 exec。"""
+    settle(dlg, size=size)
+    return dlg.exec()

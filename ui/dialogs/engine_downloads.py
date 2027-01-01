@@ -328,7 +328,7 @@ class EngineDownloads(QDialog):
 
     def _add(self) -> None:
         dlg = _NewTask(self.cfg, self)
-        if not dlg.exec():
+        if not kit.exec_modal(dlg):
             return
         v = dlg.values()
         if not v.get("url"):
@@ -367,7 +367,7 @@ class EngineDownloads(QDialog):
         """#50：建不出来要说话。
 
         以前 `mkdir` 写在 try 外面：默认落 `models_dir/downloads`，而这台机器上
-        可能根本没有那个盘（老默认是 D:\AI-Models），`mkdir` 当场抛 OSError，
+        可能根本没有那个盘（老默认指向一个别人机器上的目录），`mkdir` 当场抛 OSError，
         Qt 把槽里的异常吞了 —— 按钮就成了「点了没反应」，连一行提示都没有。
         现在的顺序：算目录 → 试建（失败就解释 + 给一键切走）→ 再 startfile。
         """
@@ -413,7 +413,7 @@ class EngineDownloads(QDialog):
         box.setInformativeText(hint)
         b_switch = box.addButton("改到壳内 downloads", QMessageBox.AcceptRole) if can_switch else None
         box.addButton("知道了" if not can_switch else "先不动", QMessageBox.RejectRole)
-        box.exec()
+        kit.exec_modal(box)
         if b_switch is None or box.clickedButton() is not b_switch:
             return
         target = Path(config.DATA_DIR) / "downloads"

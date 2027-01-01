@@ -489,7 +489,7 @@ class SettingsDialog(QDialog):
         所以这边停用/调权限，跟插件页改的东西一样，最后都走设置的「保存」写盘。
         """
         dlg = McpDialog(self.plug_page.cfg, self, scope="builtin")
-        if dlg.exec() and getattr(dlg, "mcp_changed", False):
+        if kit.exec_modal(dlg) and getattr(dlg, "mcp_changed", False):
             self.mcp_changed = True
             self.tools_page.reload()        # 停用/启用会改工具清单，工具页跟着重铺
 
@@ -769,7 +769,7 @@ class SettingsDialog(QDialog):
     def _new_provider(self) -> None:
         names = set(self.cfg.get("providers") or {})
         dlg = NewProviderDialog(names, self)
-        if not dlg.exec():
+        if not kit.exec_modal(dlg):
             return
         name = dlg.provider_name()
         self._store_provider()                       # 先把当前这家的编辑落下

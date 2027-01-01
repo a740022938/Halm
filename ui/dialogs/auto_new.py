@@ -143,6 +143,6 @@ class NewAutonomousDialog(QDialog):
 def ask_goal(parent=None) -> str:
     """弹窗取目标。取消或空目标返回空串，调用方按「什么都没发生」处理。"""
     dlg = NewAutonomousDialog(parent)
-    if dlg.exec() != QDialog.Accepted:
+    if kit.exec_modal(dlg) != QDialog.Accepted:
         return ""
     return dlg.goal()

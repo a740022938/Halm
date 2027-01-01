@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.phone import netutil
+from ui.widgets import kit
 
 
 def show_phone(host) -> None:
@@ -37,4 +38,5 @@ def show_phone(host) -> None:
     copy = QPushButton("复制地址")
     copy.clicked.connect(lambda: QApplication.clipboard().setText(url))
     lay.addWidget(copy)
+    kit.settle(dlg)          # 手机服务地址框也走同一套：先量完再显示，别闪（#49）
     dlg.exec()

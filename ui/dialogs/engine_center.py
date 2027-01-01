@@ -747,7 +747,7 @@ class EngineCenter(QDialog):
         page = ParamsDialog(brief, ps, self.mgr.load_params(name), self,
                             roots=self.model_roots(), on_add_root=self._add_model_root,
                             manager=self.mgr)
-        if not page.exec():
+        if not kit.exec_modal(page):
             # 只装了环境、没改参数：也要刷新（卡上的提示可能变了）
             self._rebuild()
             return
@@ -770,7 +770,7 @@ class EngineCenter(QDialog):
         dlg = EnvInstallDialog(self.mgr, name, rt,
                                label=e.manifest.label or name, parent=self)
         dlg.installed.connect(lambda _ok: self._rebuild())
-        dlg.exec()
+        kit.exec_modal(dlg)
         self._rebuild()
 
     def model_roots(self) -> list:
