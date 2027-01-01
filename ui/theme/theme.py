@@ -557,7 +557,7 @@ QPushButton#chip:checked {{ background:{c['accent']}; color:{c['on_accent']};
                             border-color:{c['accent']}; }}
 QPushButton#chip:checked:hover {{ background:{c['accent_hover']};
                                   border-color:{c['accent_hover']}; }}
-/* 底栏能力胶囊（文档助手 / 浏览器自动化 / 操作电脑 / 图片 / 视频 / 邮件）：
+/* 底栏能力胶囊（文档助手 / 浏览器 / 操作电脑 / 图片 / 视频 / 邮件）：
    和「思考·自动」「标准」同一副药丸长相，点亮**只换字和浅底**，不填实心蓝——
    实心蓝在这套界面里固定是「主操作 / 正在做」的语义（发送钮、批准按钮、
    计划里 doing 的那行），一排一起实心会把输入区整片压过去。 */

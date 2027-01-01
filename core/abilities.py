@@ -39,7 +39,9 @@ FreeDL 那颗去掉了：它是 MCP 插头，本来就该在「工具·插头」
 CAPS = (
     {"key": "docs", "name": "文档助手", "groups": ("fs", "doc", "text", "data"),
      "hint": "读写文件、PDF / Word / Excel、翻译摘要、比差异、表格与库查询"},
-    {"key": "browser", "name": "浏览器自动化",
+    # #48：胶囊上只写「浏览器」。原来叫「浏览器自动化」，四个字就溢满整颗胶囊，
+    # 而它在界面上要表达的就是「跟网页打交道」；具体能干什么留在 hint 里。
+    {"key": "browser", "name": "浏览器",
      "groups": ("web", "webview", "mcp:browser"),
      "hint": "内置浏览器优先：开页、读正文、点、填、截图；"
              "联网搜索、抓正文、下文件也在这（要真 Edge 才走外部那台）"},

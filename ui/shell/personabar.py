@@ -81,7 +81,9 @@ class PersonaMixin:
         if b is None:
             return
         k = self._persona_key()
-        b.setText(f"角色 · {personas.name(k)} ▾")
+        # #47：不再带「角色 · 」前缀。胶囊本来就坐在角色位，点开的菜单标题也写着，
+        # 前缀只是把四个字的名字挤成「角色 …色」——截断的正是唯一的有效信息。
+        b.setText(f"{personas.name(k)} ▾")
         b.setToolTip(personas.hint(k)
                      + "\n\n点开可换。换的是这一场怎么干活（语气、流程、验收习惯），"
                        "不会收走任何工具；工具归旁边的能力胶囊和场景判断。")

@@ -68,7 +68,7 @@ def main() -> int:
     chk("全部能力 = 底栏 + 更多", len(abilities.items())
         == len(abilities.bar_items()) + len(abilities.more_items()))
     chk("标签就是界面上的字", [c["name"] for c in abilities.bar_items()]
-        == ["文档助手", "浏览器自动化", "操作电脑", "图片", "视频", "邮件"])
+        == ["文档助手", "浏览器", "操作电脑", "图片", "视频", "邮件"])
     chk("文档助手 = 文件 + 文档 + 文本 + 数据",
         set(abilities.groups_of("docs")) == {"fs", "doc", "text", "data"})
     chk("操作电脑 = 桌面 + 控件", set(abilities.groups_of("desktop")) == {"desktop", "ui"})

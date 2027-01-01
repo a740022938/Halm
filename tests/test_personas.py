@@ -39,6 +39,10 @@ chk("每档都有名字和一句话", all(p["name"] and p["hint"] for p in items
 chk("默认是通用助理", personas.DEFAULT == "general")
 chk("通用助理在第一位", items[0]["key"] == "general")
 chk("无角色在最后一位", items[-1]["key"] == personas.NONE)
+# #47：菜单九项必须等宽对齐——胶囊上不再有「角色 · 」前缀，名字长短就直接
+# 体现在视觉上，来一个三字的就整列歪。这档因此从「无角色」改成「不设角色」。
+_long = [p["name"] for p in items if len(p["name"]) != 4]
+chk("九个名字一律四个字", not _long, _long)
 
 print("— 铁律条数：够用但不写成手 —")
 for p in items:

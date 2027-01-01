@@ -10,6 +10,24 @@ from ui.theme import theme
 from ui.shell.controls import _tiny
 
 
+def _engine_of(act: dict) -> str:
+    """本地那一侧「现在在跑的是什么引擎」（#46）。
+
+    这里以前显示 `qwen4` —— 那是**发给端点的 model 参数**，不是引擎名。
+    引擎名登记在 provider 的 `label` 上（默认 `本地 llama.cpp`）：把「本地」
+    这个前缀剥掉就是它。将来接第二个本地引擎，只要它的 label 也按
+    「本地 <引擎>」写，这里不用改。取不到就退回 llama.cpp —— 壳目前的本地
+    端点只对接它，写错也错不到哪去。
+    """
+    label = str((act or {}).get("label") or "").strip()
+    for pre in ("本地 ", "本地"):
+        if label.startswith(pre):
+            tail = label[len(pre):].strip()
+            if tail:
+                return tail
+    return "llama.cpp"
+
+
 class StatusMixin:
     # ---------- 控制条 / 顶栏 ----------
 
@@ -95,13 +113,18 @@ class StatusMixin:
             return
         act = self._active()
         local = self._is_local(act)
-        name = _tiny(act["model"]) or "（没配模型）"
-        # 可选显示名：offering 上写的 model 是要发出去的参数（本地那边可能是
-        # 一个与档位无关的别名），但顶栏该说人话。配了 display 就原样上屏，
-        # 不配就照旧用 model 的短名——名字仍归设置管，只是能改得更准。
-        shown = str(act.get("display") or "").strip()
-        if shown:
-            name = shown
+        if local:
+            # #46：本地这一侧写「在跑的引擎」，不写请求别名。
+            # `model`（qwen4）是发给端点的参数，写它等于让顶栏说一件没发生的事；
+            # `display` 是云端那套换模型用的，对本地也不适用。
+            name = _engine_of(act)
+        else:
+            name = _tiny(act["model"]) or "（没配模型）"
+            # 可选显示名：offering 上写的 model 是要发出去的参数，但顶栏该说人话。
+            # 配了 display 就原样上屏，不配就照旧用 model 的短名。
+            shown = str(act.get("display") or "").strip()
+            if shown:
+                name = shown
         self.topbar.set_model(
             f"{name} · {'本地' if local else '云端'}",
             f"{act['label']}\n{act['model'] or '（没配模型）'}\n{act['base_url']}\n"
