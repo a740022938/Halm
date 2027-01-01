@@ -90,7 +90,7 @@ Halm\
 ├─ engines\             本地引擎（不进库，按需下载）：llama-server / sd-server / comfyui / webview / freedl
 ├─ models\              模型权重（不进库）：llm / checkpoints / loras / text_encoders …
 ├─ data\                运行时产物（不进库）：会话、附件、备份、浏览器档案
-├─ tests\               255 支自检 + regress.ps1 全量回归
+├─ tests\               256 支自检 + regress.ps1 全量回归
 ├─ packaging\           halm.spec / freedl.spec / build.ps1（打 exe）
 ├─ scripts\             bench / dev / ops / shots
 ├─ docs\                架构、指南、运维、角色手册、历史档案
@@ -104,7 +104,7 @@ cd tests
 pwsh -NoProfile -File regress.ps1
 ```
 
-255 支，全量约 10 分钟。单支：
+256 支，全量约 10 分钟。单支：
 
 ```powershell
 .\venv\Scripts\python.exe -X utf8 tests\test_<name>.py

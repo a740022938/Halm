@@ -215,7 +215,7 @@ class McpDialog(QDialog):
         tip.setObjectName("muted")
         tip.setWordWrap(True)
         head.addWidget(tip, 1)
-        self.engine_btn = kit.button("引擎与启动器", "ghost")
+        self.engine_btn = kit.button("引擎与启动器", "ghost", self)
         self.engine_btn.setToolTip("本机模型 / 外部服务怎么叫起来的地方（原来看在这一页最上面）")
         self.engine_btn.clicked.connect(self.open_engine)
         self.engine_btn.setVisible(self.scope != "builtin")

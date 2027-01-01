@@ -47,6 +47,24 @@ def _c() -> dict:
     return theme.colors()
 
 
+def _label(text: str = "", parent=None) -> QLabel:
+    """建一个 QLabel：**父对象当场给，字当场填**。
+
+    为什么不写 `QLabel(text, parent)`：这台 PySide6 里它有两个重载，带 text 的那个
+    要求 text 必须是 str；而有些调用方（如 `EngineCard` 的 `super().__init__(parent)`）
+    会把 parent 挤进 title 位置传进来 None，直接 TypeError。
+
+    更要紧的是顺序：以前写法是 `QLabel(title)` 先建（此时没爹 = 是个顶层窗口）、
+    下一句 `setVisible(True)`、再 next 一句 `addWidget` 才认亲——中间那一两帧，
+    Qt 真把这个 label 当窗口显示出来，标题栏只能回退到进程名（pythonw.exe）。
+    用户看到的就是「点设置时闪出一个写着 pythonw 的小窗」。2027-01-02
+    """
+    lab = QLabel(parent)
+    if isinstance(text, str):
+        lab.setText(text)
+    return lab
+
+
 # ---------------------------------------------------------------- 卡片
 
 class Card(QFrame):
@@ -66,17 +84,20 @@ class Card(QFrame):
 
         self.head = QHBoxLayout()
         self.head.setSpacing(tokens.SPACE["sm"])
-        self.title = QLabel(title)
+        # 父对象必须在**建的时候**给：先 setVisible(True) 再 addWidget 的话，
+        # 那一瞬间 QLabel 还没有爹 —— Qt 把它当顶层窗口真显示出来，标题栏只能
+        # 回退到进程名（pythonw），用户看到的就是「点设置闪出一个小窗」。2027-01-02
+        self.title = _label(title, self)
         self.title.setObjectName("kitCardTitle")
-        self.title.setVisible(bool(title))
+        self.title.setVisible(bool(self.title.text()))
         self.head.addWidget(self.title)
         self.head.addStretch(1)
         v.addLayout(self.head)
 
-        self.note = QLabel(note)
+        self.note = _label(note, self)
         self.note.setObjectName("kitCardNote")
         self.note.setWordWrap(True)
-        self.note.setVisible(bool(note))
+        self.note.setVisible(bool(self.note.text()))
         v.addWidget(self.note)
 
         self.body = QVBoxLayout()
@@ -228,10 +249,10 @@ class FormRow(QWidget):
             self._put(widget)
         g.addWidget(self.holder, 0, 1)
 
-        self.hint = QLabel(hint)
+        self.hint = _label(hint, self)
         self.hint.setObjectName("kitRowHint")
         self.hint.setWordWrap(True)
-        self.hint.setVisible(bool(hint))
+        self.hint.setVisible(bool(self.hint.text()))
         g.addWidget(self.hint, 1, 1)
         g.setColumnStretch(1, 1)
 
@@ -429,17 +450,17 @@ class EmptyState(QFrame):
         # 折行的说明文字按「很宽的一行」算高度，落地却被挤窄 → 末尾一行被裁掉。
         # 居中都交给每个 QLabel 的 setAlignment。
 
-        self.glyph = QLabel(glyph)
+        self.glyph = _label(glyph, self)
         self.glyph.setObjectName("kitEmptyGlyph")
         self.glyph.setAlignment(Qt.AlignCenter)
-        self.title = QLabel(title)
+        self.title = _label(title, self)
         self.title.setObjectName("kitEmptyTitle")
         self.title.setAlignment(Qt.AlignCenter)
-        self.note = QLabel(note)
+        self.note = _label(note, self)
         self.note.setObjectName("kitEmptyNote")
         self.note.setAlignment(Qt.AlignCenter)
         self.note.setWordWrap(True)
-        self.note.setVisible(bool(note))
+        self.note.setVisible(bool(self.note.text()))
 
         v.addWidget(self.glyph)
         v.addWidget(self.title)
