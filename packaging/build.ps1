@@ -202,7 +202,14 @@ with open(p, "w", encoding="utf-8", newline="\n") as f:
     json.dump(cfg, f, ensure_ascii=False, indent=2)
 print("已剔除插头：", ", ".join(dropped) or "（本来就没有）")
 '@
-& $Py -c $PyPure (Join-Path $Dist "config\config.json")
+$CfgOut = Join-Path $Dist "config\config.json"
+if (Test-Path -LiteralPath $CfgOut) {
+    & $Py -c $PyPure $CfgOut
+} else {
+    # #51 之后产物里没有现役 config.json（不夹带作者私货），首启动由默认值现拼。
+    # 默认值本来就是「纯内置、零插头」，这一步自然不用做。
+    Write-Host "产物没有 config.json（首启动由默认值现拼）——剔除插头这步跳过" -ForegroundColor Yellow
+}
 
 Step "带建环境用的 python"
 # 打包态 `sys.executable` 是 Halm.exe；拿它 `-m venv` 会**再拉起一个壳实例**并挂住
