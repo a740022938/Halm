@@ -24,6 +24,7 @@ from ui.dialogs.mcp_manage import McpDialog
 from ui.dialogs.new_provider import NewProviderDialog
 from ui.views.storage import StoragePanel
 from ui.dialogs.browser_page import BrowserPanel
+from ui.dialogs.update_page import UpdatePanel
 from ui.views.tool_settings import ToolSettingsPanel
 from ui.widgets import kit
 
@@ -444,11 +445,14 @@ class SettingsDialog(QDialog):
         page_storage.setWidget(self.storage_page)
         # --- 浏览器页：按需装、随时卸。壳里不带那 400MB，开关就在这一页 ---
         self.browser_page = BrowserPanel()
+        # --- 更新页：壳自己查新版、下新版、装新版（#54）。放最后：低频，别抢「模型」的位置 ---
+        self.update_page = UpdatePanel(cfg, parent=self)
         self.tabs.addTab(page_model, "模型")
         self.tabs.addTab(self.tools_page, "工具")
         self.tabs.addTab(self.plug_page, "第三方插件应用")
         self.tabs.addTab(self.browser_page, "浏览器")
         self.tabs.addTab(page_storage, "存储")
+        self.tabs.addTab(self.update_page, "更新")
         # 标题跟随当前页签：直达插件页时，窗口名别还停在「设置」
         self.tabs.currentChanged.connect(self._sync_title)
         self._sync_title()
@@ -1255,4 +1259,7 @@ class SettingsDialog(QDialog):
             "memory": config.set_memory_mode(
                 self.cfg, self.mem_mode.currentData(),
                 name=self.combo.currentData()),
+            # 整段带上：顶层键是整体替换，只回 auto 会把 last_check 冲掉（#54）
+            "update": self.update_page.update_values() if hasattr(self, "update_page")
+                      else dict(self.cfg.get("update") or {}),
         }

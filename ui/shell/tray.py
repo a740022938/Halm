@@ -62,3 +62,52 @@ class TrayMixin:
     def _quit_app(self) -> None:
         self._quitting = True
         self.close()
+
+    # ---------- 壳自身更新（#54） ----------
+
+    def _check_update_once(self) -> None:
+        """启动后按配置查一次新版（`update.due()` 判，一天最多一次）。
+
+        自动这条路**只报告不安装**：真装是设置页那颗「下载并安装」，动之前还要用户再点一次
+        确认。查的时间戳写回配置，免得一天里每次开窗都问一遍上游。
+        """
+        from core.infra import config as cfgm, update
+        try:
+            cfg = getattr(self, "cfg", None) or cfgm.load()
+        except Exception:                  # silent-ok: 配置读不出来就别查了，不是这事的地盘
+            return
+        if not update.due(cfg):
+            return
+
+        from PySide6.QtCore import QThread, Signal
+
+        class _Ask(QThread):
+            got = Signal(dict)
+
+            def run(self) -> None:         # noqa: D401
+                try:
+                    self.got.emit(update.check(cfgm.APP_VERSION))
+                except Exception as e:     # noqa: BLE001
+                    self.got.emit({"ok": False, "error": f"{type(e).__name__}: {e}",
+                                   "newer": False})
+
+        self._update_ask = _Ask(self)      # 存住引用：不然线程对象被回收，信号就断了
+        self._update_ask.got.connect(self._update_checked)
+        self._update_ask.start()
+
+    def _update_checked(self, res: dict) -> None:
+        """记下「查过了」，有新版本弹一条气泡。不打断、不弹模态窗。"""
+        from core.infra import config as cfgm, update
+        import time
+        try:
+            cfg = cfgm.load()
+            up = dict(cfg.get("update") or {})
+            up["last_check"] = time.time()
+            cfg["update"] = up
+            cfgm.save(cfg)
+        except Exception:                  # silent-ok: 时间戳写不进去只是下次会再查一遍
+            pass
+        if res.get("ok") and res.get("newer"):
+            self._push_notification(
+                "info", f"Halm 有新版 v{res.get('latest')}",
+                "设置 → 更新 里能看到体积与说明；装不装你定")

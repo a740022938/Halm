@@ -186,6 +186,9 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         # 托盘驻留：关窗不退出，后台任务继续跑、能弹气泡；真退出走托盘菜单
         self._quitting = False
         self._setup_tray()
+        # 壳自身更新（#54）：启动 6 秒后按配置查一次（一天一次，只报告不安装）。放这么晚
+        # 是因为前面几秒在扫盘/探活，别跟它们抢；查不动就下次再说，弹任何窗都是打扰。
+        QTimer.singleShot(6000, self._check_update_once)
 
     # worker 构造留在本模块：测试用 MW.AgentWorker 打桩假线程，
     # 方法运行时查本模块命名空间才能命中（见 tests/test_attach.py）。
