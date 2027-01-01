@@ -163,6 +163,45 @@ chk("不传 path 的老口径行为不变",
     eng.health(m_c.url(), timeout=1.5).get("state") != "ok")
 cproc.stop()
 
+# ---------- 5. 要模型、可模型目录是空的（#55）----------
+#    #52 之后壳不再预设权重：新机器上「装完引擎 → 点启动」会起一台不带 `-m` 的
+#    llama-server——进程活着、端口应着、发一句就报错，日志里一句解释都没有。
+#    这里要的是**起之前就说清楚**：缺的是模型，去哪儿拿、放哪儿。
+m_nm = mf.Manifest.loads({
+    "name": "no-model-llm", "kind": "llm", "exe": sys.executable,
+    "args": [str(script)], "port": free_port(), "health": "/health", "stop": "kill",
+    "params": [{"key": "model", "label": "模型", "type": "model", "arg": "-m",
+                "default": ""}],
+}, path="nm.json", root=tmp, models=tmp / "empty-models")
+(tmp / "empty-models").mkdir(parents=True, exist_ok=True)
+nproc = EngineProcess(Engine(m_nm), manager=None, roots=[tmp / "empty-models"])
+chk("空目录：命令行里没有 -m", "-m" not in nproc.command(), nproc.command())
+try:
+    nproc.start()
+    raised = ""
+except RuntimeError as e:
+    raised = str(e)
+chk("空目录点启动：当场说「没有模型可跑」", "没有模型可跑" in raised, raised)
+chk("并且告诉人怎么补（点卡片上的那个按钮）", "下模型" in raised or "填仓库" in raised, raised)
+chk("并且说了找过哪些目录", "empty-models" in raised or "模型目录" in raised, raised)
+chk("空目录这次没有真起进程", nproc.alive() is False)
+
+# 放一份进去，命令行就该带上 -m 了（只拼命令行，不起进程）
+(tmp / "empty-models" / "toy.gguf").write_bytes(b"x")
+nproc2 = EngineProcess(Engine(m_nm), manager=None, roots=[tmp / "empty-models"])
+cmd2 = nproc2.command()
+chk("有 gguf 之后：命令行带上 -m 与那条路径",
+    "-m" in cmd2 and any("toy.gguf" in a for a in cmd2), cmd2)
+
+# 不需要模型的引擎（没有 type=model 的参数）不受这条检查影响
+m_nomodel = mf.Manifest.loads({
+    "name": "env-only", "kind": "image", "exe": sys.executable,
+    "args": [str(script)], "port": free_port(), "health": "/health", "stop": "kill",
+}, path="nom.json", root=tmp, models=tmp / "empty-models")
+oproc = EngineProcess(Engine(m_nomodel), manager=None, roots=[tmp / "empty-models"])
+chk("不要模型的引擎：不报「没有模型可跑」",
+    oproc._missing_model(oproc.command()) == "", oproc._missing_model(oproc.command()))
+
 ok = all(checks)
 print(f"\n引擎运行时测试 {sum(checks)}/{len(checks)}:", "通过" if ok else "失败")
 sys.exit(0 if ok else 1)

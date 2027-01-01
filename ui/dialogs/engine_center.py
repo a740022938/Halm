@@ -353,6 +353,7 @@ class EngineCenter(QDialog):
         self._chk = None                # 问上游的线程
         self._dl = None                 # 正在装的那一台
         self._mdl = None                # 正在补模型的那一台（S7m-2c-13r）
+        self._pull = None               # 手填仓库下模型的那个框（#55）
         self._after = None              # 装完在后台切/清/重启
         self._probe = None
         self._sz = None                 # 算目录大小的线程（S7c-9）：开页不许被几万个小文件堵住
@@ -567,6 +568,7 @@ class EngineCenter(QDialog):
                 "env_install": lambda n=name: self._env_install(n),
                 "open_src": lambda n=name: self._open_src(n),
                 "models_install": lambda n=name: self._models_install(n),
+                "models_pull": lambda n=name: self._models_pull(n),
             })
             card.set_release(self._releases.get(name))
             st, detail = self._states.get(name, ("down", ""))
@@ -1168,6 +1170,30 @@ class EngineCenter(QDialog):
         self._mdl.start()
         self._say(f"开始给「{name}」补 {len(need)} 个模型（{ov.fmt_size(total)}）："
                   f"一条一条下，镜像优先，下完按大小与 sha256 校验。")
+
+    def _models_pull(self, name: str) -> None:
+        """卡上「填仓库下模型」：清单里没有这台引擎的条目时，人自己去 HF 拿一份。
+
+        #55：`model_packs.json` 的 files 清空之后（#52 的口径是「只认扫到的」），
+        「补齐」这条路没有可补的东西了。所以另一颗按钮：手填仓库名 → 列出里面的
+        权重与体积 → 挑一份下到模型目录。下完直接重建卡片，模型那一行当场有值。
+        """
+        if self._pull is not None and getattr(self._pull, "isVisible", lambda: False)():
+            self._pull.raise_()
+            self._pull.activateWindow()
+            return
+        from ui.dialogs.model_pull import ModelPullDialog
+        dlg = ModelPullDialog(self.cfg, self, why=(
+            f"「{name}」要一个 .gguf 才能跑，而模型目录里还没有。"
+            "填一个 HF 仓库名（镜像先、官方兜底），下面会列出里面的权重，挑一份下。"))
+        self._pull = dlg
+        try:
+            kit.exec_modal(dlg)
+        finally:
+            dlg.shutdown()
+            self._pull = None
+        if not self._closing:
+            self._rebuild()
 
     def _on_models_progress(self, name, done, total, speed, label) -> None:
         if self._closing:

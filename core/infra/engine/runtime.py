@@ -239,6 +239,32 @@ class EngineProcess:
                     out[p.key] = str(got[0].get("path") or "")
         return out
 
+    def _missing_model(self, cmd: list) -> str:
+        """这台要模型、可命令行里却没有那一段：起起来也是空壳，当场说清楚。
+
+        #55 现场：`model_packs.json` 的 files 清空之后（#52 的口径是「只认检测到的」），
+        新机器上「装完引擎 → 点启动」会起一台**不带 `-m`** 的 llama-server：进程活着、
+        端口应着、发一句就报错。人看到的是「引擎在跑但什么都干不了」，日志里也没有
+        一句解释。这里把话说在前头：缺的是模型，去哪儿拿、放哪儿。
+
+        判定只看「清单要 `-m` 这类参数」而「拼出来的命令行里没有它」——不猜为什么
+        没有（没扫到 / 人填的名字解析不出来，两种都一样：起不来）。
+        """
+        mf = self.engine.manifest
+        wants = [p for p in (mf.params or ())
+                 if p.type == "model" and (p.key or "") == "model"]
+        if not wants:
+            return ""
+        arg = (wants[0].arg or "-m").strip()
+        if not arg or arg in cmd:
+            return ""
+        roots = self.roots if self.roots else md.roots()
+        where = "、".join(str(r) for r in roots) if roots else "模型目录"
+        return (f"{mf.label or self.engine.name}：没有模型可跑——"
+                f"模型目录里没扫到能喂给它的权重（找过 {where}）。"
+                "先去下一份（引擎卡上的「填仓库下模型」），"
+                "或者把 .gguf 直接放进上面任一目录，再点启动。")
+
     def _tail(self) -> list:
         """args + 可调参数拼出来的那一段（两边的拼法只有一套，走 params.build_args）。
 
@@ -296,6 +322,9 @@ class EngineProcess:
                     hint = ""
             raise RuntimeError(hint or
                 f"{self.engine.name}：没有可用的 server_path（没装这一版，或 exe 不在）")
+        why = self._missing_model(cmd)
+        if why:
+            raise RuntimeError(why)
         if self._proc is not None and self._proc.poll() is None:
             return                       # 已经在跑，别重复起
         cwd = self.engine.manifest.cwd or os.path.dirname(cmd[0]) or None

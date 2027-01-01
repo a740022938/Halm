@@ -320,6 +320,7 @@ class EngineCard(kit.Card):
         #   core/infra/engine/model_packs.json，不写进 manifest：同一份权重可能被
         #   两台引擎共用，写进清单会被抄两遍、改的时候漏一份。
         self._models = None
+        self._mdl_mode = "install"
         self.mdl = kit.Band(spacing=8)
         self.mdl_kv = _kv("模型")
         self.mdl.add(self.mdl_kv)
@@ -459,7 +460,7 @@ class EngineCard(kit.Card):
         self.params_btn.clicked.connect(lambda: self._call("params"))
         self.ver_btn.clicked.connect(self._toggle_drawer)
         self.up_btn.clicked.connect(self._on_up)
-        self.mdl_btn.clicked.connect(lambda: self._call("models_install"))
+        self.mdl_btn.clicked.connect(self._on_models)
         if self.preset is not None:
             self.preset.activated.connect(self._on_preset)
 
@@ -646,18 +647,35 @@ class EngineCard(kit.Card):
     def set_models(self, info: dict = None) -> None:
         """这台引擎要的权重：`{items, need, size_text, need_size_text, ok_all}`。
 
-        清单里没有这台引擎的条目就整段不出现——不摆一行「模型 —」占地方。
+        **清单里没有这台引擎的条目**（#52 之后是常态）不再整段消失——那正是 1.1.4
+        新机器上看到的样子：装了引擎、要模型、却什么都不说。改成摆一句话：
+        「还没检测到模型」+ 一颗「填仓库下模型」，点了能自己去 HF 拿一份。
+        真不需要模型的（环境型 / 没有 `type=model` 参数的）依旧整段不出现。
         """
         if info is not None:
             self._models = dict(info or {})
         info = self._models or {}
         rows = info.get("items") or []
         if not rows:
-            self.mdl.setVisible(False)
+            if not self._needs_model():
+                self.mdl.setVisible(False)
+                self.mdl_bar.setVisible(False)
+                return
+            self.mdl.setVisible(True)
             self.mdl_bar.setVisible(False)
+            self._mdl_mode = "pull"
+            self.mdl_kv.setText("模型")
+            self.mdl_text.setText("还没检测到")
+            self.mdl_hint.setText("模型目录里没扫到能用的权重")
+            self.mdl_hint.setToolTip("")
+            self.mdl_btn.setText("填仓库下模型")
+            self.mdl_btn.setEnabled(True)
+            self.mdl_btn.setToolTip("填一个 HF 仓库名（如 unsloth/Qwen3-8B-GGUF），"
+                                    "列出里面的权重自己挑一份下到模型目录")
             return
         self.mdl.setVisible(True)
         self.mdl_bar.setVisible(False)
+        self._mdl_mode = "install"
         self.mdl_kv.setText("模型")
         have = sum(1 for r in rows if r.get("ok"))
         self.mdl_text.setText(f"{have}/{len(rows)} 在位 · {info.get('size_text') or '—'}")
@@ -672,6 +690,25 @@ class EngineCard(kit.Card):
             self.mdl_btn.setText("都在位")
             self.mdl_btn.setEnabled(False)
             self.mdl_btn.setToolTip("这一台要的权重都找到了；想放别处也行，参数里写文件名即可")
+
+    def _needs_model(self) -> bool:
+        """这台是不是「非有模型才能跑」的：清单里有 `type=="model"` 的那一项。
+
+        环境型引擎（ComfyUI 那类）不进这一路——它要的是解释器与包，不是 gguf。
+        """
+        if getattr(self, "env", None):
+            return False
+        for p in self.brief.get("params") or ():
+            if p.get("type") == "model":
+                return True
+        return False
+
+    def _on_models(self) -> None:
+        """「下载模型」这颗按钮按当前形态分流：清单里有条目就走批量补，没有就走手填仓库。"""
+        if getattr(self, "_mdl_mode", "install") == "pull":
+            self._call("models_pull")
+        else:
+            self._call("models_install")
 
     def set_models_progress(self, done: int, total: int, speed: float = 0,
                             label: str = "") -> None:
