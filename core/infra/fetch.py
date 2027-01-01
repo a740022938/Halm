@@ -77,14 +77,14 @@ def _ok_sha(dest, sha256):
     return bool(v), ("sha256 不匹配" if v is False else "")
 
 
-def _simple(url, dest, on_tick=None, stop_event=None, timeout=30) -> str:
+def _simple(url, dest, on_tick=None, stop_event=None, timeout=30, proxy=None) -> str:
     """单连接流式下载（服务器不认 Range 时走这条）。返回最终地址。"""
     part = dest + ".simple.part"
     _drop(part)
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     try:
         from core.infra import tls
-        with tls.opener().open(req, timeout=timeout) as r:
+        with tls.opener(proxy).open(req, timeout=timeout) as r:
             final = r.geturl() or url
             total = int(r.headers.get("Content-Length") or 0)
             done = 0
@@ -116,7 +116,7 @@ def _simple(url, dest, on_tick=None, stop_event=None, timeout=30) -> str:
     return final
 
 
-def _curl(url, dest, stop_event=None, timeout=30) -> str:
+def _curl(url, dest, stop_event=None, timeout=30, proxy=None) -> str:
     """系统 curl 兜底。返回最终地址（curl 会跟跳，地址就不细追了）。"""
     exe = shutil.which("curl") or os.path.join(
         os.environ.get("SystemRoot", r"C:\Windows"), "System32", "curl.exe")
@@ -126,7 +126,10 @@ def _curl(url, dest, stop_event=None, timeout=30) -> str:
     _drop(part)
     cmd = [exe, "-L", "--fail", "--silent", "--show-error",
            "--retry", "2", "--max-time", str(max(60, int(timeout) * 10)),
-           "-A", UA, "-o", part, url]
+           "-A", UA]
+    if proxy:
+        cmd += ["-x", str(proxy)]
+    cmd += ["-o", part, url]
     try:
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              creationflags=_NO_WINDOW)
@@ -150,11 +153,13 @@ def _curl(url, dest, stop_event=None, timeout=30) -> str:
 
 
 def get(urls, dest, sha256=None, threads=8, on_tick=None, stop_event=None,
-        timeout=30, allow_simple=True, allow_curl=True, expect_size=None):
+        timeout=30, allow_simple=True, allow_curl=True, expect_size=None,
+        proxy=None):
     """按序列把文件下到 dest。返回 (ok, detail)。
 
     ok=True 表示 dest 已就位，且（给了 sha256 / expect_size 时）校验通过。
     detail 在成功时是命中的那条地址或腿名，失败时是人话原因串。
+    `proxy` 给 `http://host:port` 时四条腿都强制走它（引擎下载接自备代理用）。
     """
     urls = [u for u in (urls or []) if u]
     if not urls:
@@ -190,7 +195,8 @@ def get(urls, dest, sha256=None, threads=8, on_tick=None, stop_event=None,
     for url in urls:
         try:
             fd = _dl.FileDownloader(url, dest, threads=threads, on_tick=on_tick,
-                                    stop_event=stop_event, timeout=timeout)
+                                    stop_event=stop_event, timeout=timeout,
+                                    proxy=proxy)
             if not fd.run():
                 return False, "已停止"
             ok, why = _ok_sha(dest, sha256)
@@ -217,7 +223,7 @@ def get(urls, dest, sha256=None, threads=8, on_tick=None, stop_event=None,
                 continue
             try:
                 _name = _simple(url, dest, on_tick=on_tick, stop_event=stop_event,
-                                timeout=timeout)
+                                timeout=timeout, proxy=proxy)
                 ok, why = _ok_sha(dest, sha256)
                 if not ok:
                     _drop(dest)
@@ -238,7 +244,7 @@ def get(urls, dest, sha256=None, threads=8, on_tick=None, stop_event=None,
             if url in bad:
                 continue
             try:
-                _curl(url, dest, stop_event=stop_event, timeout=timeout)
+                _curl(url, dest, stop_event=stop_event, timeout=timeout, proxy=proxy)
                 ok, why = _ok_sha(dest, sha256)
                 if not ok:
                     _drop(dest)

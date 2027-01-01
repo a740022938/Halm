@@ -99,13 +99,21 @@ def why() -> str:
     return str(_CACHE.get("why") or "")
 
 
-def opener():
-    """urllib 的 opener：HTTPS 走上面那个上下文，别各写一份 `urlopen(url)`。"""
-    if "opener" in _CACHE:
-        return _CACHE["opener"]
+def opener(proxy: str = None):
+    """urllib 的 opener：HTTPS 走上面那个上下文，别各写一份 `urlopen(url)`。
+
+    `proxy` 给 `http://host:port` 时强制所有请求走它（引擎下载接用户自备代理用，
+    比如 Shadowrocket 的局域网共享）；不给就保持原样，由 urllib 自动读系统代理。
+    """
+    key = ("opener", str(proxy or ""))
+    if key in _CACHE:
+        return _CACHE[key]
     handlers = [urllib.request.HTTPSHandler(context=context())]
-    _CACHE["opener"] = urllib.request.build_opener(*handlers)
-    return _CACHE["opener"]
+    if proxy:
+        handlers.insert(0, urllib.request.ProxyHandler(
+            {"http": str(proxy), "https": str(proxy)}))
+    _CACHE[key] = urllib.request.build_opener(*handlers)
+    return _CACHE[key]
 
 
 def is_cert_error(ex) -> bool:

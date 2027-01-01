@@ -288,7 +288,7 @@ _orig_dl = dl_mod.download_engine
 _tick_done = []
 try:
     def _fake_dl(urls, dest, sha256=None, threads=8, on_tick=None,
-                 stop_event=None, timeout=30):
+                 stop_event=None, timeout=30, proxy=None):
         on_tick(0, 1000, 0)                    # 3 参：install 自己的起点那一发
         on_tick(400, 1000, 1024.0, {0.0: 0.4})  # 4 参，dict 形态的 segs
         on_tick(1000, 1000, 2048.0, [1.0])      # 4 参，list 形态的 segs

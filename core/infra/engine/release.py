@@ -309,6 +309,20 @@ def _note(msg: str) -> None:
         print(f"[引擎] {msg}")
 
 
+def _download_proxy() -> str:
+    """引擎下载走的代理（config.download_proxy）；空串 = 不指定，走系统代理自动检测。
+
+    #57：GitHub release 资产国内直连被墙、公共 gh 镜像基本全死，接用户自备的
+    局域网代理（如 Shadowrocket 共享 http://192.168.31.128:1082）才能满速。
+    只给「引擎包」用——模型下载走 ModelScope 国内直连更快，不掺这条。
+    """
+    try:
+        from core.infra import config
+        return str((config.load() or {}).get("download_proxy") or "").strip()
+    except Exception:                 # silent-ok: 读不到配置就按不指定处理
+        return ""
+
+
 def install(rel: Release, manager, name: str, info: dict, binary: str = "",
             on_progress=None, stop_event=None, keep_zip: bool = False,
             threads: int = 8, timeout: int = 30) -> dict:
@@ -324,6 +338,7 @@ def install(rel: Release, manager, name: str, info: dict, binary: str = "",
     total = sum(int(a.get("size") or 0) for a in assets)
     dl_dir = manager.downloads_dir(name)
     dl_dir.mkdir(parents=True, exist_ok=True)
+    proxy = _download_proxy()
 
     have, base = [], 0
     for a in assets:
@@ -355,7 +370,7 @@ def install(rel: Release, manager, name: str, info: dict, binary: str = "",
         ok, detail = dl.download_engine(
             urls_for(rel, str(a.get("url") or "")), dest,
             sha256=(a.get("sha256") or None), threads=threads,
-            on_tick=tick, stop_event=stop_event, timeout=timeout)
+            on_tick=tick, stop_event=stop_event, timeout=timeout, proxy=proxy)
         if not ok:
             raise ReleaseError(f"{a['name']} 没下下来：{detail}")
         have.append(dest)

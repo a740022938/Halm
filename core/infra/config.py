@@ -144,6 +144,10 @@ DEFAULTS = {
     # 默认给壳内正式仓 `<宿主>/models`：下载器按类型往那儿落，写 ${ROOT} 占位而不是
     # 盘符——整个壳搬到别的盘，这一行不用跟着改（S7m-2c-13h）。
     "model_roots": ["${ROOT}/models"],
+    # 引擎下载走的代理（#57）：GitHub release 包国内直连被墙、公共 gh 镜像基本
+    # 全死，接用户自备的局域网代理才能满速。写 `http://host:port`；空 = 不指定，
+    # 走系统代理自动检测。只作用于「引擎包」下载，模型下载走 ModelScope 直连不掺它。
+    "download_proxy": "",
     "enable_shell": False,
     "confirm_danger": True,     # 危险工具执行前弹窗确认
     "context": {                # 上下文预算：超了自动丢最老的几轮

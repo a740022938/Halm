@@ -182,18 +182,19 @@ class _RangeClient(object):
         raise Exception("重定向过多")
 
 
-def probe(url, headers=None, timeout=25):
+def probe(url, headers=None, timeout=25, proxy=None):
     """返回 (size, ranges_ok)。
 
     优先用 bytes=0-0 的 Range GET：很多 CDN 在 HEAD 响应里不写 Accept-Ranges，
     只看那个头会误判成「不支持分段」，白白回退到单连接。真正发一次 0-0 最可靠。
+    `proxy` 给 `http://host:port` 时探测也走它。
     """
     hdr = _headers(headers)
     h2 = dict(hdr)
     h2["Range"] = "bytes=0-0"
     try:
-        with tls.opener().open(urllib.request.Request(url, headers=h2),
-                               timeout=timeout) as r:
+        with tls.opener(proxy).open(urllib.request.Request(url, headers=h2),
+                                    timeout=timeout) as r:
             cr = r.headers.get("Content-Range") or ""
             m = re.search(r"/(\d+)", cr)
             total = int(m.group(1)) if m else 0
@@ -251,7 +252,7 @@ def _save_state(path, size, done, chunk):
 class FileDownloader(object):
     def __init__(self, url, dest, threads=8, headers=None, on_tick=None,
                  stop_event=None, timeout=30, chunk_override=None,
-                 read_size=None, max_read_size=None):
+                 read_size=None, max_read_size=None, proxy=None):
         self.url = url
         self.dest = dest
         self.threads = max(1, min(32, int(threads or 8)))
@@ -262,6 +263,9 @@ class FileDownloader(object):
         self.chunk_override = chunk_override
         self.read_size = int(read_size or READ_SIZE)
         self.max_read_size = max(self.read_size, int(max_read_size or MAX_READ_SIZE))
+        # 显式代理（如 Shadowrocket 局域网共享 http://192.168.31.128:1082）。
+        # 指定了就强制所有请求走它，不再看系统代理；不指定走原逻辑（系统代理自动检测）。
+        self.proxy = str(proxy).strip() if proxy else ""
         self.total = 0
         self.chunk = 0
         self.done = 0
@@ -311,7 +315,7 @@ class FileDownloader(object):
             h = _headers(self.headers)
             h["Range"] = "bytes=%d-%d" % (pos, end)
             try:
-                with tls.opener().open(
+                with tls.opener(self.proxy).open(
                         urllib.request.Request(self.url, headers=h),
                         timeout=self.timeout) as r:
                     if getattr(r, "status", 200) != 206:
@@ -385,7 +389,7 @@ class FileDownloader(object):
 
     def run(self):
         """阻塞执行；返回 True 完成 / False 被停止。失败抛 Unsupported。"""
-        size, ranges = probe(self.url, self.headers, self.timeout)
+        size, ranges = probe(self.url, self.headers, self.timeout, proxy=self.proxy)
         if not ranges or size <= 0:
             raise Unsupported("服务器不支持 Range 或没有文件大小")
         self.total = size
@@ -429,7 +433,7 @@ class FileDownloader(object):
                     return queue.pop() if queue else None
 
             def worker():
-                client = None if _proxy_active(self.url) else _RangeClient(
+                client = None if (self.proxy or _proxy_active(self.url)) else _RangeClient(
                     self.url, self.headers, self.timeout)
                 try:
                     while not self.stop.is_set():
@@ -546,7 +550,7 @@ def verify_sha256(path, expect, progress=None):
 
 
 def download_engine(urls, dest, sha256=None, threads=8, on_tick=None,
-                    stop_event=None, timeout=30):
+                    stop_event=None, timeout=30, proxy=None):
     """按顺序试 urls（镜像回退），下载到 dest 并校验 sha256。
 
     **S7m-2c-12 起这里只是门面的转发**：真正的四级腿（多线程 Range → 镜像 →
@@ -555,7 +559,7 @@ def download_engine(urls, dest, sha256=None, threads=8, on_tick=None,
     """
     from core.infra import fetch
     return fetch.get(urls, dest, sha256=sha256, threads=threads, on_tick=on_tick,
-                     stop_event=stop_event, timeout=timeout)
+                     stop_event=stop_event, timeout=timeout, proxy=proxy)
 
 
 def extract_zip(zip_path, dest_dir):

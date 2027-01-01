@@ -83,7 +83,7 @@ def case_context_used_by_downloader():
 
 def case_fetch_uses_opener():
     t = src("core/infra/fetch.py")
-    ok("tls.opener()" in t, "单连接腿没走证书池")
+    ok("tls.opener(proxy)" in t, "单连接腿没走证书池")
     ok("证书链不可用，已跳过" in t, "要明说这个镜像为什么被跳过")
     ok("证书池：" in t, "结果里得带上「这次用哪套证书在验」")
 
