@@ -2,7 +2,7 @@
 
 **本机桌面 Agent 工作台。** 左边对话，右边把每一步工具调用摊开给你看——入参、耗时、返回、成败。模型可以跑在本机（llama.cpp），也可以接云端 OpenAI 兼容接口；手机连同一个 Wi-Fi 就能远程盯着任务、批审批、收产物。
 
-版本 `1.0.0` ｜ Windows 10/11 ｜ 纯 Python + PySide6 ｜ 内核不含 Qt 代码，可以脱离界面单独跑
+版本 `1.1.6` ｜ Windows 10/11 ｜ 纯 Python + PySide6 ｜ 内核不含 Qt 代码，可以脱离界面单独跑
 
 ---
 
@@ -90,7 +90,7 @@ Halm\
 ├─ engines\             本地引擎（不进库，按需下载）：llama-server / sd-server / comfyui / webview / freedl
 ├─ models\              模型权重（不进库）：llm / checkpoints / loras / text_encoders …
 ├─ data\                运行时产物（不进库）：会话、附件、备份、浏览器档案
-├─ tests\               241 支自检 + regress.ps1 全量回归
+├─ tests\               255 支自检 + regress.ps1 全量回归
 ├─ packaging\           halm.spec / freedl.spec / build.ps1（打 exe）
 ├─ scripts\             bench / dev / ops / shots
 ├─ docs\                架构、指南、运维、角色手册、历史档案
@@ -104,7 +104,7 @@ cd tests
 pwsh -NoProfile -File regress.ps1
 ```
 
-241 支，全量约 10 分钟。单支：
+255 支，全量约 10 分钟。单支：
 
 ```powershell
 .\venv\Scripts\python.exe -X utf8 tests\test_<name>.py

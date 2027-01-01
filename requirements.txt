@@ -7,4 +7,10 @@ qrcode>=7.4
 # 麦克风听写（listen）：轮子里自带 PortAudio，装完就能录；软导入，缺了只少一个工具
 sounddevice>=0.5
 
+# 可选能力（软导入，缺了只少一个工具、不影响对话，用到再装）
+pymupdf>=1.24        # PDF 阅读 / OCR
+sherpa-onnx>=1.10    # 语音听写 / 语音合成（轮子较大，按需）
+python-docx>=1.1     # Word 读写
+openpyxl>=3.1        # Excel 读写
+
 # 仅开发 / 验收用依赖见 requirements-dev.txt
