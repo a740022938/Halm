@@ -355,7 +355,7 @@ def show_capability(host):
     """
     dlg = open_capability(host)
     host._cap_dlg = dlg
-    dlg.exec()
+    kit.exec_modal(dlg)      # 能力页内容多，先量完尺寸再显示，别闪窄条（#49）
     return dlg
 
 

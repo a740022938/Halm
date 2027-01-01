@@ -115,7 +115,7 @@ def case_exec_modal_with_size():
 
 # app.exec() 是 QApplication 主循环；loop.exec() 是 QEventLoop 的局部循环（等浏览器出帧），
 # 两个都不是弹窗，不归 #49 管
-BARE = re.compile(r"(?<![\w.])(?!app)(?!loop)(?!dlg)\w+\.exec\(\)")
+BARE = re.compile(r"(?<![\w.])(?!app)(?!loop)\w+\.exec\(\)")
 
 
 def case_guard_no_bare_exec():

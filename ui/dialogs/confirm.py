@@ -68,5 +68,4 @@ def ask_confirm(title: str, text: str, ok_text: str = "确定",
     """弹确认框，返回是否确认。"""
     dlg = ConfirmDialog(title, text, ok_text, cancel_text, danger, note, parent)
     # 显示前把布局量完，别让确认框先闪一个窄条（#49）
-    kit.settle(dlg)
-    return dlg.exec() == QDialog.Accepted
+    return kit.exec_modal(dlg) == QDialog.Accepted

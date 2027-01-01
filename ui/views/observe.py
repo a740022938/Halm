@@ -529,7 +529,7 @@ class ObservePage(QWidget):
             self.warn.setText(f"翻不出来：{type(e).__name__}: {e}")
             self.warn.setVisible(True)
             return
-        FindDialog(found, self).exec()
+        kit.exec_modal(FindDialog(found, self))   # 查找框内容多，先量完再显示，别闪窄条（#49）
 
     # ---------- 显隐 ----------
 
