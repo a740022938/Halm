@@ -99,6 +99,25 @@ ids2 = attach.referenced(data)
 chk("20 位串不算 16 位 id 的引用", "cccccccccccccccc" not in ids2)
 chk("怪异文件名不会把程序弄崩", isinstance(attach.inventory(root_dir=atts, scan_root=data), dict))
 
+print("— 大会话文件里的引用也得算（2027-01-02 修）—")
+# 以前超过 8MB 的文本整篇跳过，里面引用的图会被判成孤儿、过宽限期就被删
+BIG = "dddddddddddddddd"
+touch(atts / f"{BIG}.png")
+big_sess = sess / "big.jsonl"
+with open(big_sess, "w", encoding="utf-8") as f:
+    f.write(json.dumps({"images": [BIG]}) + "\n")
+    f.write("x" * (9 * 1024 * 1024))
+    f.write("\n" + json.dumps({"images": ["eeeeeeeeeeeeeeee"]}))     # 也在末尾，跨块
+chk("大会话文件真的超过 8MB", big_sess.stat().st_size > 8 * 1024 * 1024)
+ids3 = attach.referenced(data)
+chk("大文件开头的 id 算引用", BIG in ids3, sorted(ids3))
+chk("大文件末尾的 id 也算引用", "eeeeeeeeeeeeeeee" in ids3)
+info3 = attach.inventory(root_dir=atts, scan_root=data)
+chk("大会话里引用的图不算孤儿", (atts / f"{BIG}.png") not in info3["files"])
+got3 = attach.sweep(root_dir=atts, scan_root=data, dry_run=False)
+chk("真删之后那张还在", (atts / f"{BIG}.png").exists(), f"删了 {got3['removed']} 张")
+big_sess.unlink()
+
 print("— 界面 —")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402

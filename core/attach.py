@@ -196,7 +196,40 @@ _HEX_ID = re.compile(r"(?<![0-9a-f])[0-9a-f]{16}(?![0-9a-f])")
 _TEXT_SUFFIX = {".json", ".jsonl", ".md", ".txt", ".log"}
 _SCAN_SKIP = {"attachments", "browser-profile", "browser", "cache",
               "downloads", "backups", "regbackups", "tmp", "runs"}
-_MAX_TEXT = 8 * 1024 * 1024      # 单个文本超过这个就不扫了，免得拿日志磨时间
+_MAX_TEXT = 8 * 1024 * 1024      # 小文件整篇读的界；大的走分块，不再跳过
+_CHUNK = 1 << 20                 # 分块读的块大小（1 MB）
+_OVERLAP = 64                    # 块间重叠：跨块被切开的 id 下一轮还能接上
+
+
+def _ids_in(path: Path, size: int) -> set:
+    """从一个文本文件里捡 16 位 id。
+
+    以前超过 `_MAX_TEXT` 就整篇跳过——超大的会话 / 日志里引用的图，于是被当成「没人
+    认领」，过了宽限期就被 sweep 删掉，删掉的图找不回来。2027-01-02 改成：小文件整篇
+    读，大文件分块读，**一个都不放过**（慢一点，换「不删活图」）。
+
+    跨块被切开的 id 靠块间重叠接上；重叠只可能多认、不会少认，跟本模块「宽进严出」
+    是同一个方向——多留一张只是占地方，删错一张不可恢复。
+    """
+    ids = set()
+    if size <= _MAX_TEXT:
+        try:
+            return set(_HEX_ID.findall(path.read_text(encoding="utf-8", errors="ignore")))
+        except OSError:
+            return ids
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as f:
+            tail = ""
+            while True:
+                chunk = f.read(_CHUNK)
+                if not chunk:
+                    break
+                buf = tail + chunk
+                ids.update(_HEX_ID.findall(buf))
+                tail = buf[-_OVERLAP:]
+    except OSError:
+        return ids
+    return ids
 
 
 def referenced(scan_root=None) -> set:
@@ -215,12 +248,10 @@ def referenced(scan_root=None) -> set:
         if any(part in _SCAN_SKIP for part in rel.parts[:-1]):
             continue
         try:
-            if p.stat().st_size > _MAX_TEXT:
-                continue
-            text = p.read_text(encoding="utf-8", errors="ignore")
+            size = p.stat().st_size
         except OSError:
             continue
-        ids.update(_HEX_ID.findall(text))
+        ids.update(_ids_in(p, size))
     return ids
 
 
