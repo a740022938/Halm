@@ -17,7 +17,9 @@
 """
 from __future__ import annotations
 
-from PySide6.QtCore import (QEasingCurve, QPointF, QRectF, QSize, Qt,
+import time
+
+from PySide6.QtCore import (QEasingCurve, QPointF, QRectF, QSize, Qt, QTimer,
                             QVariantAnimation, Signal)
 from PySide6.QtGui import QColor, QPainter, QPolygonF
 from PySide6.QtWidgets import (QAbstractButton, QComboBox, QDoubleSpinBox, QFrame,
@@ -647,3 +649,59 @@ def exec_modal(dlg, size=None):
     """弹窗统一入口：先 settle 再 exec。新写的窗请走这个，别再裸 exec。"""
     settle(dlg, size=size)
     return dlg.exec()
+
+class Clock(QLabel):
+    """走动计时（#39）：`已用时 02:31`，每秒自己 +1。
+
+    **为什么要这个。** 有两处长任务全程静默——ComfyUI 那 4 条 pip、浏览器首次拉起要
+    「等文件出现」。阶段文字不变，人分不清是活着还是死了。用户的口径是「只要能感知它
+    在活着就行，假的也无所谓」，所以刻意**不追求字节百分比**：百分比要服务器给
+    Content-Length、拿不到就得编，编出来的数字既是假的又会卡住不动。
+    时间在走就是真话：进程还在，一秒一秒往下数，不撒谎，也不依赖对面配合。
+
+    用法：`c = kit.Clock(); lay.addWidget(c); c.start()`，收工 `c.stop()`——
+    停住时把最后那格留住（「装完了，用时 02:31」这种话要说得出来）。
+    """
+
+    def __init__(self, prefix: str = "已用时 ", parent=None):
+        super().__init__(prefix + "00:00", parent)
+        self.setObjectName("muted")
+        self._prefix = prefix
+        self._t0 = 0.0
+        self._last = 0
+        self._timer = QTimer(self)
+        self._timer.setInterval(1000)
+        self._timer.timeout.connect(self._tick)
+
+    # ---------- 走 / 停 ----------
+
+    def start(self) -> None:
+        self._t0 = time.monotonic()
+        self._last = 0
+        self._paint(0)
+        self._timer.start()
+
+    def stop(self) -> None:
+        self._timer.stop()
+
+    def running(self) -> bool:
+        return self._timer.isActive()
+
+    # ---------- 数 ----------
+
+    def elapsed(self) -> int:
+        return self._last
+
+    def stamp(self) -> str:
+        """mm:ss；跨过一小时就退成 h:mm:ss，别让分钟数一直涨。"""
+        s = int(self._last)
+        if s >= 3600:
+            return f"{s // 3600}:{(s % 3600) // 60:02d}:{s % 60:02d}"
+        return f"{s // 60:02d}:{s % 60:02d}"
+
+    def _paint(self, sec: int) -> None:
+        self._last = int(sec)
+        self.setText(self._prefix + self.stamp())
+
+    def _tick(self) -> None:
+        self._paint(int(time.monotonic() - self._t0))

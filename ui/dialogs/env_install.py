@@ -85,6 +85,10 @@ class EnvInstallDialog(QDialog):
         col.box.addWidget(self.sub)
         head.add(col)
         head.stretch()
+        # #39：4 条 pip 加起来是分钟级的事，而阶段文字能几分钟不变——加一格走动的
+        # 秒数，人一眼就知道它还在干活（用户：「只要能感知它在活着就行」）。
+        self.clock = kit.Clock("已用时 ")
+        head.add(self.clock)
         root.addWidget(head)
 
         self.bar = QProgressBar()
@@ -142,6 +146,7 @@ class EnvInstallDialog(QDialog):
         self._runner.done.connect(self._on_done)
         self.stop_btn.setEnabled(True)
         self.hint.setText("正在装，别关窗")
+        self.clock.start()
         self.logs.appendPlainText(f"目标目录：{envm.root_of(self.mgr, self.name)}")
         self._runner.start()
 
@@ -160,6 +165,7 @@ class EnvInstallDialog(QDialog):
 
     def _on_done(self, ok: bool, st: dict, err: str) -> None:
         self._ok = bool(ok)
+        self.clock.stop()
         self.bar.setRange(0, 1)
         self.bar.setValue(1 if ok else 0)
         self.bar.setFormat("装好了" if ok else "没装成")
@@ -168,14 +174,17 @@ class EnvInstallDialog(QDialog):
         self.dot.style().polish(self.dot)
         self.stop_btn.setEnabled(False)
         if ok:
-            self.hint.setText(f"Python {st.get('python') or '?'} · 可以起引擎了")
-            self.logs.appendPlainText("✓ 环境就绪")
+            self.hint.setText(f"Python {st.get('python') or '?'} · 可以起引擎了"
+                              f"（用时 {self.clock.stamp()}）")
+            self.logs.appendPlainText(f"✓ 环境就绪，用时 {self.clock.stamp()}")
         else:
-            self.hint.setText(err or "失败了，看上面的日志")
-            self.logs.appendPlainText(f"✗ {err}")
+            self.hint.setText((err or "失败了，看上面的日志")
+                              + f"（用时 {self.clock.stamp()}）")
+            self.logs.appendPlainText(f"✗ {err} · 用时 {self.clock.stamp()}")
         self.installed.emit(self._ok)
 
     def reject(self):                    # noqa: D102 — 关窗前先停线程
+        self.clock.stop()
         if self._runner is not None and self._runner.isRunning():
             self._runner.stop.set()
             self._runner.wait(3000)

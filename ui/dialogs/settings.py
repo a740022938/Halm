@@ -9,7 +9,7 @@ import os
 import urllib.request
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
@@ -1006,8 +1006,24 @@ class SettingsDialog(QDialog):
         prog.setWindowModality(Qt.WindowModal)
         prog.show()
 
+        # #39：接管要连发好几次请求（清单、逐个探窗口、对目标模型实测工具调用），
+        # 慢的那一段几十秒一个字不动，人分不清是活着还是死了。加一格走动的秒数：
+        # 阶段文字保留，后面永远跟着「已用 Ns」，数字在涨就是进程还在。
+        state = {"msg": "准备扫描…"}
+        tick = {"n": 0}
+
+        def _walk() -> None:
+            tick["n"] += 1
+            prog.setLabelText(f"{state['msg']}　已用 {tick['n']}s")
+
+        walker = QTimer(prog)
+        walker.setInterval(1000)
+        walker.timeout.connect(_walk)
+        walker.start()
+
         def on_step(msg: str) -> None:
-            prog.setLabelText(msg)
+            state["msg"] = msg
+            prog.setLabelText(f"{msg}　已用 {tick['n']}s")
             QApplication.processEvents()
 
         try:
@@ -1030,6 +1046,7 @@ class SettingsDialog(QDialog):
                 "可以先点「测试连接」确认基础连通性。")
             return
         finally:
+            walker.stop()
             prog.close()
 
         # 汇总给用户看，别偷偷改配置
