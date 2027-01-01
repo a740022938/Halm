@@ -1,6 +1,6 @@
 """角色（专家档）：五档定义完整、脏值归一、能拼进 system、手册真的在。
 
-跑法：& .\venv\Scripts\python.exe tests\test_personas.py
+跑法：& .\\venv\\Scripts\\python.exe tests\\test_personas.py
 """
 import os
 import sys

@@ -1,6 +1,6 @@
 """API Key 不许被静默吞掉：空输入框 ≠ 删掉密钥。
 
-跑法：& .\venv\Scripts\python.exe tests\test_key_guard.py
+跑法：& .\\venv\\Scripts\\python.exe tests\\test_key_guard.py
 """
 import copy
 import os

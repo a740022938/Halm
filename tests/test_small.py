@@ -13,7 +13,7 @@
   3. 收尾干净：一句正文落历史，DONE 是「完成」，不带自检插话；
   4. 反面：真派活的那一轮照旧——有 tools、system 还是完整那套。
 
-跑法：venv\Scripts\python.exe tests\test_small.py
+跑法：venv\\Scripts\\python.exe tests\\test_small.py
 """
 import json
 import sys

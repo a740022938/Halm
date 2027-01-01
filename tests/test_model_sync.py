@@ -1,6 +1,6 @@
 """模型清单同步：自动看一眼只提示、手动同步才写，且对齐到服务端。
 
-跑法：& .\venv\Scripts\python.exe tests\test_model_sync.py
+跑法：& .\\venv\\Scripts\\python.exe tests\\test_model_sync.py
 """
 import copy
 import os

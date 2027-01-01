@@ -10,7 +10,7 @@
   3. 兜底也空回 → 退回我们自己那句"跑满 N 步"的说明，绝不装作答完了；
   4. 最后一次已经说了正文 → 不再多发（多花一次钱不值）。
 
-跑法：venv\Scripts\python.exe tests\test_limit.py
+跑法：venv\\Scripts\\python.exe tests\\test_limit.py
 """
 import json
 import sys

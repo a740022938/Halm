@@ -15,7 +15,7 @@
   4. 第二轮正常答完 → 待续账销掉，不带进第三轮（不能一直粘着）；
   5. 待续账不当断点接：工具往返已经在历史里，绝不重放（第二轮 turn 里没有旧往返）。
 
-跑法：venv\Scripts\python.exe tests\test_open.py
+跑法：venv\\Scripts\\python.exe tests\\test_open.py
 """
 import json
 import sys
