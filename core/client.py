@@ -138,6 +138,35 @@ class LLMClient:
             return httpopener.open(url, req, p["request_timeout"])
 
         def explain(e, body: str) -> ModelError:
+            # 把上游原话落进日志再给人话（#44）：`HTTPError.reason` 只有一句「Bad Request」，
+            # 真正的原因（这次要多少 tokens、窗口只有多少）全在 body 里，不记下来事后查不了。
+            try:
+                from core.infra import logging as applog
+                applog.log(f"模型返回 HTTP {e.code} {p['label']} "
+                           f"{p.get('base_url', '')}｜{str(body)[:600]}")
+            except Exception:              # silent-ok: 日志写不进去不该盖掉真正的报错
+                pass
+            low = str(body or "").lower()
+            # 「上下文不够」不是「连不上」（#44）。llama.cpp 这条 400 长这样：
+            #   {"error":{"type":"exceed_context_size_error","n_prompt_tokens":4231,"n_ctx":4096,...}}
+            # 以前它落到 offline.hint 的「连不上…检查网络」，方向全反——用户会去查网线和地址。
+            if e.code == 400 and ("exceed_context_size_error" in low
+                                  or "exceeds the available context size" in low
+                                  or "n_prompt_tokens" in low):
+                need = ctx = 0
+                try:
+                    err = (json.loads(body or "{}").get("error") or {})
+                    need = int(err.get("n_prompt_tokens") or 0)
+                    ctx = int(err.get("n_ctx") or err.get("n_ctx_train") or 0)
+                except (ValueError, TypeError, AttributeError):
+                    pass
+                say = f"{p['label']} 的上下文窗口不够"
+                if need and ctx:
+                    say = (f"{p['label']} 的上下文窗口不够：这一轮要 {need} tokens，"
+                           f"模型只开了 {ctx}")
+                return ModelError(
+                    say + "（不是断网）。到「引擎中心 → 参数」把上下文调大，"
+                          "或者这一轮少带些工具与文件再发。")
             hint = ""
             if e.code == 401:
                 hint = "（API Key 无效或未填）"
@@ -182,7 +211,14 @@ class LLMClient:
                                       or "thinking" in payload
                                       or "chat_template_kwargs" in payload
                                       or "reasoning_effort" in payload):
-                    resp = post(payload)
+                    # 降级重试自己也会 400（比如上下文不够的 400 与参数无关，改什么都没用）。
+                    # 这一下必须也交给 explain —— 否则异常会冒出内层 try、被外层
+                    # `except URLError` 接住（HTTPError 是 URLError 的子类），
+                    # 于是真相变成「连不上…Bad Request」：方向全反（#44）。
+                    try:
+                        resp = post(payload)
+                    except urllib.error.HTTPError as e2:
+                        raise explain(e2, e2.read().decode("utf-8", "replace")) from None
                 else:
                     raise explain(e, body) from None
 
@@ -250,6 +286,14 @@ class LLMClient:
                             slot["function"]["arguments"] += fn["arguments"]
 
         except urllib.error.URLError as e:
+            # HTTPError 是 URLError 的子类：漏到这里说明它绕过了上面那套降级/解释。
+            # 状态码带回来的不是「断网」，别用 offline.hint 那套说法（#44）。
+            if isinstance(e, urllib.error.HTTPError):
+                try:
+                    body2 = e.read().decode("utf-8", "replace")
+                except Exception:          # noqa: BLE001  读不动就退回只有状态码的说法
+                    body2 = ""
+                raise explain(e, body2) from None
             from core import offline
             raise ModelError(
                 offline.hint(self.cfg, p["name"], e.reason,

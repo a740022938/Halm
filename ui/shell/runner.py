@@ -253,6 +253,8 @@ class RunnerMixin:
         self.worker.start()
 
         self._set_busy_ui(True)
+        # 底栏从这一刻开始走秒表（#45）：模型在预填充、在想，界面必须看得出它活着。
+        self._set_activity("thinking")
 
     def _on_run_btn(self) -> None:
         """一颗按钮两种意思：空闲是「发送」，跑起来是「停止」。

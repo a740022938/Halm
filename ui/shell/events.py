@@ -9,6 +9,7 @@ from core.infra import config, events
 from core.autonomous import task as auto_task
 
 from ui.dialogs.approval import build as build_approval
+from ui.shell.status import brief_error
 
 
 class EventsMixin:
@@ -75,7 +76,7 @@ class EventsMixin:
         if t == events.PLAN:
             self._render_plan(ev.get("steps") or [], ev.get("progress", ""),
                               ev.get("note", ""))
-            self.status.setText("计划已更新")
+            self._set_activity("note", text="计划已更新")
             return
 
         if t == events.TASK_PLAN:
@@ -88,24 +89,27 @@ class EventsMixin:
             return
 
         if t == events.STATUS:
-            self.status.setText(ev["text"])
+            self._set_activity("progress", text=ev["text"])
             self._show_step(ev["text"])
         elif t == events.NOTE:
             # 自检结论：留在对话里的一条事实，也跟着会话存盘
             self.chat.append_notice(ev.get("text", ""), ok=bool(ev.get("ok", True)))
-            self.status.setText(ev.get("text", ""))
+            self._set_activity("note", text=ev.get("text", ""))
         elif t == events.USAGE:
             self._update_info()
         elif t == events.CONTEXT:
             self._ctx = ev
             self._update_info()
             if ev.get("dropped"):
-                self.status.setText(
-                    f"上下文超预算 · 本次省略最早 {ev['dropped']} 条（原话都还在）")
+                self._set_activity(
+                    "note",
+                    text=f"上下文超预算 · 本次省略最早 {ev['dropped']} 条（原话都还在）")
         elif t == events.METRICS:
             # 这一轮的速度账。流式里一直来，界面就地覆盖同一行。
             # 只给数字，不给结论——T/s 是估的就标「（估）」，不装作精确。
             act = self._active()
+            # 底栏同一份数字走活动行（#45）：「生成中 128 tok · 12 tok/s」。
+            self._set_activity("gen", tok=ev.get("completion"), tps=ev.get("tps"))
             self.chat.append_metrics({
                 "model": config.short_model(act.get("model") or ""),
                 "where": "本地" if self._is_local(act) else "云端",
@@ -118,11 +122,14 @@ class EventsMixin:
             self.chat.append_delta(ev["text"])
         elif t == events.TOOL_CALL:
             self.chat.append_step(ev["name"], ev.get("args") or {}, ev["call_id"])
+            # 底栏说「正在调用 read_file」（#45）：比一句「工具执行中」具体得多
+            self._set_activity("tool", name=ev["name"])
+            self._show_step(f"正在调用 {ev['name']}")
         elif t == events.PROGRESS:
             # 工具中途的进度（下载百分比、传了多少）。只占状态栏，不进对话：
             # 模型看不到这一路，人看得见——这就是它的全部用途。
             txt = ev.get("text") or "进行中…"
-            self.status.setText(txt)
+            self._set_activity("progress", text=txt)
             self._show_step(txt)
         elif t == events.TOOL_RESULT:
             # 回执直接交给时间线那一步：点开它就该看见真返回，不再有第二个面板
@@ -153,9 +160,11 @@ class EventsMixin:
             self._save_session()
             self._refresh_sidebar()
             self._refresh_status()
-            self.status.setText(f"结束 · {ev.get('reason', '')}")
+            # 一轮收工回「待命」，那句「结束 · 原因」交给顶栏中间行（#45）：
+            # 底栏这一行只说「此刻在做什么」，结束原因是这一轮的结果。
+            self._set_activity("idle")
+            self._show_step(f"结束 · {ev.get('reason', '')}")
             self._last_error = ""
-            self._show_step("")
         elif t == events.ERROR:
             msg = ev.get("message", "")
             self._last_error = msg
@@ -163,7 +172,8 @@ class EventsMixin:
             self.chat.finish_questions()
             self._save_session()
             self._refresh_sidebar()
-            self.status.setText("出错了")
+            # 出错只占半句（#45）：「出错 · 上下文不够」，跟对话里那一整段分工。
+            self._set_activity("error", why=brief_error(msg))
             self._show_step("出错了 · 详情在对话里")
 
     def _render_plan(self, steps: list, progress: str = "", note: str = "") -> None:

@@ -2,12 +2,48 @@
 
 灯答「能不能发消息」，中间行答「这一轮跑到哪」；运行信息面板退休但对象留着，
 方法照常写。任务面板只在任务表 / 流程目录指纹变了才重建。
+
+**底栏那一行说「此刻在做什么」，不摆配置快照**（#45）。以前是
+`D:\agent-work · 标准权限 · 可用工具 104` —— 三样都是打开那一刻就定了的静态值，
+占着屏幕上最贵的一行却不随时间动一下；用户的原话是「这里要去除，没任何作用」。
+现在它是活动行：待命 / 思考中 1.2s / 正在调用 read_file / 生成中 128 tok · 12 tok/s /
+出错 · 上下文不够。工作目录、权限、工具数收进 tooltip（要用的人悬停就看得到）。
 """
 from core import flows, jobs, ocr, think, tools
 from core.infra import config
 from ui.theme import theme
 
 from ui.shell.controls import _tiny
+
+# 报错压成半句：底栏就 30 来个字的位置，一整段栈会把这一行撑成两条（#45）。
+_BRIEF = (
+    ("上下文", "上下文不够"),
+    ("context size", "上下文不够"),
+    ("exceed_context", "上下文不够"),
+    ("401", "Key 不对"),
+    ("402", "余额不足"),
+    ("404", "模型名或地址不对"),
+    ("429", "请求太频，等一会儿"),
+    ("timeout", "超时，模型没回话"),
+    ("超时", "超时，模型没回话"),
+    ("connection refused", "那头没起服务"),
+    ("拒绝", "那头没起服务"),
+    ("没有配置接口地址", "还没配接口地址"),
+)
+
+
+def brief_error(msg) -> str:
+    """把一条报错压成底栏能放下的半句；认不出来的截前 26 字。"""
+    text = str(msg or "").strip()
+    if not text:
+        return "原因见对话"
+    first = text.splitlines()[0].strip()
+    low = first.lower()
+    for key, say in _BRIEF:
+        if key.lower() in low:
+            return say
+    return first[:26] + ("…" if len(first) > 26 else "")
+
 
 
 def _engine_of(act: dict) -> str:
@@ -169,19 +205,81 @@ class StatusMixin:
         if hasattr(self, "topbar"):
             self.topbar.set_step(text or "")
 
+    # ---------- 底栏活动行（#45） ----------
+
+    def _set_activity(self, kind: str, **kw) -> None:
+        """底栏一行只回答「程序此刻在做什么」。
+
+        kind：idle 待命 / thinking 思考中 / tool 正在调用 / gen 生成中 /
+              progress 工具报的进度 / note 一句话结果 / error 出错。
+        `thinking` 与 `gen` 带起始时刻，秒表自己走——所以「思考中」不是一句话，
+        是**真的在动**（用户的原话：只要能感知它活着就行）。
+        """
+        import time
+        self._act = {"kind": kind, "at": time.monotonic(), **kw}
+        if kind in ("thinking", "gen"):
+            self._act_timer_start()
+        self.status.setToolTip(self._status_tip())
+        self._paint_activity()
+
+    def _paint_activity(self) -> None:
+        import time
+        a = getattr(self, "_act", None) or {}
+        k = a.get("kind") or "idle"
+        if k == "thinking":
+            text = f"思考中 {time.monotonic() - float(a.get('at') or 0):.1f}s"
+        elif k == "tool":
+            text = f"正在调用 {a.get('name') or '工具'}"
+        elif k == "gen":
+            tok = int(a.get("tok") or 0)
+            tps = float(a.get("tps") or 0)
+            text = f"生成中 {tok} tok" + (f" · {tps:.0f} tok/s" if tps else "")
+            if not tok:                # 刚开头还没数到字：至少让秒表在走
+                text = f"生成中 {time.monotonic() - float(a.get('at') or 0):.1f}s"
+        elif k == "progress":
+            text = a.get("text") or "进行中…"
+        elif k == "note":
+            text = a.get("text") or ""
+        elif k == "error":
+            text = f"出错 · {a.get('why') or '原因见对话'}"
+        else:
+            text = "待命"
+        self.status.setText(text)
+
+    def _act_timer_start(self) -> None:
+        """秒表：200ms 刷一次就够看（一秒 5 帧，肉眼是连续的），CPU 也吃得起。"""
+        from PySide6.QtCore import QTimer
+        t = getattr(self, "_act_timer", None)
+        if t is None:
+            t = QTimer(self)
+            t.timeout.connect(self._paint_activity)
+            self._act_timer = t
+        if not t.isActive():
+            t.start(200)
+
+    def _status_tip(self) -> str:
+        """底栏的 tooltip：原来摆在那一行上的静态值挪到这儿（要查的人悬停就看）。"""
+        p = self._active() if hasattr(self, "_active") else {}
+        caps = config.model_caps(self.cfg)
+        usable = len(tools.schemas()) if caps.get("tools") else 0
+        bad = sum(len(v) for v in (getattr(self, "load_errors", None) or {}).values())
+        acc = self.access_box.currentText() if hasattr(self, "access_box") else ""
+        lines = [f"工作目录：{tools.WORK_DIR}",
+                 f"权限档：{acc or '标准'}",
+                 f"可用工具：{usable}" + ("（该模型不能调工具）" if not caps.get("tools") else ""),
+                 f"模型：{(p or {}).get('label') or ''} {(p or {}).get('model') or ''}".strip()]
+        if bad:
+            lines.append(f"{bad} 个工具加载失败")
+        return "\n".join([x for x in lines if x.strip("： ")])
+
+
     # ---------- 状态条 / 运行信息 ----------
 
     def _refresh_status(self) -> None:
-        caps = config.model_caps(self.cfg)
-        usable = len(tools.schemas()) if caps.get("tools") else 0
-        bad = sum(len(v) for v in (self.load_errors or {}).values())
-        extra = f" · {bad} 个工具加载失败" if bad else ""
-        acc = self.access_box.currentText() if hasattr(self, "access_box") else ""
-        acc = f" · {acc}权限" if acc else ""
-        no_tools = "" if caps.get("tools") else " · 该模型不能调工具"
-        # 模型名、本地还是云端已经在顶栏了，这一行不再重复第二遍
-        self.status.setText(
-            f"{tools.WORK_DIR}{acc} · 可用工具 {usable}{no_tools}{extra}")
+        # 底栏不再写「工作目录 · 权限 · 工具数」（#45）：那三样是打开就定了的静态快照，
+        # 占着最贵的一行却从不随时间动。现在这一行由活动状态驱动，静态值进 tooltip。
+        self._paint_activity()
+        self.status.setToolTip(self._status_tip())
         self._update_info()
         self._sync_topbar()
 

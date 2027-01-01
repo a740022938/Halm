@@ -82,7 +82,8 @@ def main():
     checks.append(("权限对内核生效", treg.ACCESS == "read"))
     checks.append(("只读后写工具消失", "write_file" not in {
         s["function"]["name"] for s in tools.schemas()}))
-    checks.append(("状态栏跟着变", "只读权限" in w.status.text()))
+    # #45 之后底栏只说「此刻在做什么」，权限档收进 tooltip —— 钉在 tooltip 上
+    checks.append(("状态栏 tooltip 跟着权限变", "只读" in w.status.toolTip()))
 
     w.access_box.setCurrentIndex(w.access_box.findData("standard"))
     checks.append(("切回标准恢复写工具", "write_file" in {
