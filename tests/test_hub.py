@@ -102,13 +102,16 @@ ok(q4["sha256"] == "aa" * 32, "sha256 从 lfs 里取（下完照它校验）", q
 ok(q4["size_text"].endswith("GB"), "人看的体积是 GB 档", q4["size_text"])
 hub._get_json = _orig
 
-print("— 4. 下载地址：镜像在前、官方兜底 —")
+print("— 4. 下载地址：ModelScope 在前、镜像居中、官方兜底 —")
 us = hub.urls("unsloth/Qwen3-8B-GGUF", "Qwen3-8B-Q4_K_M.gguf")
-ok(len(us) == 2, "两条腿", us)
-ok(us[0].startswith("https://hf-mirror.com/"), "镜像先走", us[0])
-ok(us[1].startswith("https://huggingface.co/"), "官方兜底", us[1])
-ok("unsloth/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf" in us[0],
-   "地址拼对了（repo/resolve/main/file）", us[0])
+ok(len(us) == 3, "三条腿", us)
+ok(us[0].startswith("https://modelscope.cn/"), "ModelScope 先走（国内快）", us[0])
+ok(us[1].startswith("https://hf-mirror.com/"), "hf-mirror 居中", us[1])
+ok(us[2].startswith("https://huggingface.co/"), "官方兜底", us[2])
+ok("unsloth/Qwen3-8B-GGUF/resolve/master/Qwen3-8B-Q4_K_M.gguf" in us[0],
+   "ModelScope 地址拼对了（models/repo/resolve/master/file）", us[0])
+ok("unsloth/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf" in us[1],
+   "hf-mirror 地址拼对了（repo/resolve/main/file）", us[1])
 ok(hub.urls("https://huggingface.co/unsloth/x-GGUF", "a.gguf")[0].count("https://") == 1,
    "粘整条地址进来也不会拼出双 https")
 

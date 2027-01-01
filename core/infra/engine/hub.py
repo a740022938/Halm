@@ -25,9 +25,14 @@ from pathlib import Path
 
 from core.infra import config, tls
 
-# 镜像在前、官方兜底。与 model_packs 的 mirrors 同一套顺序，换源只改这里一处。
-API_BASES = ("https://hf-mirror.com", "https://huggingface.co")
-DL_TEMPLATES = ("https://hf-mirror.com/{repo}/resolve/main/{file}",
+# 源顺序（下载和列文件都按这个）：ModelScope 国内 CDN 最快 → hf-mirror → 官方兜底。
+# 本机实测（2027-01-01，千兆网）：ModelScope 单连接 ~6 MB/s、8 连接可到 160+ MB/s；
+# hf-mirror 对 Range 按文件限速，单连接只有 ~1.2 MB/s；huggingface.co 直连基本
+# 不通（超时）。所以 ModelScope 排第一，hf-mirror 居中，官方垫底。#56
+MS_BASE = "https://modelscope.cn"
+HF_BASES = ("https://hf-mirror.com", "https://huggingface.co")
+DL_TEMPLATES = ("%s/models/{repo}/resolve/master/{file}" % MS_BASE,
+                "https://hf-mirror.com/{repo}/resolve/main/{file}",
                 "https://huggingface.co/{repo}/resolve/main/{file}")
 
 # 收哪些后缀：gguf 是 llama.cpp 的，safetensors/ckpt/pth 是出图出视频那边的。
@@ -88,17 +93,47 @@ def _fmt_size(n) -> str:
     return f"{n:.1f} TB"
 
 
-def list_files(repo: str, timeout: float = 20.0) -> list[dict]:
-    """这个仓库里有哪些能当模型的权重：`[{name, size, size_text, sha256}]`。
+def _list_ms(repo: str, timeout: float) -> list[dict]:
+    """从 ModelScope 列仓库权重文件；没有可用权重抛 `HubError`（由调用方回退 HF）。"""
+    url = f"{MS_BASE}/api/v1/models/{repo}/repo/files?Revision=master&Recursive=true"
+    raw = _get_json(url, timeout=timeout)
+    files = ((raw or {}).get("Data") or {}).get("Files") or []
+    out = []
+    for it in files:
+        if not isinstance(it, dict):
+            continue
+        if (it.get("Type") or "blob").lower() not in ("blob", "file"):
+            continue
+        name = str(it.get("Path") or it.get("Name") or "")
+        if not name or not name.lower().endswith(SUFFIXES):
+            continue
+        size = int(it.get("Size") or 0)
+        sha = str(it.get("Sha256") or "").lower()
+        out.append({"name": name, "size": size, "size_text": _fmt_size(size),
+                    "sha256": sha if len(sha) == 64 else "", "hub": "modelscope"})
+    if not out:
+        raise HubError(f"「{repo}」在 ModelScope 上没找到可用权重（找的是 "
+                       + " / ".join(SUFFIXES) + "）")
+    out.sort(key=lambda d: d["name"].lower())
+    return out
 
-    镜像先问、官方兜底；两边都问不到就抛 `HubError`，消息里带上各自的原因——
-    排障时最想知道的是「是没这个仓库」还是「网络出不去」，这两句不能糊成一句。
+
+def list_files(repo: str, timeout: float = 20.0) -> list[dict]:
+    """这个仓库里有哪些能当模型的权重：`[{name, size, size_text, sha256, hub}]`。
+
+    ModelScope 先问（国内快）、问不到再问 hf-mirror、最后官方；两边都问不到就抛
+    `HubError`，消息里带上各自的原因——排障时最想知道的是「是没这个仓库」还是
+    「网络出不去」，这两句不能糊成一句。
     """
     repo = clean_repo(repo)
     if not repo:
         raise HubError("仓库名写成 `作者/仓库` 这样，比如 `unsloth/Qwen3-8B-GGUF`")
     notes = []
-    for base in API_BASES:
+    try:
+        return _list_ms(repo, timeout)
+    except Exception as e:              # noqa: BLE001  ModelScope 没有/不通就换 HF，不中断
+        notes.append(f"modelscope：{type(e).__name__}: {e}")
+    for base in HF_BASES:
         url = f"{base}/api/models/{repo}?blobs=true"
         try:
             raw = _get_json(url, timeout=timeout)
@@ -119,7 +154,8 @@ def list_files(repo: str, timeout: float = 20.0) -> list[dict]:
             lfs = it.get("lfs") if isinstance(it.get("lfs"), dict) else {}
             size = int(it.get("size") or lfs.get("size") or 0)
             out.append({"name": name, "size": size, "size_text": _fmt_size(size),
-                        "sha256": str(lfs.get("sha256") or lfs.get("oid") or "")})
+                        "sha256": str(lfs.get("sha256") or lfs.get("oid") or ""),
+                        "hub": "huggingface"})
         if not out:
             raise HubError(f"「{repo}」里没有可用的权重文件（找的是 "
                            + " / ".join(SUFFIXES) + "）")
@@ -180,5 +216,5 @@ def examples() -> list[str]:
             "bartowski/Qwen2.5-7B-Instruct-GGUF"]
 
 
-__all__ = ["API_BASES", "SUFFIXES", "HubError", "clean_repo", "list_files",
-           "urls", "dest", "pull", "examples"]
+__all__ = ["MS_BASE", "HF_BASES", "SUFFIXES", "HubError", "clean_repo",
+           "list_files", "urls", "dest", "pull", "examples"]
