@@ -130,24 +130,37 @@ chk("有值就成对拼", pm.build_args(_p, {"model": "a.gguf"}, []) == ["-m", "
 # ---- 6. 真件：起进程前把短名换成真路径 ----
 print()
 print("— 起进程前那一刻 —")
+# #52：清单不再预设模型名（原来默认值是作者机那个 Qwen4 无审查权重），所以这里
+# 换成「自己的假模型目录」来验关键时刻的行为：没选模型就点启动时，要自动落到
+# 扫到的第一个，而不是拼出没有 -m 的命令行。
 _real = ROOT / "core" / "infra" / "engine" / "manifests" / "llama-server.json"
-_M = Path("D:/AI-Models")
+_M = TMP / "起进程"
+_M.mkdir(parents=True, exist_ok=True)
+(_M / "demo-model.gguf").write_bytes(b"GGUF")
 _mf = load_mf(_real, root=ROOT, models=str(_M))
 reg = Registry(ROOT / "core" / "infra" / "engine" / "manifests").load(root=ROOT, models=str(_M))
 e = reg.get("llama-server")
-proc = EngineProcess(e, roots=[_M])       # 不给 manager：走 manifest 默认那一档
+proc = EngineProcess(e, roots=[_M])       # 不给 manager、不给 values：全走清单默认
 _vals = proc._values()
-chk("_values() 已经把默认带上、并且是绝对路径",
-    os.path.isabs(_vals.get("model") or ""), _vals.get("model"))
+chk("清单没预设模型时，自动用扫到的第一个",
+    _vals.get("model") == str(_M / "demo-model.gguf"), _vals.get("model"))
 chk("那条路径真的在盘上", os.path.isfile(_vals.get("model") or ""), _vals.get("model"))
+chk("命令里因此有 -m（不会拼出一条没有模型的启动命令）",
+    "-m" in (proc.command() or []) or proc.command() is None, proc.command())
 
-proc2 = EngineProcess(e, roots=[_M], values={"model": "IQ2_XS"})
+proc2 = EngineProcess(e, roots=[_M], values={"model": "demo-model"})
 _v2 = proc2._values()
-chk("换一个短名也认得出来（IQ2_XS）",
-    "IQ2_XS" in (_v2.get("model") or "") and os.path.isfile(_v2.get("model") or ""),
+chk("换一个短名也认得出来（demo-model）",
+    "demo-model" in (_v2.get("model") or "") and os.path.isfile(_v2.get("model") or ""),
     _v2.get("model"))
 chk("存的仍是短名、只是拼命令行时换（values 没被改）",
-    proc2.values.get("model") == "IQ2_XS", proc2.values)
+    proc2.values.get("model") == "demo-model", proc2.values)
+
+_empty = TMP / "空目录"
+_empty.mkdir(exist_ok=True)
+proc3 = EngineProcess(e, roots=[_empty])
+chk("一个模型都没扫到时保持空（由界面说「还没检测到模型」）",
+    not (proc3._values().get("model") or ""), proc3._values().get("model"))
 
 chk("roots 优先：显式给了就用给的",
     EngineHost._roots_for(None, [TMP / "x"]) == [TMP / "x"],

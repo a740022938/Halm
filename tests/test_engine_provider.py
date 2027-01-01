@@ -210,9 +210,12 @@ check("providers(kind='llm') 只留大模型那台",
 
 # ---------- 6. manifest → 配置条目 ----------
 
-check("model_hint() 从清单的 model 参数默认值取",
-      llm.model_hint().endswith(".gguf") and "Qwen4" in llm.model_hint(), llm.model_hint())
+# #52：清单不再预设模型名 —— model_hint() 就是空。发给服务端的 model 由 entry()
+# 现补一手：用本机扫到的第一个（只取文件名），扫不到就留空。
+check("清单不预设模型时 model_hint() 是空", llm.model_hint() == "", repr(llm.model_hint()))
 e = llm.entry()
+check("entry() 的 model 是字符串（扫到就用扫到的，扫不到允许留空）",
+      isinstance(e.get("model"), str), e.get("model"))
 check("entry() 的 base_url 带 /v1", e["base_url"] == "http://127.0.0.1:8686/v1", e["base_url"])
 check("entry().managed=True（思考参数形状靠它）", e["managed"] is True)
 check("entry() 预填 api_key=sk-local（本机不吃 key 也得给值）", e["api_key"] == "sk-local")
@@ -225,7 +228,7 @@ check("standalone_cfg 的名字带 engine: 前缀（一眼看出不是用户手�
 act = cfgmod.active(mini)
 check("config.active() 能原样读回（缺项自动回落，不炸）",
       act["base_url"] == "http://127.0.0.1:8686/v1"
-      and act["model"] == llm.model_hint()
+      and act["model"] == mini["providers"]["engine:llama-server"]["model"]
       and act["name"] == "engine:llama-server", str(act.get("base_url")))
 check("…read 回来的 temperature/request_timeout 也有值（不会给 None）",
       isinstance(act["temperature"], float) and isinstance(act["request_timeout"], int),

@@ -263,25 +263,22 @@ _ok3, _m3, _p3 = launchers.fire_tracked({}, "  ", settle=0)
 chk("空路径说得清", not _ok3 and "没填路径" in _m3, _m3)
 
 print()
-print("— 真清单：两档预设能摊成两条不同命令行 —")
+print("— 真清单：自带预设已清空（#52） —")
+# #52：真清单里的自用预设已全部移除。它绑死了某个具体权重名 + 作者的绝对
+# mmproj 路径，新装机器上只会显示「一个他没下过的模型」。现在这里只钉两件事：
+# 清单不自带预设、且不自带模型文件名。
 _real = ROOT / "core" / "infra" / "engine" / "manifests" / "llama-server.json"
 rm = __import__("core.infra.engine.manifest", fromlist=["load"]).load(
     _real, root=ROOT, models=r"D:\AI-Models")
-chk("真清单有 qwen4u / qwen4iq2 两档", sorted(rm.presets) == ["qwen4iq2", "qwen4u"],
-    sorted(rm.presets))
-_a1 = rm.command_with(rm.preset("qwen4u"))
-_a2 = rm.command_with(rm.preset("qwen4iq2"))
-chk("qwen4u：缓存 5632 + MoE 40 层到 CPU",
-    "--moe-cache-mib" in _a1 and _a1[_a1.index("--moe-cache-mib") + 1] == "5632"
-    and _a1[_a1.index("--n-cpu-moe") + 1] == "40", _a1)
-chk("qwen4iq2：MoE 11 层、没有缓存那一项",
-    _a1 != _a2 and _a2[_a2.index("--n-cpu-moe") + 1] == "11"
-    and "--moe-cache-mib" not in _a2, _a2)
-chk("两档都 64K 上下文", _a1[_a1.index("-c") + 1] == "65536"
-    and _a2[_a2.index("-c") + 1] == "65536")
-chk("两档都带 mmproj", "--mmproj" in _a1 and "--mmproj" in _a2)
-chk("brief 里两档都有 label 和 note",
-    all(x["label"] and x["note"] for x in rm.brief()["presets"]), rm.brief()["presets"])
+chk("真清单不再自带任何预设", rm.presets == {}, sorted(rm.presets))
+chk("真清单的模型默认值为空（只认扫到的）",
+    not str(rm.preset("__nope__") or "")
+    and [p.default for p in rm.params if p.key == "model"] == [""],
+    [p.default for p in rm.params if p.key == "model"])
+_brief = rm.brief()
+chk("brief 里也没有预设可给界面", _brief["presets"] == [], _brief["presets"])
+chk("brief 里值不带盘符（作者路径不许随包出去）",
+    not any("AI-Models" in str(v) for v in _brief.values()), _brief)
 
 shutil.rmtree(TMP, ignore_errors=True)
 print()

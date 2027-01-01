@@ -57,12 +57,30 @@ class OpenAICompatChat(ChatProvider):
         """
         return {
             "base_url": self.base_url(),
-            "model": str(model or self.model_hint()),
+            "model": str(model or self._model_name()),
             "api_key": str(api_key or "sk-local"),
             "label": str(label or self.manifest.label or self.id),
             "managed": True,
             "idle_timeout": float(idle_timeout or 180),
         }
+
+    def _model_name(self) -> str:
+        """条目里该写哪个模型名（#52）。
+
+        清单不再预设模型名了，所以这里多一层：清单没写就用**本机扫到的第一个**
+        （只取文件名，不写路径——这个字段是发给服务端的 model 参数，不是启动参数）。
+        扫不到就留空，界面会写「（没配模型）」，而不是拿一个作者机上的权重名糊上去。
+        """
+        got = self.model_hint()
+        if got:
+            return got
+        try:
+            from core.infra.engine import models as md
+            hit = md.scan(suffixes=md.suffixes_for(getattr(self.manifest, "kind", "")),
+                          limit=1)
+            return str(hit[0].get("name") or "") if hit else ""
+        except Exception:                # noqa: BLE001 扫盘失败不该让「启用这台」失败
+            return ""
 
     def standalone_cfg(self, name: str = "", **entry_kw) -> dict:
         """拼一份「只指向这台引擎」的配置，可直接喂 `LLMClient`。

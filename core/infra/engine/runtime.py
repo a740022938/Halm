@@ -226,6 +226,13 @@ class EngineProcess:
             cur = out.get(p.key)
             if cur:
                 out[p.key] = md.resolve(cur, roots) or cur
+            elif p.key == "model":
+                # #52：清单不再替用户预设模型名，而「装完什么都不选直接点启动」是第一次
+                # 用必定发生的事。这里补一手：留空就用扫到的第一个，扫不到才保持空
+                # （`build_args` 会把空值整段跳过，界面另有「还没检测到模型」的提示）。
+                got = md.scan(roots, suffixes=md.suffixes_for(getattr(mf, "kind", "")))
+                if got:
+                    out[p.key] = str(got[0].get("path") or "")
         return out
 
     def _tail(self) -> list:

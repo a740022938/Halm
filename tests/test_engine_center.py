@@ -421,30 +421,62 @@ _pb3 = {k: v for k, v in _pb.items() if k != "presets"}
 _card3 = EngineCard(_pb3, {}, None)
 chk("清单没写 presets 就不长这一行", _card3.preset is None)
 
+# #52：真清单里的自用预设（qwen4u / qwen4iq2）已经全部移除，所以「换档」这套机制
+# 改成拿一份临时清单来测 —— 测的是机制，不是作者那两档的数据。
+import json                                                      # noqa: E402
+from core.infra.engine import registry as _regmod               # noqa: E402
+from core.infra.engine.host import EngineHost                   # noqa: E402
+
 _tpe = Path(tempfile.mkdtemp(prefix="ecpreset-"))
+_mdir = _tpe / "manifests"
+_mdir.mkdir()
+(_mdir / "demo-server.json").write_text(json.dumps({
+    "name": "demo-server", "label": "演示引擎", "kind": "llm",
+    "params": [
+        {"key": "ctx", "label": "上下文", "type": "int", "arg": "-c", "default": 4096},
+        {"key": "n_cpu_moe", "label": "专家层", "type": "int", "arg": "--n-cpu-moe", "default": 0},
+        {"key": "moe_cache", "label": "缓存", "type": "int", "arg": "--moe-cache-mib", "default": 0},
+    ],
+    "presets": {
+        "big": {"label": "大档", "note": "33 tok/s",
+                "values": {"ctx": 65536, "n_cpu_moe": 40, "moe_cache": 5632}},
+        "slim": {"label": "轻档", "note": "轻",
+                 "values": {"ctx": 8192, "n_cpu_moe": 11, "moe_cache": 0}},
+    },
+}), encoding="utf-8")
+
 _mgr4 = EngineManager(root=_tpe / "eng")
+_host4 = EngineHost(manager=_mgr4, registry=_regmod.Registry(folder=_mdir).load())
 _ec4 = EngineCenter({"models_dir": str(_tpe), "launchers": []}, None,
-                    on_switch=None, manager=_mgr4)
+                    on_switch=None, manager=_mgr4, host=_host4)
 _bs4 = {d["name"]: d for d in _ec4._briefs()}
-chk("页面把两档预设带进 brief",
-    [p["key"] for p in _bs4["llama-server"]["presets"]] == ["qwen4u", "qwen4iq2"],
-    [p["key"] for p in _bs4["llama-server"]["presets"]])
-chk("没选过时 preset 是空串", _bs4["llama-server"]["preset"] == "")
-chk("sd 那台没有预设段（清单没写）", _bs4["sd-server"]["presets"] == [])
-_mgr4.save_params("llama-server", {"ctx": 4096, "n_cpu_moe": 0})
-_ec4._preset("llama-server", "qwen4u")
-chk("换到 Q4_K_M：参数写进 params.json",
-    _mgr4.load_params("llama-server")["n_cpu_moe"] == 40
-    and _mgr4.load_params("llama-server")["moe_cache"] == 5632,
-    _mgr4.load_params("llama-server"))
-chk("换档记住了是哪一档", _mgr4.load_preset("llama-server") == "qwen4u")
+chk("页面把清单里的预设带进 brief",
+    [p["key"] for p in _bs4["demo-server"]["presets"]] == ["big", "slim"],
+    [p["key"] for p in _bs4["demo-server"]["presets"]])
+chk("没选过时 preset 是空串", _bs4["demo-server"]["preset"] == "")
+_mgr4.save_params("demo-server", {"ctx": 4096, "n_cpu_moe": 0})
+_ec4._preset("demo-server", "big")
+chk("换到大档：参数写进 params.json",
+    _mgr4.load_params("demo-server")["n_cpu_moe"] == 40
+    and _mgr4.load_params("demo-server")["moe_cache"] == 5632,
+    _mgr4.load_params("demo-server"))
+chk("换档记住了是哪一档", _mgr4.load_preset("demo-server") == "big")
 chk("停着的时候话术是「下次启动就按这一档跑」（不催人重启）",
     "按这一档跑" in _ec4.say.text(), _ec4.say.text())
-_ec4._preset("llama-server", "不存在的档")
-chk("假档位只说话、不改盘", _mgr4.load_preset("llama-server") == "qwen4u"
+_ec4._preset("demo-server", "不存在的档")
+chk("假档位只说话、不改盘", _mgr4.load_preset("demo-server") == "big"
     and "没有这一档" in _ec4.say.text(), _ec4.say.text())
 _ec4.shutdown()
 _ec4.close()
+
+# 真清单那两台：一台不带预设（#52 清空），一台本来就没有 —— 这条才是发版的判据
+_ec5 = EngineCenter({"models_dir": str(_tpe), "launchers": []}, None, on_switch=None)
+_bs5 = {d["name"]: d for d in _ec5._briefs()}
+chk("真清单的 llama-server 不再带任何预设", _bs5["llama-server"]["presets"] == [],
+    _bs5["llama-server"]["presets"])
+chk("真清单的 sd-server 也没有预设段", _bs5["sd-server"]["presets"] == [],
+    _bs5["sd-server"]["presets"])
+_ec5.close()          # 不 close 的话 Qt 在解释器退出时析构会 abort（退出码 0xC0000409）
 
 print()
 if not all(checks):

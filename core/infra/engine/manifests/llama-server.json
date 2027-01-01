@@ -12,109 +12,224 @@
       "llama-${TAG}-bin-win-cuda-12.4-x64.zip",
       "cudart-llama-bin-win-cuda-12.4-x64.zip"
     ],
-    "mirrors": ["https://gh-proxy.com/"]
+    "mirrors": [
+      "https://gh-proxy.com/"
+    ]
   },
   "args": [
-    "--host", "127.0.0.1",
-    "--port", "8686",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "8686",
     "--jinja",
-    "-np", "1",
-    "-fit", "off"
+    "-np",
+    "1",
+    "-fit",
+    "off"
   ],
   "params": [
-    {"key": "model", "label": "模型", "type": "model", "arg": "-m",
-     "default": "Qwen4-35B-A3B-Uncensored-AD-IQ2_XS-00001-of-00002.gguf",
-     "hint": "下拉里是 model_roots 扫出来的模型（多分片只列第一片）。想换别的模型不用改清单，在这里选；要加别的盘，点右边的「＋ 目录」。"},
-    {"key": "ctx", "label": "上下文", "type": "int", "arg": "-c",
-     "default": 65536, "min": 512, "max": 262144, "step": 512, "suffix": "tokens",
-     "hint": "模型一次能记住多长。显存不够先降这个，别先动 GPU 层数。"},
-    {"key": "ngl", "label": "GPU 层数", "type": "int", "arg": "-ngl",
-     "default": 99, "min": 0, "max": 999, "step": 1,
-     "hint": "全给显卡最省心。显存紧就往下调，0 = 全用 CPU。"},
-    {"key": "n_cpu_moe", "label": "专家层甩 CPU", "type": "int", "arg": "--n-cpu-moe",
-     "default": 11, "min": 0, "max": 64, "step": 1, "skip_zero": true,
-     "hint": "MoE 模型才有的项：几层专家留在内存里。稠密模型填 0（0 就不拼这一项——拼上去引擎会直接退出）。"},
-    {"key": "moe_cache", "label": "专家缓存", "type": "int", "arg": "--moe-cache-mib",
-     "default": 0, "min": 0, "max": 8192, "step": 512, "suffix": "MiB", "skip_zero": true,
-     "hint": "给常用专家留多少显存缓存。0 = 不缓存（小模型上反而更快），0 也不拼这一项。"},
-    {"key": "threads", "label": "线程", "type": "int", "arg": "-t",
-     "default": 8, "min": 1, "max": 64, "step": 1,
-     "hint": "跟物理核数走；超过物理核数反而更慢。"},
-    {"key": "batch", "label": "批大小", "type": "int", "arg": "-b",
-     "default": 2048, "min": 32, "max": 8192, "step": 32,
-     "hint": "一次喂多少 token。大了快，吃显存。"},
-    {"key": "ubatch", "label": "物理批大小", "type": "int", "arg": "-ub",
-     "default": 1024, "min": 32, "max": 4096, "step": 32,
-     "hint": "真正进 GPU 的那一批，一般不超过批大小。"},
-    {"key": "flash", "label": "Flash Attn", "type": "choice", "arg": "-fa",
-     "default": "on",
-     "options": [
-       {"value": "on", "label": "on（开，最省显存）"},
-       {"value": "auto", "label": "auto（程序自己判断）"},
-       {"value": "off", "label": "off（关）"}
-     ],
-     "hint": "新版 llama.cpp 这一项要带值（on/off/auto），早期只写 -fa 会被当成开关——b13808 起必须带值。"},
-    {"key": "kv", "label": "KV 缓存", "type": "choice",
-     "arg": "-ctk", "also": ["-ctv"], "default": "q4_0",
-     "options": [
-       {"value": "f16", "label": "f16（最准，最吃显存）"},
-       {"value": "q8_0", "label": "q8_0（省一半）"},
-       {"value": "q4_0", "label": "q4_0（最省，本机实测选它）"}
-     ],
-     "hint": "上下文越长，这一项省得越多。本机 3060 12G 上实测 q4_0。"},
-    {"key": "load_mode", "label": "加载模式", "type": "choice", "arg": "--load-mode",
-     "default": "none",
-     "options": [
-       {"value": "none", "label": "none（pinned 主机内存，实测最快）"},
-       {"value": "mmap", "label": "mmap（mmap 版权重才用它）"}
-     ],
-     "hint": "mmap 版权重选 none 会卡在主机固定内存分配上——那就换 mmap。"},
-    {"key": "mmproj", "label": "视觉塔", "type": "text", "arg": "--mmproj",
-     "default": "",
-     "hint": "看图要带这个（mmproj 文件路径）。留空 = 纯文本；路径写错引擎起不来。"},
-    {"key": "thinking", "label": "思考开关", "type": "choice", "arg": "--reasoning",
-     "default": "off",
-     "options": [
-       {"value": "off", "label": "off（默认，回得快）"},
-       {"value": "auto", "label": "auto（让它自己决定）"},
-       {"value": "on", "label": "on（每次都先想）"}
-     ],
-     "hint": "开启后先输出思考过程再答，慢但推理类任务更稳。"},
-    {"key": "extra", "label": "额外参数", "type": "args",
-     "hint": "按空格分开，引号里的当一个整体；不做 shell 展开（$ 之类原样传）。"}
-  ],
-  "presets": {
-    "qwen4u": {
-      "label": "Qwen4 AD · Q4_K_M（看图）",
-      "note": "N40 / 缓存 5632 / 64K / 线程 8：26.1 tok/s，显存峰值 10.88G，冷启动 60.6s",
-      "values": {
-        "model": "Qwen4-35B-A3B-Uncensored-AD-Q4_K_M-00001-of-00002.gguf",
-        "ctx": 65536, "ngl": 99, "n_cpu_moe": 40, "moe_cache": 5632,
-        "threads": 8, "batch": 2048, "ubatch": 1024,
-        "flash": "on", "kv": "q4_0", "load_mode": "none",
-        "mmproj": "D:\\AI-Models\\AtomicChat__Qwen4-35B-A3B-Uncensored-GGUF\\mmproj-Qwen4-35B-A3B-F16.gguf",
-        "thinking": "off"
-      }
+    {
+      "key": "model",
+      "label": "模型",
+      "type": "model",
+      "arg": "-m",
+      "default": "",
+      "hint": "下拉里是核心自己扫到的模型（多分片只列第一片）——**留空就用扫到的第一个**。想换模型不用改清单，在这里选；要加别的盘，点右边的「＋ 目录」。"
     },
-    "qwen4iq2": {
-      "label": "Qwen4 AD · IQ2_XS（看图·轻量）",
-      "note": "N11 / 无缓存 / 64K / 线程 8：33.6 tok/s，显存峰值 11.48G，冷启动 4.6s",
-      "values": {
-        "model": "Qwen4-35B-A3B-Uncensored-AD-IQ2_XS-00001-of-00002.gguf",
-        "ctx": 65536, "ngl": 99, "n_cpu_moe": 11, "moe_cache": 0,
-        "threads": 8, "batch": 2048, "ubatch": 1024,
-        "flash": "on", "kv": "q4_0", "load_mode": "none",
-        "mmproj": "D:\\AI-Models\\AtomicChat__Qwen4-35B-A3B-Uncensored-GGUF\\mmproj-Qwen4-35B-A3B-F16.gguf",
-        "thinking": "off"
-      }
+    {
+      "key": "ctx",
+      "label": "上下文",
+      "type": "int",
+      "arg": "-c",
+      "default": 65536,
+      "min": 512,
+      "max": 262144,
+      "step": 512,
+      "suffix": "tokens",
+      "hint": "模型一次能记住多长。显存不够先降这个，别先动 GPU 层数。"
+    },
+    {
+      "key": "ngl",
+      "label": "GPU 层数",
+      "type": "int",
+      "arg": "-ngl",
+      "default": 99,
+      "min": 0,
+      "max": 999,
+      "step": 1,
+      "hint": "全给显卡最省心。显存紧就往下调，0 = 全用 CPU。"
+    },
+    {
+      "key": "n_cpu_moe",
+      "label": "专家层甩 CPU",
+      "type": "int",
+      "arg": "--n-cpu-moe",
+      "default": 11,
+      "min": 0,
+      "max": 64,
+      "step": 1,
+      "skip_zero": true,
+      "hint": "MoE 模型才有的项：几层专家留在内存里。稠密模型填 0（0 就不拼这一项——拼上去引擎会直接退出）。"
+    },
+    {
+      "key": "moe_cache",
+      "label": "专家缓存",
+      "type": "int",
+      "arg": "--moe-cache-mib",
+      "default": 0,
+      "min": 0,
+      "max": 8192,
+      "step": 512,
+      "suffix": "MiB",
+      "skip_zero": true,
+      "hint": "给常用专家留多少显存缓存。0 = 不缓存（小模型上反而更快），0 也不拼这一项。"
+    },
+    {
+      "key": "threads",
+      "label": "线程",
+      "type": "int",
+      "arg": "-t",
+      "default": 8,
+      "min": 1,
+      "max": 64,
+      "step": 1,
+      "hint": "跟物理核数走；超过物理核数反而更慢。"
+    },
+    {
+      "key": "batch",
+      "label": "批大小",
+      "type": "int",
+      "arg": "-b",
+      "default": 2048,
+      "min": 32,
+      "max": 8192,
+      "step": 32,
+      "hint": "一次喂多少 token。大了快，吃显存。"
+    },
+    {
+      "key": "ubatch",
+      "label": "物理批大小",
+      "type": "int",
+      "arg": "-ub",
+      "default": 1024,
+      "min": 32,
+      "max": 4096,
+      "step": 32,
+      "hint": "真正进 GPU 的那一批，一般不超过批大小。"
+    },
+    {
+      "key": "flash",
+      "label": "Flash Attn",
+      "type": "choice",
+      "arg": "-fa",
+      "default": "on",
+      "options": [
+        {
+          "value": "on",
+          "label": "on（开，最省显存）"
+        },
+        {
+          "value": "auto",
+          "label": "auto（程序自己判断）"
+        },
+        {
+          "value": "off",
+          "label": "off（关）"
+        }
+      ],
+      "hint": "新版 llama.cpp 这一项要带值（on/off/auto），早期只写 -fa 会被当成开关——b13808 起必须带值。"
+    },
+    {
+      "key": "kv",
+      "label": "KV 缓存",
+      "type": "choice",
+      "arg": "-ctk",
+      "also": [
+        "-ctv"
+      ],
+      "default": "q4_0",
+      "options": [
+        {
+          "value": "f16",
+          "label": "f16（最准，最吃显存）"
+        },
+        {
+          "value": "q8_0",
+          "label": "q8_0（省一半）"
+        },
+        {
+          "value": "q4_0",
+          "label": "q4_0（最省，本机实测选它）"
+        }
+      ],
+      "hint": "上下文越长，这一项省得越多。本机 3060 12G 上实测 q4_0。"
+    },
+    {
+      "key": "load_mode",
+      "label": "加载模式",
+      "type": "choice",
+      "arg": "--load-mode",
+      "default": "none",
+      "options": [
+        {
+          "value": "none",
+          "label": "none（pinned 主机内存，实测最快）"
+        },
+        {
+          "value": "mmap",
+          "label": "mmap（mmap 版权重才用它）"
+        }
+      ],
+      "hint": "mmap 版权重选 none 会卡在主机固定内存分配上——那就换 mmap。"
+    },
+    {
+      "key": "mmproj",
+      "label": "视觉塔",
+      "type": "text",
+      "arg": "--mmproj",
+      "default": "",
+      "hint": "看图要带这个（mmproj 文件路径）。留空 = 纯文本；路径写错引擎起不来。"
+    },
+    {
+      "key": "thinking",
+      "label": "思考开关",
+      "type": "choice",
+      "arg": "--reasoning",
+      "default": "off",
+      "options": [
+        {
+          "value": "off",
+          "label": "off（默认，回得快）"
+        },
+        {
+          "value": "auto",
+          "label": "auto（让它自己决定）"
+        },
+        {
+          "value": "on",
+          "label": "on（每次都先想）"
+        }
+      ],
+      "hint": "开启后先输出思考过程再答，慢但推理类任务更稳。"
+    },
+    {
+      "key": "extra",
+      "label": "额外参数",
+      "type": "args",
+      "hint": "按空格分开，引号里的当一个整体；不做 shell 展开（$ 之类原样传）。"
     }
-  },
+  ],
+  "presets": {},
   "port": 8686,
   "transport": "openai-compat",
-  "capabilities": ["chat", "reason", "vision"],
+  "capabilities": [
+    "chat",
+    "reason",
+    "vision"
+  ],
   "health": "/health",
   "cwd": "${ROOT}",
   "deps": [],
   "stop": "ctrl_c",
-  "note": "参数照 C:\\llama.cpp\\start-model.ps1 + presets.json 迁过来（2026-12-30）；实测最优值在 presets 里，换档点卡片上的「预设」。"
+  "note": "参数从作者机上的实测档迁过来（2026-12-30）。**2027-01-01 起两档自用预设已从清单移除（#52）**：它们绑死了某个具体权重名和绝对的 mmproj 路径，装到别人机器上只会显示「一个他没下过的模型」。要调档就用手上的模型现调、存成自己的。"
 }

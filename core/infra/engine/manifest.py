@@ -143,6 +143,30 @@ def _expand(text: str, root: Path, models: Path) -> str:
     return _PLACE.sub(lambda m: str(root if m.group(1) == "ROOT" else models), text)
 
 
+def expand(text: str, root=None, models=None) -> str:
+    """把 `${ROOT}` / `${MODELS}` 展开成真路径（#52）。
+
+    清单里以前写死 `D:\\AI-Models\\image` 这种作者机的绝对路径 —— 装到别人
+    机器上就是一串不存在的目录。现在清单写 `${MODELS}/image`，由这一层按
+    「壳根 + 配置里的模型第一根」现算：作者机 models_dir 还是 D 盘，行为不变；
+    新用户的机器则落到他自己的模型目录。
+
+    `root` / `models` 都不传时按 `config` 现取。
+    """
+    from core.infra import config as _cfg
+    r = Path(root or _cfg.ROOT)
+    m = models
+    if not m:
+        try:
+            m = (_cfg.load() or {}).get("models_dir") or _cfg.DEFAULTS["models_dir"]
+        except Exception:                # silent-ok: 配置读不出来就按默认第一根算
+            m = _cfg.DEFAULTS["models_dir"]
+    # 展两次：`${MODELS}` 本身可能还是占位形态（新默认值就是 `${ROOT}/models`），
+    # 换完再展一遍才落到真路径。幂等，多展不会坏事。
+    out = _expand(text, r, Path(str(m)))
+    return _expand(out, r, Path(str(m)))
+
+
 def _presets(raw, params, owner) -> dict:
     """manifest 的 presets 段：同一台引擎的几套参数组合（S7m-2c-10）。
 

@@ -365,7 +365,11 @@ def _apply_patches(engine_home: str, get, log) -> dict:
         # 两处都挂，谁都不搬——搬几十 G 只为整齐不值得。
         from core.infra import config as _shellcfg
         shell_models = str(_shellcfg.ROOT / "models")
-        out = mod.apply(engine_home, str(get("model_root", "") or ""),
+        # #52：`model_root` 现在可以写 `${MODELS}/image` 这类占位（清单里不再写死
+        # 作者机的 D:\AI-Models）。展开用 manifest 那一套，作者机行为不变。
+        from core.infra.engine import manifest as _mani
+        root_text = _mani.expand(str(get("model_root", "") or ""))
+        out = mod.apply(engine_home, root_text,
                         log=log, extra_roots=[shell_models]) or {}
         if out:
             log("源码补丁：%s" % "、".join("%s=%s" % (k, v) for k, v in out.items()))

@@ -118,8 +118,12 @@ chk("首项就是模型，走 --model/-m 那一格",
 cmd = lm.command_with({"ctx": 8192})
 chk("command_with 带上改过的值",
     "-c" in cmd and cmd[cmd.index("-c") + 1] == "8192", cmd[-8:])
-chk("模型是成对拼的（-m 后面跟一个值，起进程时才换成真路径）",
-    "-m" in cmd and lm.params[0].default in cmd, cmd[:12])
+# #52：清单不再预设模型名，默认值就是空 —— 空值不拼 -m（build_args 的老规矩：
+# 空值整段跳过）。成对拼这件事用「填了值」的那一侧验，别用作者机那个文件名。
+chk("清单不预设模型时，命令行里不出现 -m", "-m" not in cmd, cmd[:12])
+_cmd2 = lm.command_with({"model": "demo.gguf"})
+chk("填了模型就成对拼成 -m demo.gguf",
+    "-m" in _cmd2 and _cmd2[_cmd2.index("-m") + 1] == "demo.gguf", _cmd2[:12])
 try:
     mf.Manifest.loads({"name": "x", "params": [{"key": "a", "type": "weird"}]})
     ok = False
@@ -202,19 +206,19 @@ _mf = mf.load(_real, root=ROOT, models=r"D:\AI-Models")
 chk("真清单：模型已经搬进 params（args 里不再硬写 -m）",
     "-m" not in _mf.args and any(p.type == "model" and p.arg == "-m" for p in _mf.params),
     _mf.args)
+# #52：清单不再自带模型名，所以这里默认值那一侧应当**一个 .gguf 也没有**；
+# 模型由 runtime 在起进程那一刻从扫描结果补（`test_engine_models.py` 验那一侧）。
 _vals = dict(pm.defaults(_mf.params))
-for _p in _mf.params:
-    if _p.type == "model":              # 起进程时 runtime 干的就是这件事
-        _vals[_p.key] = md.resolve(_vals[_p.key], _MROOTS)
 _args = pm.build_args(_mf.params, _vals, _mf.args)
 chk("真清单：-fa 后面跟的是值（b13808 起必须 on/off/auto）",
     (_i := _args.index("-fa") if "-fa" in _args else -1) >= 0
     and _args[_i + 1] in ("on", "off", "auto"), _args)
-chk("真清单：-m 指向存在的分片文件",
-    any(a.endswith(".gguf") and os.path.isfile(a) for a in _args), _args)
-chk("真清单：模型路径在 ${MODELS} 下（不是仓库里那个 models/）",
-    any(a.startswith(str(ROOT / "models")) is False and a.endswith(".gguf") for a in _args),
+chk("真清单：不自带任何 .gguf（模型只认扫到的）",
+    not any(a.endswith(".gguf") for a in _args),
     [a for a in _args if a.endswith(".gguf")])
+chk("真清单：也不带作者机的绝对路径",
+    not any("AI-Models" in a or a.startswith("D:") or a.startswith("C:") for a in _args),
+    [a for a in _args if a.startswith(("C:", "D:"))])
 
 print()
 if not all(checks):

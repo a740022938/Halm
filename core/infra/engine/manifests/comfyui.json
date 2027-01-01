@@ -9,46 +9,97 @@
     "python": "",
     "entry": "src/ComfyUI/main.py",
     "pip": [
-      {"args": ["torch", "torchvision", "torchaudio"],
-       "index": [
-         "https://mirrors.aliyun.com/pytorch-wheels/cu126",
-         "https://download.pytorch.org/whl/cu126"
-       ]},
+      {
+        "args": [
+          "torch",
+          "torchvision",
+          "torchaudio"
+        ],
+        "index": [
+          "https://mirrors.aliyun.com/pytorch-wheels/cu126",
+          "https://download.pytorch.org/whl/cu126"
+        ]
+      },
       "-r src/ComfyUI/requirements.txt",
-      {"args": ["requests"]},
-      {"args": ["gguf>=0.13.0", "protobuf"]}
+      {
+        "args": [
+          "requests"
+        ]
+      },
+      {
+        "args": [
+          "gguf>=0.13.0",
+          "protobuf"
+        ]
+      }
     ],
     "index": "https://pypi.tuna.tsinghua.edu.cn/simple",
     "patches": "comfyui",
-    "model_root": "D:/AI-Models/image"
+    "model_root": "${MODELS}/image"
   },
   "args": [
-    "--listen", "127.0.0.1",
-    "--port", "8189",
+    "--listen",
+    "127.0.0.1",
+    "--port",
+    "8189",
     "--disable-auto-launch"
   ],
   "params": [
-    {"key": "lowvram", "label": "低显存模式", "type": "bool", "arg": "--lowvram",
-     "default": false,
-     "hint": "把 unet 拆成几段跑，省显存、慢一点。3060 12G 上跑 SDXL/Flux 一般要开。"},
-    {"key": "novram", "label": "极低显存", "type": "bool", "arg": "--novram",
-     "default": false,
-     "hint": "lowvram 还不够时用，更慢。开了它就别再开低显存模式。"},
-    {"key": "preview", "label": "采样预览", "type": "choice", "arg": "--preview-method",
-     "default": "none",
-     "options": [
-       {"value": "none", "label": "none（默认，最省）"},
-       {"value": "auto", "label": "auto（自动挑）"},
-       {"value": "latent2rgb", "label": "latent2rgb（快，糊）"},
-       {"value": "taesd", "label": "taesd（清，要多下一个模型）"}
-     ],
-     "hint": "这一项只认小写 none / auto / latent2rgb / taesd，写 CamelCase 会被 argparse 拒（实测）。"},
-    {"key": "extra", "label": "额外参数", "type": "args",
-     "hint": "按空格分开；不做 shell 展开。这台支持的和不支持的都是它自己的 argparse 说了算——写错会直接起不来（日志里有原话）。"}
+    {
+      "key": "lowvram",
+      "label": "低显存模式",
+      "type": "bool",
+      "arg": "--lowvram",
+      "default": false,
+      "hint": "把 unet 拆成几段跑，省显存、慢一点。3060 12G 上跑 SDXL/Flux 一般要开。"
+    },
+    {
+      "key": "novram",
+      "label": "极低显存",
+      "type": "bool",
+      "arg": "--novram",
+      "default": false,
+      "hint": "lowvram 还不够时用，更慢。开了它就别再开低显存模式。"
+    },
+    {
+      "key": "preview",
+      "label": "采样预览",
+      "type": "choice",
+      "arg": "--preview-method",
+      "default": "none",
+      "options": [
+        {
+          "value": "none",
+          "label": "none（默认，最省）"
+        },
+        {
+          "value": "auto",
+          "label": "auto（自动挑）"
+        },
+        {
+          "value": "latent2rgb",
+          "label": "latent2rgb（快，糊）"
+        },
+        {
+          "value": "taesd",
+          "label": "taesd（清，要多下一个模型）"
+        }
+      ],
+      "hint": "这一项只认小写 none / auto / latent2rgb / taesd，写 CamelCase 会被 argparse 拒（实测）。"
+    },
+    {
+      "key": "extra",
+      "label": "额外参数",
+      "type": "args",
+      "hint": "按空格分开；不做 shell 展开。这台支持的和不支持的都是它自己的 argparse 说了算——写错会直接起不来（日志里有原话）。"
+    }
   ],
   "port": 8189,
   "transport": "native",
-  "capabilities": ["image_gen", "image_edit"],
+  "capabilities": [
+    "image_gen",
+    "image_edit"
+  ],
   "health": "/system_stats",
   "cwd": "${ROOT}/engines/comfyui/src/ComfyUI",
   "deps": [],
