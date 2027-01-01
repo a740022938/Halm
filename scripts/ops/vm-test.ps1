@@ -220,7 +220,8 @@ Check "注册表版本号" ($regVer -eq $wantVer) "注册表 '$regVer' / 文件�
 
 $cfg = GuestCmd "dir /b $Base\config" -WantStdout
 $cfgCount = @($cfg.out -split "`r?`n" | Where-Object { $_.Trim().Length -gt 0 }).Count
-Check "config 文件数" ($cfgCount -ge 4) "$cfgCount 个"
+# 出厂态只有 3 件模板（components/defaults/models.manifest），config.json 要等主程序首次运行才生成
+Check "config 模板数" ($cfgCount -ge 3) "$cfgCount 个"
 
 $dirs = GuestCmd "for %D in (data engines models tools var) do @if exist $Base\%D echo DIR_%D" -WantStdout
 $dirOk = @("data", "engines", "models", "tools", "var") | Where-Object { $dirs.out -match "DIR_$_" }
@@ -242,9 +243,10 @@ $proc = GuestCmd "tasklist" -WantStdout
 $procCount = @($proc.out -split "`r?`n" | Where-Object { $_ -match "Halm\.exe" }).Count
 Check "进程常驻" ($procCount -ge 1) "Halm.exe 实例 $procCount 个"
 
+# 手机服务默认不开（phone.enabled 默认 false），8765 不监听才是干净的首次安装现场
 $port = GuestCmd "netstat -ano" -WantStdout
 $listening = ($port.out -match ":8765" -and $port.out -match "LISTENING")
-Check "8765 端口监听" $listening
+Check "手机服务默认未开" (-not $listening) "8765 未监听（符合出厂默认）"
 
 # 日志：本次启动后 logs 下应该只有一个文件
 New-Item -ItemType Directory -Force -Path $LogDump | Out-Null
@@ -268,6 +270,9 @@ if (Test-Path -LiteralPath $shot) { Say "截图 $shot" }
 # ---------------------------------------------------------------- 8. 卸载（可选）
 if ($TestUninstall) {
     Step "卸载并验证保数据"
+    # 先关掉主程序：运行中的 Halm.exe 被文件锁占着，卸载器删不掉（正常用户也是先退程序再卸）
+    GuestCmd "taskkill /f /im Halm.exe" | Out-Null
+    Start-Sleep -Seconds 3
     GuestRun -GuestExePath "$Base\Uninstall.exe" -ArgList @("/S") -TimeoutSec $InstallTimeoutSec | Out-Null
     Start-Sleep -Seconds 12
 
