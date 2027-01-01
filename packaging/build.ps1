@@ -161,12 +161,8 @@ Copy-Item -LiteralPath (Join-Path $Root "config\defaults.json") -Destination (Jo
 Copy-Item -LiteralPath (Join-Path $Root "config\models.manifest.json") -Destination (Join-Path $Dist "config") -Force
 Copy-Item -LiteralPath (Join-Path $Root "config\components.manifest.json") -Destination (Join-Path $Dist "config") -Force
 
-# 现役 config.json 里带着加密后的 key 和各服务商地址——测试期直接借来用，
-# 免得打包版一启动是台「空壳」看不出问题。
-$CfgSrc = Join-Path $Root "config\config.json"
-if (Test-Path -LiteralPath $CfgSrc) {
-    Copy-Item -LiteralPath $CfgSrc -Destination (Join-Path $Dist "config\config.json") -Force
-}
+# 产物里不放现役 config.json：它带着加密后的 key、作者本机路径和各服务商地址。
+# 打包版首启动由默认值现拼一份（#51 同一条口径：交付物不夹带作者私货）。
 
 # 下载器的数据目录也借现役那份（端口/hf_dir 都在里面），但把模型仓改到产物自己的
 # models——否则测试时下载会写回 D:\Halm\models，测完还得手工清。
