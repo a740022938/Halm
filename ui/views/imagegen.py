@@ -342,8 +342,11 @@ class ImageGenPage(QWidget):
                                          Qt.KeepAspectRatio, Qt.SmoothTransformation))
 
     def _open_dir(self) -> None:
+        # #50：先把目录建出来再开——否则 explorer 会打开一个完全不相干的位置，
+        # 看着像「按钮点错了」。建不出来就把原因写下来。
         d = Path(imagegen.out_dir())
         try:
+            d.mkdir(parents=True, exist_ok=True)
             subprocess.Popen(["explorer", str(d)])   # noqa: S606  只开自己的图库目录
         except Exception as e:                       # noqa: BLE001
             self._say(f"打不开文件夹：{e}")

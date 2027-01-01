@@ -21,11 +21,13 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (QDialog, QFileDialog, QFrame, QLabel, QLineEdit,
-                               QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
+                               QMessageBox, QScrollArea, QSizePolicy, QVBoxLayout,
+                               QWidget)
 
 from core import tokens
 from core.infra import config
 from core.infra.engine import downloader as dl
+from core.infra import diskeval
 from core.infra.engine import tasks
 from ui.widgets import kit
 
@@ -332,6 +334,9 @@ class EngineDownloads(QDialog):
         if not v.get("url"):
             self._say("地址没填")
             return
+        # #40：加任务这一刻就问，别等排进去再在后台默默建目录失败。
+        if not self._gate(str(Path(v["dest"]).parent)):
+            return
         tasks.add(self.items, v["name"], v["url"], v["dest"], v.get("sha256") or "")
         tasks.save(self.items)
         self._rebuild()
@@ -359,19 +364,78 @@ class EngineDownloads(QDialog):
         self._say(f"清掉 {n} 条已完成" if n else "没有已完成的")
 
     def _open_dir(self) -> None:
-        d = ""
-        for it in self.items:
-            if it.get("dest"):
-                d = str(Path(it["dest"]).parent)
-                break
-        d = d or str(Path(self.cfg.get("download_dir")
-                         or (Path(self.cfg.get("models_dir") or config.DEFAULTS["models_dir"])
-                             / "downloads")))
-        Path(d).mkdir(parents=True, exist_ok=True)
+        """#50：建不出来要说话。
+
+        以前 `mkdir` 写在 try 外面：默认落 `models_dir/downloads`，而这台机器上
+        可能根本没有那个盘（老默认是 D:\AI-Models），`mkdir` 当场抛 OSError，
+        Qt 把槽里的异常吞了 —— 按钮就成了「点了没反应」，连一行提示都没有。
+        现在的顺序：算目录 → 试建（失败就解释 + 给一键切走）→ 再 startfile。
+        """
+        d = self._dir_to_open()
+        try:
+            Path(d).mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            self._dir_failed(d, f"建不出来 / 打不开：{e}", "no_write")
+            return
         try:
             os.startfile(d)                     # noqa: S606 用户点开的目录，不是执行
         except OSError as e:
-            self._say(f"打不开（{e}），路径在：{d}")
+            self._dir_failed(d, f"建不出来 / 打不开：{e}", "no_write")
+
+    def _dir_to_open(self) -> str:
+        for it in self.items:
+            if it.get("dest"):
+                return str(Path(it["dest"]).parent)
+        return str(Path(self.cfg.get("download_dir")
+                        or (Path(self.cfg.get("models_dir") or config.DEFAULTS["models_dir"])
+                            / "downloads")))
+
+    def _dir_failed(self, d: str, why: str, reason: str = "") -> None:
+        """目录用不了：把路径和原因摆到人眼前，并给一条退路（#50 / #40）。
+
+        `reason` 用 `diskeval.precheck` 那套：no_drive / no_space / no_write。
+        空间不够的时候不给「换目录」这颗按钮 —— 换到壳内通常还是同一块盘，
+        给了等于骗人；那条任务留在队列里，腾出空间点「重试」就行。
+        """
+        self._say(f"落不了盘：{why}")
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle("下载目录用不了")
+        box.setText(f"下载目录：{d}\n\n{why}")
+        hint = {
+            "no_drive": "这台机器上没有那个盘 —— 配置大概是别处拷来的，或者移动盘没插。",
+            "no_space": "先腾点空间；这条会留在队列里，空间够了点「重试」接着来。",
+            "no_write": "目录在，但写不进去：权限不够，或者盘是只读的。",
+        }.get(reason, "模型盘可能是别的机器上配的路径。")
+        can_switch = reason != "no_space"
+        if can_switch:
+            hint += " 要改成壳内的 downloads 吗？（会存进配置，下次还用它）"
+        box.setInformativeText(hint)
+        b_switch = box.addButton("改到壳内 downloads", QMessageBox.AcceptRole) if can_switch else None
+        box.addButton("知道了" if not can_switch else "先不动", QMessageBox.RejectRole)
+        box.exec()
+        if b_switch is None or box.clickedButton() is not b_switch:
+            return
+        target = Path(config.DATA_DIR) / "downloads"
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            self._say(f"壳内目录也建不出来：{e}")
+            return
+        self.cfg["download_dir"] = str(target)
+        try:
+            config.save(self.cfg)
+        except Exception as e:      # noqa: BLE001 写盘失败不该把窗口带走
+            self._say(f"配置没写进去：{e}")
+        self._say(f"下载目录已改到 {target}")
+
+    def _gate(self, dest_dir: str, need: int = 0) -> bool:
+        """#40：真正动手之前问三问。过不了就把原因写下来，**不进「下载中」**。"""
+        got = diskeval.precheck(dest_dir, need)
+        if got["ok"]:
+            return True
+        self._dir_failed(got["dir"] or dest_dir, got["detail"], got["reason"])
+        return False
 
     def _run_next(self) -> None:
         """一次只跑一条：正在跑就不再起第二条。"""
@@ -381,6 +445,16 @@ class EngineDownloads(QDialog):
         if not got:
             return
         it = got[0]
+        # #40：三问不过就不许进「下载中」——落不了盘还装成在跑，比报错更糟。
+        dest = str(it.get("dest") or "")
+        if not self._gate(str(Path(dest).parent) if dest
+                          else str(Path(config.DATA_DIR) / "downloads"),
+                          int(it.get("size") or 0)):
+            tasks.update(self.items, str(it.get("id") or ""), state="失败",
+                         note="落不了盘（原因见弹窗）", speed=0.0)
+            tasks.save(self.items)
+            self._rebuild()
+            return
         it["state"] = "下载中"
         it["t0"] = it.get("t0") or time.time()
         it["speed"] = 0.0

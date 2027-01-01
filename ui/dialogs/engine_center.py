@@ -797,9 +797,11 @@ class EngineCenter(QDialog):
         return self.model_roots()
 
     def _open_dir(self, name: str) -> None:
+        # #50：mkdir 也必须在 try 里。引擎根可能配在别的盘上，建不出来时
+        # Qt 会把槽里的异常吞掉，按钮就成了「点了没反应」。
         d = self.mgr.engine_dir(name)
-        d.mkdir(parents=True, exist_ok=True)
         try:
+            d.mkdir(parents=True, exist_ok=True)
             os.startfile(str(d))        # noqa: S606 用户点开的目录，不是执行
         except OSError as e:
             self._say(f"打不开 {d}：{e}")
@@ -807,8 +809,8 @@ class EngineCenter(QDialog):
     def _open_src(self, name: str) -> None:
         """环境型引擎的「打开源码」（S7m-2c-13）：落到 engines/<名>/src/。"""
         d = self.mgr.engine_dir(name) / "src"
-        d.mkdir(parents=True, exist_ok=True)
         try:
+            d.mkdir(parents=True, exist_ok=True)
             os.startfile(str(d))        # noqa: S606 用户点开的目录，不是执行
         except OSError as e:
             self._say(f"打不开 {d}：{e}")

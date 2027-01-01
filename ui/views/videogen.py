@@ -477,8 +477,11 @@ class VideoGenPage(QWidget):
             self._say(f"打不开播放器：{e}")
 
     def _open_dir(self) -> None:
+        # #50：同 imagegen —— 目录先建出来，建不出来要说原因，不能点了没反应。
         try:
-            subprocess.Popen(["explorer", str(videogen.out_dir())])   # noqa: S606
+            d = Path(videogen.out_dir())
+            d.mkdir(parents=True, exist_ok=True)
+            subprocess.Popen(["explorer", str(d)])   # noqa: S606
         except Exception as e:                     # noqa: BLE001
             self._say(f"打不开文件夹：{e}")
 
