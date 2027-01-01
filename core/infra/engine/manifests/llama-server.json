@@ -64,12 +64,12 @@
       "label": "专家层甩 CPU",
       "type": "int",
       "arg": "--n-cpu-moe",
-      "default": 11,
+      "default": 0,
       "min": 0,
       "max": 64,
       "step": 1,
       "skip_zero": true,
-      "hint": "MoE 模型才有的项：几层专家留在内存里。稠密模型填 0（0 就不拼这一项——拼上去引擎会直接退出）。"
+      "hint": "MoE 模型才有的项：几层专家留在内存里。默认 0（不拼这一项）——稠密模型带它会直接退出，MoE 模型要省显存再往上调。"
     },
     {
       "key": "moe_cache",
