@@ -8,7 +8,7 @@ Unicode true
 SetCompressor /SOLID lzma
 
 !define APP_NAME  "Halm"
-!define APP_VER   "1.1.5"
+!define APP_VER   "1.1.6"
 !define APP_EXE   "Halm.exe"
 !define APP_PUB   "a740022938"
 !define SRC       "..\build\exe\dist\Halm"
