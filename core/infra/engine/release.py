@@ -28,6 +28,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import urllib.request
 import zipfile
 from dataclasses import dataclass
@@ -226,6 +227,84 @@ def _extract_merge(zip_path, dest_dir) -> int:
     return moved
 
 
+#: VC++ 运行库三件（#43）。精简/离线 Windows 的 System32 里**只有** `*_clr0400.dll`
+#: 那对 CLR 专用版，标准这三个一个都没有 → 引擎 exe 起来当场 `0xc0000135`，
+#: 进程零行输出，界面上就是「点了启动什么反应都没有」。
+RUNTIME_DLLS = ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll")
+
+
+def runtime_dll_dirs() -> list:
+    """壳自带那三份 DLL 可能在的地方，按优先级排。
+
+    打包态在 `_internal/assets/runtime/`（spec 的 datas 带进去），源码态在
+    `<壳根>/assets/runtime/`；`sys._MEIPASS` 是 onedir 的兜底路径。
+    """
+    here = os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__)))))          # -> 壳根 / _MEIPASS
+    cands = [os.path.join(here, "assets", "runtime")]
+    mp = getattr(sys, "_MEIPASS", "")
+    if mp:
+        cands.append(os.path.join(mp, "assets", "runtime"))
+    exe_dir = os.path.dirname(os.path.abspath(sys.executable or ""))
+    if exe_dir:
+        cands += [os.path.join(exe_dir, "_internal", "assets", "runtime"),
+                  os.path.join(exe_dir, "assets", "runtime")]
+    out = []
+    for c in cands:
+        if c and c not in out:
+            out.append(c)
+    return out
+
+
+def find_runtime_dll(file_name: str) -> str:
+    """在三件里找一份；找不到返回空串（不是每台机器都需要，缺了就缺了）。"""
+    for d in runtime_dll_dirs():
+        p = os.path.join(d, file_name)
+        if os.path.isfile(p):
+            return p
+    return ""
+
+
+def _place_runtime_dlls(dest_dir) -> list:
+    """把三件 DLL 摆到引擎 exe 同目录（app-local，不用管理员、不装组件）。
+
+    Windows 加载 DLL 的顺序是「exe 所在目录」优先于 System32，所以摆在版本目录里
+    就够，**不受系统有没有 VC++ Redist 影响**（微软允许随应用分发这几份）。
+
+    已有同名且体积一致的跳过（重复装同一版不白拷）。拷不动只记不抛——引擎多数
+    情况还是能起来（系统装了 Redist 的机器本来就不缺），不该因为这一下把整包装失败。
+    """
+    if os.name != "nt":          # 别的平台没有这套，直接跳过
+        return []
+    placed = []
+    for fn in RUNTIME_DLLS:
+        src = find_runtime_dll(fn)
+        if not src:
+            continue
+        dst = os.path.join(str(dest_dir), fn)
+        try:
+            if os.path.isfile(dst) and os.path.getsize(dst) == os.path.getsize(src):
+                placed.append(fn)
+                continue
+            shutil.copy2(src, dst)
+            placed.append(fn)
+        except OSError as e:          # silent-ok: 拷不动不该让整包装失败，日志里留一句
+            _note(f"运行库 {fn} 没摆进去：{e}")
+    missing = [f for f in RUNTIME_DLLS if f not in placed]
+    if missing:
+        _note(f"缺运行库 {', '.join(missing)}（壳内没找到这几份）")
+    return placed
+
+
+def _note(msg: str) -> None:
+    """落一行日志：装引擎不许静默。没配日志就 print，别再抛。"""
+    try:
+        from core.infra import logging as logmod
+        logmod.get("engine").info(msg)
+    except Exception:                 # silent-ok: 日志本身不该成为失败原因
+        print(f"[引擎] {msg}")
+
+
 def install(rel: Release, manager, name: str, info: dict, binary: str = "",
             on_progress=None, stop_event=None, keep_zip: bool = False,
             threads: int = 8, timeout: int = 30) -> dict:
@@ -285,6 +364,12 @@ def install(rel: Release, manager, name: str, info: dict, binary: str = "",
             _extract_merge(z, str(vdir))
         except zipfile.BadZipFile as e:
             raise ReleaseError(f"{os.path.basename(z)} 不是完整 zip：{e}") from None
+
+    # #43：解压干净了也得能起来。精简 Win10 的 System32 里只有 *clr0400 那种 CLR 专用
+    # 运行库，标准 vcruntime140/msvcp140 一个都没有，`llama-server.exe` 直接 0xc0000135。
+    # Windows 加载 DLL 时**先看 exe 同目录**，所以把壳自带那三份摆在引擎目录旁边，
+    # 不装组件、不要管理员。
+    _place_runtime_dlls(vdir)
 
     if binary:
         sp = manager.resolve_server_path(name, tag, rel.variant, binary)

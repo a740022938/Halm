@@ -27,6 +27,9 @@ from core.infra.engine import reap           # #53：pid 记账（壳崩了也�
 from core.infra.engine import runtime_env as envm
 from core.infra.supervisor import NEVER, Service
 
+#: 「进程刚起就退」里属于**缺 DLL** 的那几个退出码（#43）。0xC0000135 是找不到 Dll，0xC000007B 是位宽/依赖错配，两个在人话里都是「运行库不对」。DEAD_DLL_CODES 只认第一个（实测就是这个），第二个并进同一句。
+DEAD_DLL_CODES = {3221225781, -1073741515}          # 0xC0000135
+
 _CREATIONFLAGS = 0
 _CREATIONFLAGS_GRACEFUL = 0
 if os.name == "nt":
@@ -324,6 +327,59 @@ class EngineProcess:
                         port=int(getattr(self.engine.manifest, "port", 0) or 0))
         except Exception:                # silent-ok: 记账失败不该让引擎起不来
             pass
+        self._catch_instant_death()
+
+    def _catch_instant_death(self) -> None:
+        """起完马上看它是不是当场就死了（#43）。
+
+        **为什么非要这一下。** 缺 VC++ 运行库时 `llama-server.exe` 是**瞬退**：
+        Windows 连 DLL 都加载不起来，进程一个字节都不输出（`0xc0000135` 写在退出码里，
+        不在 stdout 里）。壳这边只看得到「Popen 成功了，然后什么都没发生」——用户在界面上
+        就是「点了启动什么反应都没有，日志也没有一行」，比下载慢难受得多。
+
+        做法：等一小会儿（默认 0.9 秒，正常起来的引擎不会在这个窗口里退），若已经退出，
+        按退出码给出人话。**只在确知是缺 DLL 那几码时点名运行库**；别的非零码也抛，
+        但把上游自己最后那几行原样带上——不猜。
+        """
+        p = self._proc
+        if p is None or os.name != "nt":
+            return
+        deadline = time.monotonic() + 0.9
+        while time.monotonic() < deadline:
+            if p.poll() is not None:
+                break
+            time.sleep(0.05)
+        if p.poll() is None:
+            return                   # 还活着：正常路径，别多话
+        rc = int(p.returncode or 0)
+        self._proc = None
+        try:
+            reap.forget(self.engine.name)   # 已经死了，账不能留（否则退出时当成孤儿去停）
+        except Exception:        # silent-ok: 销账失败不影响给用户那句理由
+            pass
+        tail = "\n".join(self.tail(20)).strip()
+        if rc in DEAD_DLL_CODES:
+            raise RuntimeError(
+                "引擎起不来：缺 VC++ 运行库（退出码 0xc0000135）。"
+                "这一版 Windows 的 System32 里没有 vcruntime140 / msvcp140，"
+                f"引擎目录旁边应该有壳自带那三份：{os.path.dirname(str(p.args[0]) if p.args else '')}。"
+                + (f"\n上游最后几行：\n{tail}" if tail else "\n上游一个字都没输出（典型的缺 DLL）。"))
+        raise RuntimeError(
+            f"引擎起不来：进程刚起就退了（退出码 {rc}）。"
+            + (f"\n上游最后几行：\n{tail}" if tail else "\n上游没有输出。"))
+
+    def tail(self, lines: int = 20) -> list:
+        """日志末尾几行——起不来时给用户看的原始证据。
+
+        **返列表不返字符串**：`EngineHost.tail()` 把结果直接交给卡片一行行渲染
+        （那边兜底也是 `[]`），返字符串会被当字符逐个迭代。
+        """
+        try:
+            with open(self.log_path, "r", encoding="utf-8", errors="replace") as f:
+                got = f.readlines()
+            return [ln.rstrip("\n") for ln in got[-int(lines):]]
+        except OSError:          # silent-ok: 没有日志就没有，别把诊断本身变成异常
+            return []
 
     def stop(self):
         """停这台引擎：**先请它自己收尾，再谈硬停**（S7m-2c-13p）。
