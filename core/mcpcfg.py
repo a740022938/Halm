@@ -52,18 +52,6 @@ FALLBACK = {
         "cwd": "{shell}",
         "owner": "shell",
     },
-    "disk": {
-        "command": "{py}",
-        "args": ["{shell}/mcp/disk_server.py"],
-        "cwd": "{shell}",
-        "owner": "shell",
-    },
-    "beer": {
-        "command": "{py}",
-        "args": ["{shell}/mcp/beer_server.py"],
-        "cwd": "{shell}",
-        "owner": "shell",
-    },
     "demo": {
         "command": "{py}",
         "args": ["{shell}/mcp/demo_server.py"],

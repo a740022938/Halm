@@ -355,7 +355,7 @@ class ToolSettingsPanel(QWidget):
         self.btn_all_off.clicked.connect(lambda: self._bulk(False))
         bar.addWidget(self.btn_all_off)
 
-        # 内置能力（browser / disk / beer / freedl 那几台）的入口原来在这儿（一颗「内置服务」）。
+        # 内置能力（browser / freedl 那几台）的入口原来在这儿（一颗「内置服务」）。
         # S9-2 起它们搬进设置里的「MCP」页、跟「我装的」并列成三堆：
         # 同一个配置只留一个入口，改完不用猜哪边生效。这页只关工具的开关与权限档。
         v.addLayout(bar)

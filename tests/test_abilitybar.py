@@ -1,11 +1,12 @@
-"""底栏能力胶囊：人按开的那几组，压过场景猜出来的厂房锁。
+"""底栏能力胶囊：人按开的那几组，压过场景猜出来的结果。
 
 卡五件事：
   1. 五颗按钮按顺序都在，且平时是灰的；
   2. 点一下亮、再点一下灭，状态写进会话（存档吃得回去）；
   3. 会话说「切会话」时按钮跟着回去，新会话回到全关；
-  4. 酿酒场景 + 按开「文档助手」→ fs / doc 真的能调（锁被摘掉），
-     没按开的（命令行）照样锁着——不能顺手把整把锁都解了；
+  4. 按开「文档助手」→ fs / doc 真的并进工具组、也能调；
+     原来那条「酿酒场景上锁、按开才解开」的路径随 beer 插头一起拆了（S10-3），
+     这一条改成守「拆完以后不该凭空多出一把锁」；
   5. 那组工具根本没注册（插头没配）时，按钮画虚线，不装作能用。
 """
 import os
@@ -97,19 +98,17 @@ def main() -> int:
     chk("关着懒加载时 groups 仍为 None", g is None)
     chk("关着懒加载也摘锁", d == set(), str(d))
 
-    print("— 装配层：酿酒场景 + 人按开文档助手 —")
+    print("— 装配层：那条场景锁随 beer 插头一起拆了（S10-3）—")
     cfg = config.load()
     s = FakeSession("看一眼酿酒车间那锅现在怎么样，顺便读一下这个 PDF")
     groups = agent_prompt._groups_for(cfg, s)
-    chk("没按开时：文件组被锁", "fs" in treg.deny_groups(), str(treg.deny_groups()))
-    chk("没按开时：命令行也锁着", "shell" in treg.deny_groups())
+    chk("这一轮什么组都不再上锁", treg.deny_groups() == set(), str(treg.deny_groups()))
 
     s.abilities = ["docs"]
     groups = agent_prompt._groups_for(cfg, s)
-    chk("按开后：文件组进工具表", "fs" in groups, str(groups))
-    chk("按开后：文件组不再锁", "fs" not in treg.deny_groups(), str(treg.deny_groups()))
-    chk("按开后：命令行照样锁着", "shell" in treg.deny_groups(), str(treg.deny_groups()))
-    chk("按开后：read_file 真能调上",
+    chk("按开文档助手照旧把文件组并进来", "fs" in groups, str(groups))
+    chk("按开以后也不该凭空多出一把锁", treg.deny_groups() == set(), str(treg.deny_groups()))
+    chk("read_file 能调上",
         "read_file" in {t.name for t in treg.REGISTRY.values()
                         if t.group == "fs" and treg.is_active("fs")})
     treg.set_deny(())

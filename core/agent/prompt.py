@@ -428,18 +428,20 @@ def wire_message(m: dict, can_see: bool) -> dict:
 
 
 def plan_groups(cfg: dict, session) -> tuple:
-    """这一轮先挂哪几组工具 + 哪几组被厂房锁点名：返回 `(groups, deny)`。
+    """这一轮先挂哪几组工具：返回 `(groups, deny)`。
 
     这一版**不写 registry 全局**（S7h）：锁与挂载都是「这一轮」的事，由调用方
     放进 `TurnContext` 带下去。`_groups_for()` 保留老签名给测试和老调用方。
+
+    `deny` 现在是空的：绑在「虚拟酿酒车间」上的厂房锁随那台插头一起拆了
+    （S10-3）。机制本身还在（`registry.set_deny` / `abilities.apply`），
+    将来哪台业务插头要「给使用权、不给拆房权」，照旧在这儿返回要锁的组。
     """
     on = getattr(session, "abilities", None)
     try:
         text = presets.ask_text(getattr(session, "messages", []))
-        groups, names = presets.pick(text, cfg)
-        # 厂房锁：酿酒场景这一轮锁掉文件/命令/代码组，只留车间接口（人话工具）。
-        # 人手动开着的组不算锁——先合并，再交由调用方下发。
-        groups, deny = abilities.apply(groups, presets.lock_for(names), on)
+        groups, _names = presets.pick(text, cfg)
+        groups, deny = abilities.apply(groups, set(), on)
         return groups, set(deny or ())   # None = 配置里关了懒加载，全量下发
     except Exception:                          # noqa: BLE001
         return config.lazy_groups(cfg), set()
@@ -451,10 +453,10 @@ def _groups_for(cfg: dict, session) -> set:
     认场景炸了就退回基础组——工具挂少一件还能 enable_group 揽回来，
     挂不上（抛异常）就是整轮没法动手，两害取其轻。
 
-    底栏那五颗能力开关（core/abilities.py）压在这里：人按开的组并进来，
-    并从厂房锁里摘掉——猜的场景不该盖掉人明说的话。
+    底栏那几颗能力开关（core/abilities.py）压在这里：人按开的组并进来，
+    并从锁里摘掉——猜的场景不该盖掉人明说的话。
 
-    **老行为保留**：顺手把厂房锁写进 registry 全局（脚本、老测试、老调用方都还这么用）。
+    **老行为保留**：顺手把 deny 写进 registry 全局（脚本、老测试、老调用方都还这么用）。
     真跑一轮的时候走 `plan_groups()`，不碰全局。
     """
     groups, deny = plan_groups(cfg, session)

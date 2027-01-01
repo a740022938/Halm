@@ -34,7 +34,7 @@
 **插件（MCP）**
 
 - `mcp\` 下每个 `*_server.py` 是一台 MCP server，走 stdio 协议，零外部依赖；一台 = 一个外挂进程 = 一组工具
-- 设置里的 **MCP** 页管全部：三堆并列——内置能力（随壳发行：浏览器 / 磁盘 / 下载器 / 酿酒车间）、我装的、示例
+- 设置里的 **MCP** 页管全部：三堆并列——内置能力（随壳发行：浏览器 / 下载器）、我装的、示例
 - 内置那堆能停用、不能卸（跟着仓库走）；我装的随你增删改；接完「探测工具」拿到真实清单再配权限
 - 插头可以随时拔掉，不影响主界面启动
 
@@ -88,7 +88,7 @@ Halm\
 │   ├─ runtime\         可观测：事件流、指标、错误码
 │   └─ tools\           工具实现
 ├─ ui\                  界面：shell / views（13 页）/ widgets / dialogs / theme
-├─ mcp\                 插件插头（stdio）：browser / disk / demo / beer / freedl（media 为可选预设）
+├─ mcp\                 插件插头（stdio）：browser / demo / freedl（media 为可选预设）
 ├─ engines\             本地引擎（不进库，按需下载）：llama-server / sd-server / comfyui / webview / freedl
 ├─ models\              模型权重（不进库）：llm / checkpoints / loras / text_encoders …
 ├─ data\                运行时产物（不进库）：会话、附件、备份、浏览器档案

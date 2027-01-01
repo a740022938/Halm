@@ -22,7 +22,7 @@ PARAMS = {
             "description": "组名用英文：desktop 桌面 / ui 控件 / flow 流程 / "
                            "job 任务 / web 联网 / shell 命令 / fs 文件 / "
                            "memory 记忆 / mcp:browser 浏览器 / mcp:media 多媒体 / "
-                           "mcp:freedl 下载 / mcp:disk 磁盘清理 / mcp:demo 样例；"
+                           "mcp:freedl 下载 / mcp:demo 样例；"
                            "传 all 一次全部激活；不传则列出当前挂起的组",
         }
     },

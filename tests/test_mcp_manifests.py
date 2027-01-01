@@ -7,7 +7,7 @@
 钉七件事：
 
 1. `MANIFEST_ERRORS` 必须为空（有坏 JSON 就是红灯，不是靠兜底悄悄活着）；
-2. 五台壳自带 server 各有一份 manifest，目录里没有多余文件；
+2. 三台壳自带 server 各有一份 manifest，目录里没有多余文件；
 3. 每份 manifest 的必填字段齐、`owner`/`mode` 取值合法、`transport` 是 stdio；
 4. `file` 指向真实存在的代码，`args[0]` 渲染后正好是那个文件（不许指向别处）；
 5. 参数里不许出现盘符绝对路径（仓库是公开的，机器路径不进库）；
@@ -36,7 +36,7 @@ def ok(cond, msg):
 
 
 MDIR = ROOT / "mcp" / "manifests"
-SHELL_SERVERS = {"browser", "disk", "beer", "demo", "freedl"}
+SHELL_SERVERS = {"browser", "demo", "freedl"}
 # 不是壳自带的：media 跑在工具箱自己的 venv（机器事实，不进仓库）；
 # sites.py 不是 server，是浏览器那条链用的站点笔记库。
 EXEMPT = {"media_server.py": "跑在工具箱自己的 venv，机器路径不进仓库（见 mcp_manage.PRESETS）",
@@ -45,9 +45,9 @@ EXEMPT = {"media_server.py": "跑在工具箱自己的 venv，机器路径不进
 print("manifest 目录")
 rows = mcpcfg.manifests()
 ok(not mcpcfg.MANIFEST_ERRORS, "读坏 0 份" + (f"（{mcpcfg.MANIFEST_ERRORS}）" if mcpcfg.MANIFEST_ERRORS else ""))
-ok(set(rows) == SHELL_SERVERS, f"正好五台壳自带（实际 {sorted(rows)}）")
+ok(set(rows) == SHELL_SERVERS, f"正好三台壳自带（实际 {sorted(rows)}）")
 files = sorted(p.name for p in MDIR.glob("*"))
-ok(files == sorted(f"{n}.json" for n in SHELL_SERVERS), f"目录里只有那五份（实际 {files}）")
+ok(files == sorted(f"{n}.json" for n in SHELL_SERVERS), f"目录里只有那三份（实际 {files}）")
 
 print("每份 manifest 的字段")
 for name, m in sorted(rows.items()):
@@ -78,7 +78,7 @@ for name in sorted(SHELL_SERVERS):
 
 print("出厂表与判定")
 specs = mcpcfg.builtin_specs()
-ok(set(specs) == SHELL_SERVERS, f"builtin_specs 给出五台（实际 {sorted(specs)}）")
+ok(set(specs) == SHELL_SERVERS, f"builtin_specs 给出三台（实际 {sorted(specs)}）")
 ok(specs["browser"]["args"][0] == "{shell}/mcp/browser_server.py", "factory 仍给占位符路径")
 ok(mcpcfg.looks_builtin("browser", dict(specs["browser"])) is True, "想成壳自带的形状仍认得出")
 ok(mcpcfg.looks_builtin("media", dict(specs["browser"])) is False, "不在表里的名字不算")

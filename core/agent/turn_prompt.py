@@ -88,13 +88,12 @@ class TurnScaffold:
         denied = treg.deny_groups()
         if not denied:
             return "\n".join(out)
-        out += ["", "## 这一轮厂房上锁（重要）",
+        out += ["", "## 这一轮这几组是关着的（重要）",
                 f"- 工具权限里 {', '.join(sorted(denied))} 这几组**这一轮是关着的**："
                 + "、".join(toolnames.group(g) for g in sorted(denied)) + "，一件都没有。",
                 "- 别去调它们，也别想用 enable_group 把它们揽回来——锁是场景级的，揽不动。"
                 "调了只会拿到 PermissionError，白烧步数。",
-                "- 车间里的事只用 beer 插件那套人话工具（看锅、看该测什么、看能不能出厂、"
-                "提申请单、建配方草稿）。手上确实没有的能力，直接说「这个得老板在底栏把对应能力按开」，"
+                "- 手上确实没有的能力，直接说「这个得老板在底栏把对应能力按开」，"
                 "**先把用户问的事用现有工具答完**，别卡在工具上。"]
         return "\n".join(out)
 
