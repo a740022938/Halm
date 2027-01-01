@@ -422,6 +422,18 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
             EngineHost.shutdown_if_any()
         except Exception:                 # silent-ok: 退出链路不许被一台引擎拖住
             pass
+        # 内存句柄关完了，但上一次留下的孤儿（壳崩过、或 CTRL_BREAK 15 秒没等到）还占着
+        # 显存与端口。按同一套温柔序（break → terminate → kill）补带走；账上没有的进程
+        # 一律不碰——那不是 Halm 起的，Halm 无权关（#53）。
+        try:
+            from core.infra.engine import reap
+            left = reap.sweep()
+            if left:
+                runlog.log("[退出] 补带走在场引擎："
+                           + "，".join(f"{d['name']}(pid {d['pid']}·{d['how']})"
+                                       for d in left))
+        except Exception:                 # noqa: BLE001  关窗口别为了它报错
+            pass
         if getattr(self, "mcp", None):
             try:
                 self.mcp.close()

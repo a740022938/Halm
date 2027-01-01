@@ -23,6 +23,7 @@ from core.infra import config
 from core.infra import engine
 from core.infra.engine import models as md
 from core.infra.engine import params as pm
+from core.infra.engine import reap           # #53：pid 记账（壳崩了也知道起过谁）
 from core.infra.engine import runtime_env as envm
 from core.infra.supervisor import NEVER, Service
 
@@ -316,6 +317,13 @@ class EngineProcess:
         finally:
             if out is not subprocess.DEVNULL:
                 out.close()              # 子进程已继承句柄，父进程这一份可以放掉
+        # 记一笔 pid 账（#53）：内存句柄断了（壳崩、被强行结束）之后，退出时只剩这条
+        # 记录还知道「壳曾经起过这台」。落不了盘不抛，退回只有内存句柄的旧行为。
+        try:
+            reap.record(self.engine.name, self._proc.pid, exe=(cmd[0] if cmd else ""),
+                        port=int(getattr(self.engine.manifest, "port", 0) or 0))
+        except Exception:                # silent-ok: 记账失败不该让引擎起不来
+            pass
 
     def stop(self):
         """停这台引擎：**先请它自己收尾，再谈硬停**（S7m-2c-13p）。
@@ -330,6 +338,7 @@ class EngineProcess:
             mode = str(getattr(self.engine.manifest, "stop", "") or "").lower()
             if mode != "kill" and self._ask_nicely(p):
                 self._proc = None
+                reap.forget(self.engine.name)     # 它自己收完了，账也该销（#53）
                 return
             p.terminate()
             try:
@@ -338,6 +347,7 @@ class EngineProcess:
                 p.kill()
                 p.wait(timeout=self.timeout)
         self._proc = None
+        reap.forget(self.engine.name)             # 已停：这条账再留着，退出时会被当成孤儿
 
     def _ask_nicely(self, p) -> bool:
         """发 Ctrl+Break 并等它自己退。等的时间比平常长：sd.cpp 收尾要释放 CUDA、写完尾部。"""

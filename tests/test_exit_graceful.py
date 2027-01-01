@@ -125,11 +125,12 @@ ok(t.isRunning(), "线程先跑起来了")
 w._close_children()
 ok(not t.isRunning(), "被 interruption + wait 收住")
 
-print("— 4. 真子进程：页开着关主窗，退出码 0 —")
+print("— 4. 真子进程：页开着关主窗，退出码 0；顺带验「关壳把在场引擎一起带走」 —")
 CHILD = '''
-import os, sys
+import os, sys, subprocess, tempfile, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, r"{root}")
+from pathlib import Path
 from core.infra import config
 from core import tools
 cfg = config.load(); tools.configure(cfg); tools.load_all()
@@ -137,10 +138,19 @@ from PySide6.QtWidgets import QApplication
 app = QApplication([])
 import ui.shell.main_window as MW
 from ui.dialogs.engine_center import EngineCenter
+from core.infra.engine import reap, runtime as rt
+reap.DATA_DIR = Path(tempfile.mkdtemp(prefix="halm-exit-"))   # 别写真 data/run
+rt.ctrl_break = lambda pid: False                             # 只走 terminate 那条（真发会卷进整组）
+kid = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+time.sleep(0.4)
+reap.record("在场引擎", kid.pid, exe=sys.executable)
 w = MW.MainWindow()
 d = EngineCenter(cfg, w)          # parent 是主窗（真机里是面板，走 findChildren 一样）
 w._quitting = True
 w.close()
+time.sleep(0.6)
+print("orphan", "alive" if reap.alive(kid.pid) else "gone")
+print("ledger", reap.ledger())
 print("child closed")
 sys.exit(0)
 '''.format(root=str(ROOT))
@@ -160,6 +170,22 @@ with tempfile.TemporaryDirectory() as td:
 ok(code == 0, "子进程退出码 0（原来是 0xC0000409）", f"code={code} / {out.strip()[-120:]}")
 ok("child closed" in out, "子进程真跑完了关窗那一句", out.strip()[-120:])
 ok(spent < 20000, "关窗没被卡死（< 20 s）", f"{spent:.0f} ms")
+# #53：关壳那一刻，还活着的引擎要跟着走（温柔停），账要销掉
+ok("orphan gone" in out, "关壳把在场引擎一起带走了（不是留下孤儿）", out.strip()[-200:])
+ok("ledger []" in out, "带走的那些账也销干净了", out.strip()[-200:])
+
+print("— 5. 收口顺序：引擎先关、孤儿后补、MCP 最后 —")
+_src = (ROOT / "ui" / "shell" / "main_window.py").read_text(encoding="utf-8")
+_i_host = _src.find("EngineHost.shutdown_if_any()")
+_i_reap = _src.find("reap.sweep()")
+_i_mcp = _src.find("self.mcp.close()")
+ok(_i_host > 0 and _i_reap > _i_host, "孤儿清扫排在引擎收工之后（先关自己起的）",
+   f"host@{_i_host} reap@{_i_reap}")
+ok(_i_mcp > _i_reap, "MCP 关在引擎之后（端口先让出来）", f"reap@{_i_reap} mcp@{_i_mcp}")
+_tray = (ROOT / "ui" / "shell" / "tray.py").read_text(encoding="utf-8")
+_qi = _tray[_tray.find("def _quit_app"):]
+ok("self.close()" in _qi[:200], "托盘退出走的是 close()（同一条退出收口，不另开一条路）",
+   _qi[:120].replace("\n", " "))
 
 w._quitting = True
 w.close()
