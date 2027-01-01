@@ -306,6 +306,28 @@ chk("指标卡第一张报在跑/已装", "/" in ec.stat_cards[0].num.text(),
 chk("外部启动器那半段还在", isinstance(ec.bar, LauncherBar))
 chk("探活只探装上的那几台", isinstance(ec._urls, dict))
 
+print("\n— 整页：外部端点念名字（Strata 那种）—")
+# 以前这里只报个数（「另有 1 个其它本机端点」），用户不知道该是哪个；
+# 现在名字 + 地址都念出来，挂了启动器的那条说明「起法在下面那行」。
+_ecp = EngineCenter({"models_dir": str(tmp / "models"), "launchers": [
+    {"label": "Strata 引擎（8080）",
+     "path": r"C:\AI-Models\strata\launcher\启动.vbs",
+     "probe": "http://127.0.0.1:8080/v1",
+     "provider": "strata"}],
+    "providers": {
+        "local": {"label": "本机", "managed": True,
+                  "base_url": "http://127.0.0.1:8686/v1"},
+        "strata": {"label": "Strata（本机 8080）", "managed": False, "engine": "external",
+                   "base_url": "http://127.0.0.1:8080/v1"}},
+    "provider": "local"}, None, on_switch=None, manager=mgr)
+_note = _ecp.ext_note.text()
+chk("本机端点念出名字，不再只说个数", "Strata" in _note, _note)
+chk("端点地址也念出来", "8080" in _note and "http" in _note, _note)
+chk("挂了启动器的那条说明起法在哪", "起法见下面那行启动器" in _note, _note)
+chk("启动器那一行真画出来了", _ecp.bar.rows.count() == 1, _ecp.bar.rows.count())
+chk("本机那一家（managed）不列进「其它」", "8686" not in _note, _note)
+_ecp.shutdown(ms=100, quick_ms=50)
+
 print("\n— 整页：把上游接到卡上（打桩，不碰外网）—")
 from core.infra.engine import release as rlx                     # noqa: E402
 _real_latest = rlx.latest

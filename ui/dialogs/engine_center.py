@@ -447,7 +447,7 @@ class EngineCenter(QDialog):
         self.launch_head.stretch()
         self.launch_head.add(self._muted("点了就交给系统跑，壳不握句柄", wrap=False))
         hv.addWidget(self.launch_head)
-        self.ext_note = self._muted("", wrap=False)
+        self.ext_note = self._muted("", wrap=True)
         hv.addWidget(self.ext_note)
 
         self.bar = LauncherBar(self.cfg, self, on_switch=self.on_switch)
@@ -581,12 +581,22 @@ class EngineCenter(QDialog):
         # 整个引擎目录，装完/切版/删版本回来都要白等 2.5 s。统计只用到台数与在位数，
         # 跟大小无关，所以 scan=False 不会让顶上那几颗数变错。
         self._src = sources.collect(self.reg, self.mgr, self.cfg, cache, scan)
-        _t = self._src.get("totals") or {}
-        extra = int(_t.get("providers") or 0)
-        self.ext_note.setText(
-            f"另有 {extra} 个其它本机端点（providers 里地址在本机、不归 local 管的）"
-            if extra else
-            "没有其它本机端点——想接别处起的服务，去设置里加一条 provider 或一个启动器。")
+        # 「另有 N 个本机端点」以前只报个数：用户看着这句「另有 1 个」却不知道是哪个，
+        # 只能自己去翻设置。这里把名字与地址念出来；挂了启动器的那条顺手说明是同一个人。
+        provs = list(self._src.get("providers") or [])
+        if provs:
+            bound = {r.get("provider") for r in (self._src.get("launchers") or [])}
+            parts = []
+            for r in provs:
+                line = f"{r.get('label') or r.get('name')} → {r.get('url') or '地址没填'}"
+                if str(r.get("name") or "") in bound:
+                    line += "（起法见下面那行启动器）"
+                parts.append(line)
+            self.ext_note.setText(
+                f"另有 {len(provs)} 个其它本机端点，壳只连不管：{'；'.join(parts)}")
+        else:
+            self.ext_note.setText(
+                "没有其它本机端点——想接别处起的服务，去设置里加一条 provider 或一个启动器。")
         self._paint_stats(items)
         # 只在**真露脸之后**才算大小：构造里就算，测试和「只建来取数」的场景会跟着扫真盘
         if self.isVisible() and any(d.get("sizing") for d in items):
