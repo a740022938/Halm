@@ -43,19 +43,30 @@ def ok(cond, what: str) -> None:
 
 
 class OnlyStatus:
-    """故意只给两样东西：状态栏 和 顶栏那一行。
+    """故意只给三样东西：状态栏、顶栏那一行、底栏活动行。
 
     _on_event 拿到的窗口可能还构造到一半，越界碰别的属性就会炸。
-    加了顶栏之后，允许碰的从 1 样变成 2 样——所以这里把两样都显式列出来。
-    将来谁再想多碰第三样，这个测试会先红，逼他先想清楚要不要。
+    顶栏之后允许碰的从 1 样变 2 样；#45 底栏改由活动状态驱动，`_set_activity` 成了第三样——
+    这里就用 `StatusMixin` 的真实现（它只碰 `_act` 与 `status`），多碰一样就当场炸。
+    将来谁再想多碰第四样，这个测试会先红，逼他先想清楚要不要。
     """
+
+    from ui.shell.status import StatusMixin as _M
+
+    _paint_activity = _M._paint_activity
 
     def __init__(self):
         self.status = QLabel("（空闲）")
         self.steps = []
+        self._act = None
 
     def _show_step(self, text: str) -> None:
         self.steps.append(text)
+
+    def _set_activity(self, kind: str, **kw) -> None:
+        import time
+        self._act = {"kind": kind, "at": time.monotonic(), **kw}
+        self._paint_activity()
 
 
 app = QApplication.instance() or QApplication([])

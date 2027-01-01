@@ -44,7 +44,15 @@ def chk(name, ok, detail=""):
     print(("  OK  " if ok else "  FAIL") + f" {name}" + (f" — {detail}" if detail else ""))
 
 
-print("== 清单 ==")
+print("== 出厂清单 ==")
+# #52 之后出厂清单的 files 就是空的：新装机器不替用户预设任何权重。
+# 这份测试守的是解析/拼地址/落点/install 保守性这一层，所以拿清空前那份当夹具，
+# 把 PACK 指过去；出厂态本身单独断言一条。
+chk("出厂清单不带任何预设条目（#52）", mp.items() == [], str(len(mp.items())))
+FIXTURE = ROOT / "tests" / "fixtures" / "model_packs_full.json"
+mp.PACK = FIXTURE
+
+print("\n== 清单 ==")
 its = mp.items()
 chk("清单读得出来", len(its) >= 6, f"{len(its)} 条")
 bad = []
@@ -93,8 +101,8 @@ chk("落点 = models_dir/子目录/文件名",
     str(mp.dest(it, cfg)) == str(Path(r"D:\AI-Models\image\common") / it["name"]),
     str(mp.dest(it, cfg)))
 from core.infra import config as cfgmod                              # noqa: E402
-chk("没给 cfg 时按默认 models_dir 落",
-    str(mp.dest(it)).startswith(str(cfgmod.DEFAULTS["models_dir"])), str(mp.dest(it)))
+chk("没给 cfg 时按现役 models_dir 落（本机 config.json 里那份，不是内置默认）",
+    str(mp.dest(it)).startswith(str(mp.models_dir())), str(mp.dest(it)))
 
 print("\n== 在位判断 ==")
 tmp = Path(tempfile.mkdtemp(prefix="mp-"))
@@ -138,8 +146,10 @@ for name in ("sd-server", "llama-server"):
     eng = REGISTRY.get(name)
     want = [Path(w["value"]).name for w in rdy.wanted(eng.manifest)] if eng else []
     miss = [w for w in want if not mp.by_name(w)]
-    chk(f"{name} 从 params 推出的每个文件，清单里都认得", not miss and bool(want),
-        "、" .join(miss) or f"{len(want)} 个")
+    # #52 之后 manifest 里的 params.model 默认是空的，理论上推不出文件名（want 可为 0 个）；
+    # 一旦有人把模型名填回去，清单就必须认得，否则「补齐」会漏下。
+    chk(f"{name} 从 params 推出来的文件清单里都认得（推不出也算过）", not miss,
+        "、".join(miss) or f"{len(want)} 个")
 
 print("\n== install 的保守性（不删用户文件） ==")
 orig = fetch.get

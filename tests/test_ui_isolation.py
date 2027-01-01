@@ -62,6 +62,7 @@ ALLOW = {
     "dialogs/new_provider.py": "新增服务商：写配置",
     "dialogs/phone.py": "手机接入：起 HTTP 服务、读网络配置",
     "dialogs/settings.py": "设置页：改配置 + 探测通道会不会调工具",
+    "dialogs/update_page.py": "更新页：读版本号、写 update.auto / last_check、下载并静默装新版",
     "views/storage.py": "存储页：清数据、导出诊断包",
     "widgets/launch_bar.py": "启动器面板：起停外部程序",
 }

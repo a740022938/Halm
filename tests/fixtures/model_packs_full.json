@@ -1,0 +1,71 @@
+{
+ "_note": "壳登记的模型权重（S7m-2c-13r）。shell 里点「补齐」就按这里的 repo/file 拼 URL 去下，下完按 size + sha256 校验。size 与 sha256 都是 2026-12-31 从 hf-mirror 的 /api/models/<repo>?blobs=true 取的 lfs 值，且与本机已存在的文件逐字节对上——改任何一条之前先重新核一遍，写错的话下 18G 才发现校验不过。",
+ "mirrors": [
+  "https://hf-mirror.com/{repo}/resolve/main/{file}",
+  "https://huggingface.co/{repo}/resolve/main/{file}"
+ ],
+ "files": [
+  {
+   "name": "minimax_h3_image_pruned-Q4_K_M.gguf",
+   "repo": "Hearthscale/MiniMax-H3-Image-GGUF",
+   "file": "minimax_h3_image_pruned-Q4_K_M.gguf",
+   "path": "image/minimax-h3-image",
+   "size": 11429589600,
+   "sha256": "13fc0add19eaf268ac4ad38704e312c634627feb443ffa89c9a4dce6301926d2",
+   "label": "出图主模型（H3 图像 Q4_K_M）",
+   "app": ["sd-server"]
+  },
+  {
+   "name": "minimax_h3_image_vae_fp16.safetensors",
+   "repo": "Comfy-Org/MiniMax-H3-Image",
+   "file": "vae/minimax_h3_image_vae_fp16.safetensors",
+   "path": "image/common",
+   "size": 1168505312,
+   "sha256": "d80e9c2e5cfc9844869961ff5a58c9a9e52182df6bfb30b26018dd7f348721af",
+   "label": "出图 VAE（fp16）",
+   "app": ["sd-server"]
+  },
+  {
+   "name": "qwen3vl_32b_minimax_h3-Q4_K_M.gguf",
+   "repo": "unsloth/MiniMax-H3-GGUF",
+   "file": "qwen3vl_32b_minimax_h3-Q4_K_M.gguf",
+   "path": "image/common",
+   "size": 18218065024,
+   "sha256": "11e6efe70a57ce7f4838c47bdbd1a1c4b8ce10e2b7747f1b065990b70f4b05fc",
+   "label": "出图文本编码器（Qwen3-VL 32B Q4_K_M）",
+   "app": ["sd-server"]
+  },
+  {
+   "name": "Qwen4-35B-A3B-Uncensored-AD-IQ2_XS-00001-of-00002.gguf",
+   "repo": "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF",
+   "file": "Qwen4-35B-A3B-Uncensored-AD-IQ2_XS-00001-of-00002.gguf",
+   "path": "Qwen4-35B-A3B-Uncensored-AD-IQ2_XS",
+   "size": 12709689632,
+   "sha256": "ea8aebb0039f5473b6c36191a45b71465df6c14935201aea24a77a38cac508ba",
+   "label": "对话主模型 1/2（AD-IQ2_XS）",
+   "with": ["Qwen4-35B-A3B-Uncensored-AD-IQ2_XS-00002-of-00002.gguf"],
+   "app": ["llama-server"]
+  },
+  {
+   "name": "Qwen4-35B-A3B-Uncensored-AD-IQ2_XS-00002-of-00002.gguf",
+   "repo": "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF",
+   "file": "Qwen4-35B-A3B-Uncensored-AD-IQ2_XS-00002-of-00002.gguf",
+   "path": "Qwen4-35B-A3B-Uncensored-AD-IQ2_XS",
+   "size": 11520258240,
+   "sha256": "49b857ad091ade192fedea77effbb613853803ec78cfef2a021d0502106ad089",
+   "label": "对话主模型 2/2（分片）",
+   "part": true,
+   "app": ["llama-server"]
+  },
+  {
+   "name": "mmproj-Qwen4-35B-A3B-F16.gguf",
+   "repo": "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF",
+   "file": "mmproj-Qwen4-35B-A3B-F16.gguf",
+   "path": "Qwen4-35B-A3B-Uncensored-AD-IQ2_XS",
+   "size": 899283104,
+   "sha256": "2cbab98319622627295d8bc182e79e504e5417c868633119fe1c0037561f1855",
+   "label": "对话视觉投影（F16）",
+   "app": ["llama-server"]
+  }
+ ]
+}

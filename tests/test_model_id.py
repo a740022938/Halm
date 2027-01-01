@@ -86,8 +86,8 @@ w.cfg["providers"]["local"]["model"] = FULL
 w.cfg["providers"]["local"]["models"] = [FULL, "qwen4"]
 w.cfg["providers"]["local"].pop("display", None)      # 先测没配显示名那条路
 w._sync_bar()
-chk("顶栏显示短名（长文件名在按钮上会被挤成一截）",
-    w.topbar.model.text().startswith("Qwen4-35B-A3B"), w.topbar.model.text())
+chk("本地一律显示引擎名（#46：顶栏不摆与档位无关的模型名）",
+    w.topbar.model.text() == "llama.cpp · 本地", w.topbar.model.text())
 chk("并且标清是本地还是云端", w.topbar.model.text().endswith("本地"),
     w.topbar.model.text())
 # 配了 display 就用它上屏：model 是要发出去的参数，本地那边往往是个与档位无关的别名
