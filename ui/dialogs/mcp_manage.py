@@ -158,12 +158,15 @@ class McpDialog(QDialog):
     """插件管理面板。
 
     `scope` 决定这一份面板管哪一摊，数据层都是同一份 cfg，只是显示不同：
-      - "third"   第三方插件应用：只列「我装的」和「示例」（设置里那一页就是它）
-      - "builtin" 内置能力：随壳发行的那几台，只能停用/调权限，不能卸
-      - "all"     两摊都列（独立弹窗、测试里的老用法）
-    分开的理由：壳自带跑的是壳自己的 venv、跟着仓库走、坏了壳自己修，
-    它不是「第三方插件」；跟第三方平铺在一张清单里，用户会以为
-    browser 这类核心能力是可选增强，卸了世界就清净了。
+      - "all"     设置里那一页（MCP）：三堆都列——内置能力 / 我装的 / 示例
+      - "third"   只列「我装的」和「示例」（老的分页用法，还留着给独立弹窗）
+      - "builtin" 只列随壳发行的那几台，只能停用/调权限，不能卸
+
+    三种 scope 共用同一份清单逻辑，区别只是「列哪几堆」+ 顶行那句话。
+    2027-01-02 之前是两页（第三方插件应用 / 内置能力），分成两页的理由是
+    怕用户把 browser 这类核心能力当成可选增强、以为卸了就清净——现在靠
+    **分组标题 + 只读字段 + 按钮变「停用这台」** 三处一起说清这件事，
+    一个入口比两个入口更不容易改错地方。
     """
 
     def __init__(self, cfg: dict, parent=None, embed: bool = False, on_switch=None,
@@ -171,7 +174,8 @@ class McpDialog(QDialog):
         super().__init__(parent)
         self.embed = embed
         self.scope = scope if scope in ("all", "third", "builtin") else "all"
-        self.setWindowTitle("内置能力" if self.scope == "builtin" else "第三方插件应用")
+        self.setWindowTitle({"builtin": "内置能力",
+                             "third": "MCP · 第三方"}.get(self.scope, "MCP"))
         if embed:
             # 塞进设置页签里用：它不是窗口，别自带标题栏和边距
             self.setWindowFlags(Qt.Widget)
@@ -208,9 +212,14 @@ class McpDialog(QDialog):
             tip_text = ("内置能力 = 随壳发行的那几台工具进程（跑壳自带 venv，跟着仓库走）。"
                         "不能卸：不要了可以「停用」，它的工具立刻不再交给 Agent；"
                         "命令/参数锁着，改坏了点「重置为出厂」。")
+        elif self.scope == "third":
+            tip_text = ("MCP · 第三方 = 你自己接的外挂进程，一台 = 一组工具。"
+                        "装上一个，Agent 就多一双手。改完点保存写回 config.json；"
+                        "真改动了会自动重连，没改就不重连。")
         else:
-            tip_text = ("第三方插件应用 = 一个外挂进程 = 一组工具。装上一个，Agent 就多一双手。"
-                        "改完点保存会写回 config.json；真改动了会自动重连，没改就不重连。")
+            tip_text = ("MCP = Agent 的工具插头，一台外挂进程 = 一组工具。"
+                        "「内置能力」随壳发行（跑壳自带 venv，能停用、不能卸，命令锁着，改坏点「重置为出厂」）；"
+                        "「我装的」和「示例」随你增删改。改完点保存写回 config.json，真改动了才会重连。")
         tip = QLabel(tip_text)
         tip.setObjectName("muted")
         tip.setWordWrap(True)
@@ -229,7 +238,8 @@ class McpDialog(QDialog):
         # --- 左：清单 ---
         left = QVBoxLayout()
         left.setSpacing(8)
-        left_title = QLabel("内置的" if self.scope == "builtin" else "已装的")
+        # 左栏标题跟着 scope 走：合并页（all）里三堆都摆着，写「已装的」会漏掉壳自带那几台
+        left_title = QLabel({"builtin": "内置的", "third": "已装的"}.get(self.scope, "全部"))
         left_title.setObjectName("sideTitle")
         left.addWidget(left_title)
         self.list = QListWidget()
@@ -242,7 +252,7 @@ class McpDialog(QDialog):
         self.add_btn = None
         if self.scope != "builtin":
             # 内置能力不给「添加」：它们跟着仓库发行，在这儿加一台就成了「这台机器的私有配置」
-            add = kit.button("＋ 添加插件", "ghost")
+            add = kit.button("＋ 添加 MCP", "ghost")
             add.setToolTip("从常备的开始，或者装一个空的自己填")
             # 带菜单的按钮点了只会弹菜单（clicked 不触发），所以空白那项也放进菜单里
             add.setMenu(self._add_menu(add))
@@ -427,7 +437,8 @@ class McpDialog(QDialog):
         # 两半。挂在框外面过（S7o-5 的第一版），结果按钮飘在虚线下方 57px 的空白里，
         # 看着像另一个功能——Band 的纵向策略会被拉伸，按钮自己居中在那一格里。
         if self.scope != "builtin":
-            self.empty_add = kit.button("＋ 添加插件", "primary")
+            # 合并页也用它：空清单时这是唯一的动作，别只留给「第三方」那一摊
+            self.empty_add = kit.button("＋ 添加 MCP", "primary")
             self.empty_add.clicked.connect(lambda: self._pop_add_menu(self.empty_add))
         else:
             self.empty_add = None
@@ -437,9 +448,9 @@ class McpDialog(QDialog):
                                         "或者在主窗口底栏看是不是被整体停用了。", glyph="⚙")
         else:
             self.empty = kit.EmptyState(
-                "还没装任何插件",
-                "装一个外挂进程，Agent 就多一双手：工具箱、浏览器、"
-                "任何 stdio server 都算。装完探测一次，才知道它有哪些工具、各要什么权限。",
+                "还没接任何 MCP",
+                "接一台外挂进程，Agent 就多一双手：工具箱、浏览器、"
+                "任何 stdio server 都算。接完探测一次，才知道它有哪些工具、各要什么权限。",
                 glyph="⚙", action=self.empty_add)
         ev.addStretch(1)
         ev.addWidget(self.empty)
@@ -470,7 +481,7 @@ class McpDialog(QDialog):
             act = menu.addAction(f"{pre['label']}　·　{pre['hint']}")
             act.triggered.connect(lambda _=False, k=key: self._add_preset(k))
         menu.addSeparator()
-        menu.addAction("空白插件（自己填命令）").triggered.connect(self._add)
+        menu.addAction("空白 MCP（自己填命令）").triggered.connect(self._add)
         return menu
 
     def _pop_add_menu(self, anchor) -> None:

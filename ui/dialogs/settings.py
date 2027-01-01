@@ -420,17 +420,18 @@ class SettingsDialog(QDialog):
         _prov = cfg.get("provider") or "local"
         _label = ((cfg.get("providers") or {}).get(_prov) or {}).get("label") or _prov
         self.tools_page = ToolSettingsPanel(
-            on_toggle=on_tool_toggle, on_bulk=on_tool_bulk, provider_label=_label,
-            on_builtin=self._open_builtin)
-        # --- 第三方插件应用：一个插件 = 一个外挂进程 = 一组工具 ---
-        # 它自己管增删改，保存时机交给下面那排按钮统一管（flush 不过就不许关）
-        # 「启动器」S7o-5 搬去「引擎中心」了：那管的是外部进程，跟「我装了哪些插件」不是一摊。
+            on_toggle=on_tool_toggle, on_bulk=on_tool_bulk, provider_label=_label)
+        # --- MCP：一台 server = 一个外挂进程 = 一组工具 ---
+        # S9-2（2027-01-02）：这一页收口成「MCP」，内置能力也搬进来了——
+        # 原来「工具」页那颗「内置服务」按钮另开一窗，同一个配置两个入口，
+        # 改完谁也说不清哪边生效。现在三堆并列（内置能力 / 我装的 / 示例），
+        # 壳自带那堆照样只能停用不能卸，只是换了摆的地方。
+        # 它自己管增删改，保存时机交给下面那排按钮统一管（flush 不过就不许关）。
+        # 「启动器」S7o-5 搬去「引擎中心」了：那管的是外部进程，跟「我接了哪些 MCP」不是一摊。
         # 这页顶上留一颗「引擎与启动器」进来；它要的「切过去」只动上面那个服务商下拉，
         # 点「保存」才真换端点——不在对话框里背后替人切。
-        # scope="third"：这页只装第三方（我装的 + 示例）。壳自带那几台是内置能力，
-        # 入口在「工具」页——那不是插件，是壳的一部分。
         self.plug_page = McpDialog(cfg, self, embed=True,
-                                   on_switch=self._launch_switch, scope="third")
+                                   on_switch=self._launch_switch, scope="all")
         self.mcp_changed = False
         # --- 存储页：只回答「占了多少、能不能清」，清的是删会话后没人认领的附件 ---
         # 放在最后一页：它是低频维护，不该抢「模型」那页的位置。
@@ -449,7 +450,7 @@ class SettingsDialog(QDialog):
         self.update_page = UpdatePanel(cfg, parent=self)
         self.tabs.addTab(page_model, "模型")
         self.tabs.addTab(self.tools_page, "工具")
-        self.tabs.addTab(self.plug_page, "第三方插件应用")
+        self.tabs.addTab(self.plug_page, "MCP")
         self.tabs.addTab(self.browser_page, "浏览器")
         self.tabs.addTab(page_storage, "存储")
         self.tabs.addTab(self.update_page, "更新")
@@ -479,19 +480,8 @@ class SettingsDialog(QDialog):
             self._auto_check(self.combo.currentData() or "")
 
     def _sync_title(self, *_):
-        """窗口标题随当前页签走：设置 · 模型 / 工具 / 第三方插件应用 / 存储。"""
+        """窗口标题随当前页签走：设置 · 模型 / 工具 / MCP / 浏览器 / 存储 / 更新。"""
         self.setWindowTitle(f"设置 · {self.tabs.tabText(self.tabs.currentIndex())}")
-
-    def _open_builtin(self) -> None:
-        """「工具」页上那个入口：内置能力另开一窗管（随壳发行那几台，不是插件）。
-
-        跟插件页共用同一份活配置（`plug_page.cfg` 就是主窗口那份），
-        所以这边停用/调权限，跟插件页改的东西一样，最后都走设置的「保存」写盘。
-        """
-        dlg = McpDialog(self.plug_page.cfg, self, scope="builtin")
-        if kit.exec_modal(dlg) and getattr(dlg, "mcp_changed", False):
-            self.mcp_changed = True
-            self.tools_page.reload()        # 停用/启用会改工具清单，工具页跟着重铺
 
     def _launch_switch(self, name: str) -> bool:
         """启动器那块点「切过去」：只把上面的服务商下拉换过去。

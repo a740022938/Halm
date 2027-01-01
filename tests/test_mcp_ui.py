@@ -244,7 +244,7 @@ chk("第三方那页给引擎入口（启动器搬去引擎中心了）",
 d6 = McpDialog(cfg4, scope="builtin")
 chk("内置那页只列内置那台", d6.names() == ["browser"], d6.names())
 chk("内置那页不给引擎入口（那是外部进程的事）", not d6.engine_btn.isVisibleTo(d6))
-adds = [b for b in d6.findChildren(QPushButton) if b.text().startswith("＋ 添加插件")]
+adds = [b for b in d6.findChildren(QPushButton) if b.text().startswith("＋ 添加 MCP")]
 chk("内置那页不给添加入口", not adds and d6.add_btn is None, [b.text() for b in adds])
 chk("内置那页照样能停用", d6.rm.text() in ("－ 卸载", "停用这台"), d6.rm.text())
 d6.list.setCurrentRow(d6._row_of("browser"))
@@ -253,11 +253,28 @@ d6.flush()
 chk("内置那页 flush 不动别人的配置（media 还在）", "media" in cfg4["mcp"]["servers"],
     list(cfg4["mcp"]["servers"]))
 
+print("— 合并成一页（MCP）：三堆并列 —")
+# S9-2：设置里那页改名 MCP，内置能力也搬进来——同一个配置只留一个入口。
+d8 = McpDialog(cfg4, scope="all")
+heads8 = [d8.list.item(r).text() for r in range(d8.list.count())
+          if not d8.list.item(r).data(0x0100)]
+chk("合并页三堆都摆出来", heads8 == ["内置能力　1 台", "我装的　1 台", "示例　1 台"], heads8)
+chk("合并页标题就叫 MCP", d8.windowTitle() == "MCP", d8.windowTitle())
+chk("合并页给「＋ 添加 MCP」",
+    d8.add_btn is not None and d8.add_btn.text() == "＋ 添加 MCP",
+    getattr(d8.add_btn, "text", lambda: None)())
+d8.list.setCurrentRow(d8._row_of("browser"))
+chk("合并页里壳自带那台照样只能停用", d8.rm.text() == "停用这台", d8.rm.text())
+chk("合并页里壳自带的字段照样锁着", d8.name.isReadOnly() and d8.factory_btn.isVisibleTo(d8))
+d8.list.setCurrentRow(d8._row_of("media"))
+chk("合并页里「我装的」照样能改能卸", not d8.name.isReadOnly() and d8.rm.text() == "－ 卸载",
+    d8.rm.text())
+
 print("— 空态 —")
 d7 = McpDialog({"mcp": {"servers": {}}}, scope="third")
 chk("一台都没有时摆提示卡，不摆空表单",
     d7.empty_host.isVisibleTo(d7) and not d7.right_host.isVisibleTo(d7))
-chk("空态里给的是「添加插件」", d7.empty_add is not None and d7.empty_add.text() == "＋ 添加插件",
+chk("空态里给的是「添加 MCP」", d7.empty_add is not None and d7.empty_add.text() == "＋ 添加 MCP",
     getattr(d7.empty_add, "text", lambda: None)())
 d7._add()
 chk("点添加之后表单回来了",

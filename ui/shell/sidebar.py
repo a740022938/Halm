@@ -206,7 +206,7 @@ class Sidebar(QFrame):
 
         row3 = kit.Band(spacing=6)
         self.mcp_btn = kit.button("插件", "tab")
-        self.mcp_btn.setToolTip("第三方插件应用：打开设置里那一页，装/卸/探工具/配权限")
+        self.mcp_btn.setToolTip("MCP：打开设置里那一页，接/卸/探工具/配权限（壳自带的那几台也在里面）")
         self.mcp_btn.clicked.connect(lambda: self.mcp_manage.emit())
         self.dl_btn = kit.button("下载", "tab")
         self.dl_btn.setToolTip("下载队列：贴链接就能下，能看进度、暂停/继续/取消，\n"

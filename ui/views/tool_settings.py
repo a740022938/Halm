@@ -316,12 +316,10 @@ class ToolSettingsPanel(QWidget):
     顶：搜索 + 七枚筛选胶囊 + 全开/全关 + 总账。
     """
 
-    def __init__(self, on_toggle=None, on_bulk=None, provider_label="", parent=None,
-                 on_builtin=None):
+    def __init__(self, on_toggle=None, on_bulk=None, provider_label="", parent=None):
         super().__init__(parent)
         self._on_toggle = on_toggle
         self._on_bulk = on_bulk
-        self._on_builtin = on_builtin
         self.provider_label = provider_label or ""
         self._cards: dict = {}
         self._heads: dict = {}
@@ -336,7 +334,7 @@ class ToolSettingsPanel(QWidget):
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(tokens.SPACE["md"])
 
-        # ---- 第一行：搜索 / 全开全关 / 内置服务 ----
+        # ---- 第一行：搜索 / 全开全关 ----
         bar = QHBoxLayout()
         bar.setContentsMargins(0, 0, 0, 0)
         bar.setSpacing(tokens.SPACE["sm"])
@@ -357,15 +355,9 @@ class ToolSettingsPanel(QWidget):
         self.btn_all_off.clicked.connect(lambda: self._bulk(False))
         bar.addWidget(self.btn_all_off)
 
-        # 内置能力（browser / disk / beer / freedl 那几台）的入口放这儿：
-        # 它们不是第三方插件，跟「我装的」分在两页；停用/权限/重置都在那个小窗里管。
-        if self._on_builtin is not None:
-            self.btn_builtin = kit.button("内置服务", "ghost")
-            self.btn_builtin.setToolTip(
-                "随壳发行的那几台工具进程：能停用、配权限、重置为出厂，"
-                "但不能卸——它们是壳的一部分，不是插件")
-            self.btn_builtin.clicked.connect(self._on_builtin)
-            bar.addWidget(self.btn_builtin)
+        # 内置能力（browser / disk / beer / freedl 那几台）的入口原来在这儿（一颗「内置服务」）。
+        # S9-2 起它们搬进设置里的「MCP」页、跟「我装的」并列成三堆：
+        # 同一个配置只留一个入口，改完不用猜哪边生效。这页只关工具的开关与权限档。
         v.addLayout(bar)
 
         # ---- 第二行：七枚胶囊 + 总账 ----
