@@ -3,6 +3,7 @@
 右侧四个面板可折叠、可增删——加功能面板时在这里 addWidget 一行，
 其余逻辑不用动。
 """
+import os
 import sys
 
 from PySide6.QtCore import QTimer, Signal
@@ -16,6 +17,7 @@ from core.agent import Agent
 from core.phone import PhoneServer
 from core.session import Session
 from ui.theme import theme
+from ui.widgets import kit
 from ui.shell.controller import Controller
 from ui.shell.panels import builtin as panels_builtin
 from ui.shell import layout as _layout
@@ -340,7 +342,13 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
 
         回归测试里直接构造 MainWindow() 但不 show()，w.close() 是程序内部收口，
         不该弹模态框；真机 main() 会 w.show()，用户点 X 时窗口可见才确认。
+
+        `HALM_NO_CLOSE_ASK=1` 是给回归脚本用的：有些界面测试会真 show 窗、跑完再
+        `w.close()`，而那时没有人能点一颗模态框——确认框一弹就把那支挂在模态循环里
+        等超时（`test_abilitybar` 就是这么卡住的）。设了它就一律不弹；真机不设。
         """
+        if os.environ.get("HALM_NO_CLOSE_ASK"):      # 回归/脚本：没有手指能点按钮
+            return False
         return self.isVisible()
 
     def _close_children(self) -> None:

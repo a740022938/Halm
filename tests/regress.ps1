@@ -70,6 +70,10 @@ $env:AGENT_LOG_DIR = $logTmp
 # 每个碰流程的脚本都得自己备份还原，漏一个就留垃圾。
 $env:FLOWS_DIR = Join-Path $logTmp "flows"
 New-Item -ItemType Directory -Path $env:FLOWS_DIR -Force | Out-Null
+# 退出确认（点 X 那个三选框）在回归里一律不弹：有些界面测试会真 show 窗、跑完
+# 再 `w.close()`，那一刻没有人能点按钮，模态框一弹就把整支挂在循环里等超时。
+# 真要验那条路的是 test_close_choice，它在自己文件里把这个变量摘掉再测。
+$env:HALM_NO_CLOSE_ASK = "1"
 
 # 会连云端、会烧 token 的，默认一律不碰
 $cloudScripts = @(

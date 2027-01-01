@@ -30,7 +30,7 @@ def ok(cond, msg):
 
 
 UI = ROOT / "ui"
-PKGS = {"shell": 27, "views": 12, "widgets": 16, "dialogs": 16, "theme": 2}
+PKGS = {"shell": 27, "views": 12, "widgets": 16, "dialogs": 17, "theme": 2}
 # S7o-14：views +1（capability —— 能力页：8 个域 / 85 个工具的只读清点页）。
 # 2027-01-01：#54 自动更新：dialogs +1（update_page —— 设置最后一页「更新」）。
 # S7o-15：dialogs +1（auto_new —— 新建自治任务：示例 + 三步说明 + 边界提示）。
@@ -53,6 +53,7 @@ PKGS = {"shell": 27, "views": 12, "widgets": 16, "dialogs": 16, "theme": 2}
 # S7m-2c-13o：views +1（videogen —— 出视频页：参数表单 + 进度条 + 停 + 首帧预览）。
 # S7m-2c-13m：views +1（imagegen —— 出图页：参数表单 + 后台线程出图 + 预览；同一把锁与 AI 共用）。
 # S10：views +1（downloads —— 下载页：聚合 FreeDL 的队列/进度/历史/统一入口，底层仍外挂）。
+# S10-1：#55 dialogs +1（model_pull —— 没有模型时手填 HF 仓库、列权重、挑一份下）。
 # 数字只许「因为明确加了一页/一层」才动，并在提交说明里写清加了哪一个——
 # 它挡的是「模块凭空消失」，不是挡新增。
 

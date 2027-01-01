@@ -12,6 +12,9 @@ import tempfile
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# 这一支测的就是「真人点 X 会弹框」，所以把回归脚本设的那道闸摘掉——
+# 否则 `_close_confirmable()` 恒 False，前几条断言必红（那是在测开关，不是测行为）。
+os.environ.pop("HALM_NO_CLOSE_ASK", None)
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -105,6 +108,37 @@ def main() -> int:
     w.closeEvent(ev)
     ok(getattr(w, "_quitting", False) is True, "退出 → 置退出标记")
     ok(ev.isAccepted(), "退出 → 事件被接受（窗口真正关）")
+
+    print("— 真的走到弹框那一步：模块里得真有 kit（5e1e3cf 漏了这条路） —")
+    # 1.1.5 这一刀自己就埋了个 NameError：`_ask_close_choice` 里调 `kit.exec_modal`，
+    # 可 main_window.py 从头到尾没 import 过 kit。上面三个分支都把这个方法桩掉了，
+    # 于是「桩掉的那一半」一直是绿的，真机上点 X 才会炸——全量里的 test_abilitybar
+    # 因为 show 过窗、真走 closeEvent 才把它照出来。这里补一条最小的现场。
+    from ui.shell import main_window as _mw
+    ok(hasattr(_mw, "kit") and hasattr(_mw.kit, "exec_modal"),
+       "main_window 里 kit 是能用的（不是只在别处 import 过）")
+
+    w2 = _bare_window()
+    w2.tray = None
+    boxed = []
+    _orig = _mw.kit.exec_modal
+
+    def _fake_modal(dlg, size=None):
+        boxed.append(type(dlg).__name__)
+        return 0                                   # 不点任何按钮 = 取消
+
+    _mw.kit.exec_modal = _fake_modal
+    try:
+        got = ""
+        try:
+            got = w2._ask_close_choice()
+            ok(True, "`_ask_close_choice` 不抛（此前这里 NameError）")
+        except Exception as e:                     # noqa: BLE001
+            ok(False, "`_ask_close_choice` 不抛（此前这里 NameError）", repr(e))
+        ok(boxed == ["QMessageBox"], f"真弹了一次确认框（{boxed}）")
+        ok(got == "cancel", f"没点按钮 → 当取消，不退出（{got}）")
+    finally:
+        _mw.kit.exec_modal = _orig
 
     print(f"\n关闭三选测试 {PASS}/{PASS + FAIL}" + ("" if not FAIL else f"，失败 {FAIL}"))
     return 1 if FAIL else 0
