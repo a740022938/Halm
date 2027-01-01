@@ -83,7 +83,8 @@ def _simple(url, dest, on_tick=None, stop_event=None, timeout=30) -> str:
     _drop(part)
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        from core.infra import tls
+        with tls.opener().open(req, timeout=timeout) as r:
             final = r.geturl() or url
             total = int(r.headers.get("Content-Length") or 0)
             done = 0
@@ -167,6 +168,23 @@ def get(urls, dest, sha256=None, threads=8, on_tick=None, stop_event=None,
 
     notes = []
     bad = set()          # 内容确定是错的地址：换腿重下同一份字节没意义，跳过
+    # #42：把「这次拿哪套证书在验」写进 notes 的第一条。排障时最想知道的就是这个数：
+    # 精简 Windows 只有 17 张，壳内 ca 包 113 张——同一个镜像在不同机器上表现完全不同。
+    try:
+        from core.infra import tls as _tls
+        notes.append("证书池：%s" % _tls.why())
+    except Exception:                    # silent-ok: 拿不到证书池信息不影响下载
+        pass
+
+    def _note_fail(url, err) -> None:
+        """失败原因归类入 notes：证书链、停滞、其它，三种在界面上要说不同的话。"""
+        name = urllib.parse.urlsplit(url).hostname or url
+        if isinstance(err, _dl.CertUntrusted):
+            notes.append("%s 证书链不可用，已跳过（%s）" % (name, err))
+        elif isinstance(err, _dl.Stalled):
+            notes.append("%s %s" % (name, err))
+        else:
+            notes.append("%s: %s" % (url, err))
 
     # ── 一级 + 二级：多线程 Range，按 urls 顺序换地址 ──────────────
     for url in urls:
@@ -188,9 +206,9 @@ def get(urls, dest, sha256=None, threads=8, on_tick=None, stop_event=None,
                 continue
             return True, url
         except _dl.Unsupported as e:
-            notes.append("%s: %s" % (url, e))
+            _note_fail(url, e)
         except Exception as e:
-            notes.append("%s: %s" % (url, e))
+            _note_fail(url, e)
 
     # ── 三级：单连接（不认 Range 的服务器） ────────────────────────
     if allow_simple and not (stop_event is not None and stop_event.is_set()):

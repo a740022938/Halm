@@ -29,6 +29,8 @@ import urllib.parse
 import urllib.request
 import zipfile
 
+from core.infra import tls
+
 STATE_SUFFIX = ".engine-state.json"
 READ_SIZE = 1024 * 1024          # 单次 Range 请求 1MB，减少重连/握手
 MAX_READ_SIZE = 2 * 1024 * 1024
@@ -40,6 +42,23 @@ UA = "Halm/1.0 (engine-manager)"
 
 class Unsupported(Exception):
     """服务器不支持 Range / 拿不到大小，调用方应换镜像或放弃。"""
+
+
+class CertUntrusted(Unsupported):
+    """这个地址的证书链，这台机器验不过（#41/#42）。
+
+    与「超时」分开，因为处理方式完全不同：证书验不过，是**证书库缺 CA**，换 CA 能救、
+    重试多久都救不了；用户现场就是它被判成「连不上」，一路退到直连磨了半小时。
+    """
+
+
+class Stalled(Unsupported):
+    """这条腿跑着跑着**一个字节都不涨**了（#41）。
+
+    以前没有这条：块失败后线程要么在 `read()` 上超时、要么以每秒几字节的速度磨，
+    界面上就是「永远在装」，而人连真实完成度都看不到。判定为停滞就让调用方换下一个
+    镜像——换腿比对着一条死路干等强。
+    """
 
 
 def _headers(extra=None):
@@ -96,7 +115,11 @@ class _RangeClient(object):
         if u.query:
             path += "?" + u.query
         if u.scheme == "https":
-            ctx = ssl.create_default_context()
+            # #42：不再用 `ssl.create_default_context()` 那个「只认系统证书库」的上下文。
+            # 精简 Windows 只有 17 张受信证书，镜像站（Google Trust Services 签发）当场
+            # `unable to get local issuer certificate`，又被上层 `except Exception` 吞掉，
+            # 表现成「这个镜像永远连不上」→ 退到直连磨半小时（#41 的现场）。
+            ctx = tls.context()
             self.conn = http.client.HTTPSConnection(u.hostname, port,
                                                     timeout=self.timeout, context=ctx)
         else:
@@ -117,8 +140,14 @@ class _RangeClient(object):
             try:
                 self.conn.request("GET", self.path, headers=h)
                 r = self.conn.getresponse()
-            except Exception:
+            except Exception as ex:
                 self.close()
+                # #42：证书链验不过要单独认出来——它不是「网络差」，重试多少次都一样，
+                # 上层据此换镜像并说清「镜像 X 证书链不可用，已跳过」。
+                if tls.is_cert_error(ex):
+                    raise CertUntrusted("证书链验不过（%s）：%s"
+                                        % (urllib.parse.urlsplit(url).hostname,
+                                           str(ex)[:120])) from None
                 raise
 
             if r.status in (301, 302, 303, 307, 308):
@@ -163,7 +192,8 @@ def probe(url, headers=None, timeout=25):
     h2 = dict(hdr)
     h2["Range"] = "bytes=0-0"
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=h2), timeout=timeout) as r:
+        with tls.opener().open(urllib.request.Request(url, headers=h2),
+                               timeout=timeout) as r:
             cr = r.headers.get("Content-Range") or ""
             m = re.search(r"/(\d+)", cr)
             total = int(m.group(1)) if m else 0
@@ -176,8 +206,12 @@ def probe(url, headers=None, timeout=25):
             return (total or cl), False
     except Unsupported:
         raise
-    except Exception:                    # silent-ok: 探测失败回退 HEAD，最坏拿不到大小
-        pass
+    except Exception as ex:
+        # 证书链的事不能和「网络差」混在一起吞掉：这台机器的 CA 库缺这张，
+        # 换多少次都一样，只有换镜像或换 CA 才有救（#41/#42）。
+        if tls.is_cert_error(ex):
+            raise CertUntrusted("证书链验不过：%s" % str(ex)[:120]) from None
+        pass                             # silent-ok: 探测失败回退 HEAD，最坏拿不到大小
     size = _probe_head(url, hdr, timeout)
     if size > 0:
         return size, False
@@ -187,7 +221,7 @@ def probe(url, headers=None, timeout=25):
 def _probe_head(url, hdr, timeout):
     try:
         req = urllib.request.Request(url, method="HEAD", headers=dict(hdr))
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with tls.opener().open(req, timeout=timeout) as r:
             return int(r.headers.get("Content-Length") or 0)
     except Exception:                    # silent-ok: HEAD 探测失败按 0，调用方放弃
         return 0
@@ -238,10 +272,23 @@ class FileDownloader(object):
         self._errors = []
         self.chunk_progress = {}
         self.state_path = dest + STATE_SUFFIX
+        # #41：多久「一个字节没涨」就判定这条腿没戏。以前没有这条，一块卡住就永远
+        # 挂着「安装中」，人连真实完成度都看不到。90 秒是给慢速直连留的余量：真在
+        # 下的连接不会连续 90 秒零增长，被限速到 18 秒/字节的那种会。
+        self.stall_limit = 90.0
+        self._last_growth = time.monotonic()
+        self._stalled = False
 
     def _add(self, n):
         with self._lock:
             self.done += n
+            self._last_growth = time.monotonic()
+
+    def time_to_stall(self) -> float:
+        """离「判定停滞」还剩几秒（<=0 就是该放手了）。"""
+        with self._lock:
+            gap = time.monotonic() - self._last_growth
+        return float(self.stall_limit - gap)
 
     def segment_fractions(self, done_set, nchunks):
         n = max(1, min(8, self.threads))
@@ -263,12 +310,17 @@ class FileDownloader(object):
         if client is None:
             h = _headers(self.headers)
             h["Range"] = "bytes=%d-%d" % (pos, end)
-            with urllib.request.urlopen(
-                    urllib.request.Request(self.url, headers=h),
-                    timeout=self.timeout) as r:
-                if getattr(r, "status", 200) != 206:
-                    raise Exception("HTTP %d（未按 Range 返回）" % r.status)
-                return r.read()
+            try:
+                with tls.opener().open(
+                        urllib.request.Request(self.url, headers=h),
+                        timeout=self.timeout) as r:
+                    if getattr(r, "status", 200) != 206:
+                        raise Exception("HTTP %d（未按 Range 返回）" % r.status)
+                    return r.read()
+            except Exception as ex:
+                if tls.is_cert_error(ex):
+                    raise CertUntrusted("证书链验不过（走代理那条腿）：%s" % str(ex)[:120]) from None
+                raise
         r = client.get(pos, end)
         try:
             return r.read()
@@ -410,6 +462,11 @@ class FileDownloader(object):
                     self.on_tick(d, size, speed, segs)
                 except Exception:        # silent-ok: 进度回调异常不打断下载
                     pass
+                # #41：连续 stall_limit 秒零增长——这条腿已经没戏了。置 stop 让线程收摊，
+                # 然后由外层抛 Stalled，交给 fetch 换下一个镜像；不在这里干等到天荒地老。
+                if not self._stalled and self.time_to_stall() <= 0:
+                    self._stalled = True
+                    self.stop.set()
                 if self.stop.is_set():
                     for t2 in threads:
                         t2.join(timeout=2)
@@ -422,19 +479,31 @@ class FileDownloader(object):
             if not missing or self.stop.is_set():
                 break
             if round_ > 0:
+                # #41：以前每轮开头 `del self._errors[:]`，前两轮的失败原因被抹掉，
+                # 最后报出来只剩一条「最后一句」，排障等于从零开始。现在留着，只加分隔。
                 with self._lock:
-                    del self._errors[:]
+                    if self._errors:
+                        self._errors.append(f"—— 第 {round_ + 1} 轮重试 ——")
+                self._last_growth = time.monotonic()      # 换一轮重新给宽限
+                self._stalled = False
                 time.sleep(1.5)
             run_round(missing)
 
         _save_state(self.state_path, size, done_set, chunk)
+        if self._stalled and not self.stop.is_set():
+            raise Stalled("连续 %d 秒一个字节没涨，判定这条地址没戏" % int(self.stall_limit))
         if self.stop.is_set():
             return False
         with self._lock:
             d = self.done
             errs = list(self._errors)
         if errs:
-            raise Unsupported("分块下载失败: %s" % errs[0])
+            left = [i for i in range(nchunks) if i not in done_set]
+            raise Unsupported("分块下载失败：%d 块没下成%s；%s"
+                              % (len(left),
+                                 ("（%s）" % " ".join("#%d" % i for i in left[:8])
+                                  if left else ""),
+                                 errs[0]))
         if d < size:
             raise Unsupported("未下完: %d/%d" % (d, size))
         try:
