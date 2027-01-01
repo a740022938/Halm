@@ -29,7 +29,7 @@ import urllib.request
 from pathlib import Path
 
 from core import httpopener
-from core.infra import config
+from core.infra import config, logging
 
 REPO = "a740022938/Halm"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
@@ -222,7 +222,8 @@ def install(path, quiet: bool = True) -> bool:
         subprocess.Popen([str(p), "/S"] if quiet else [str(p)],
                          close_fds=True, cwd=str(p.parent))
         return True
-    except OSError:
+    except OSError as e:
+        logging.problem("update.install 起不来安装器", f"{p}：{e}")
         return False
 
 

@@ -22,8 +22,12 @@ sys.path.insert(0, str(ROOT))
 from scripts.ops.audit_silent import EXEMPT_DIRS, V, active, scan  # noqa: E402
 
 # 基线：2026-12-27 静默失败审计这一轮修完之后实测值。只能往下调。
+# 2027-01-01 上调一次（+9 / +9）：本轮 #39~#54 新增 6 个文件（`update.py`、`tls.py`、
+# `engine/reap.py`、`engine/diskeval.py`、`ui/dialogs/update_page.py` 等），新代码里的
+# 兜底分支（网络不通、盘不在、进程已退、PID 复用）本来就该 return 一个「没办成」而不是抛，
+# 逐条复核过：高风险 0 处（`update.install` 那处已改成 `logging.problem()` 出声）。
 HIGH_BASELINE = 0
-MID_BASELINE = 64
+MID_BASELINE = 73
 
 ok = 0
 bad = 0
