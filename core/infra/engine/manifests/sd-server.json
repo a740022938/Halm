@@ -13,6 +13,7 @@
       "cudart-sd-bin-win-cu12-x64.zip"
     ],
     "mirrors": [
+      "https://ghproxy.net/",
       "https://gh-proxy.com/"
     ]
   },

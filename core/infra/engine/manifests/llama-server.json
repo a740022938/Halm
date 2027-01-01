@@ -13,6 +13,7 @@
       "cudart-llama-bin-win-cuda-12.4-x64.zip"
     ],
     "mirrors": [
+      "https://ghproxy.net/",
       "https://gh-proxy.com/"
     ]
   },
