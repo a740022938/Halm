@@ -17,8 +17,8 @@
 
 「看类」= screen_shot / ui_tree / ui_read / ui_value / read_clipboard / uia。
 
-跑法：venv\\Scripts\\python.exe scripts\\dev\\try_back_live.py
-      venv\\Scripts\\python.exe scripts\\dev\\try_back_live.py -Rounds 2   # 想快一点
+跑法：venv\\Scripts\\python.exe scripts\\dev\\archive\\try_back_live.py
+      venv\\Scripts\\python.exe scripts\\dev\\archive\\try_back_live.py -Rounds 2   # 想快一点
 """
 import ctypes
 import os

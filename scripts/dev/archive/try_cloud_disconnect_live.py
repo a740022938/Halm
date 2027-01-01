@@ -10,7 +10,7 @@ Agent/Client 链路：把服务商端点改到不可达地址，模型请求在 
 还是 BLOCKED 记为观察项，硬判据只锁收口干净。
 
 跑法：
-    .\venv\Scripts\python.exe -X utf8 scripts/dev/try_cloud_disconnect_live.py
+    .\venv\Scripts\python.exe -X utf8 scripts/dev/archive/try_cloud_disconnect_live.py
 
 口径：
   · 隔离会话/日志/自治账到临时目录跑完即清；产物落 D:\agent-work\cloud-disconnect-<时间戳>，留查。

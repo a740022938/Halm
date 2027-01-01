@@ -1,7 +1,7 @@
-r"""本地（Strata Compact 8080）验收隔离专项压测：本轮独立子目录 + 专属测试 + 旧 test 归档。
+r"""云端（deepseek-flash）验收隔离专项压测：本轮独立子目录 + 专属测试 + 旧 test 归档。
 
-对应封板 #191 口径，本地档一轮最小自治任务。旧版脱钩根因：pytest 在共享工作目录
-扫到上一轮遗留旧测试，旧测试跑绿就记本轮通过，本轮产物没被覆盖。本脚本验证方案 A：
+对应封板 #191。旧版脱钩根因：pytest 在共享工作目录扫到上一轮遗留旧测试，旧测试
+跑绿就记本轮通过，本轮产物没被覆盖。本脚本验证方案 A：
 
   · Runtime.start 建 WORK/<tid>/ 本轮隔离目录，账 workdir 指向它；
   · 验收 cwd 切到本轮目录，pytest 只收集本轮专属 test；
@@ -9,12 +9,11 @@ r"""本地（Strata Compact 8080）验收隔离专项压测：本轮独立子目
   · 预置一份必挂的旧 test_stale.py 放在根层当"上一轮遗留"，验证它不被收集、
     且被归档挪走，本轮通过只能靠本轮专属测试跑绿。
 
-前置：Strata Compact 引擎已在 127.0.0.1:8080 serving（启动器或 strata launch 起）。
 隔离：会话/日志/自治账落临时目录跑完即清；产物留
-D:\agent-work\local-strata-<时间戳> 供查。ask/审批/授权自动放行；单轮看门狗 240s。
+D:\agent-work\cloud-iso-<时间戳> 供查。ask/审批/授权自动放行；单轮看门狗 240s。
 
 跑法：
-    .\venv\Scripts\python.exe -X utf8 scripts/dev/try_local_strata_live.py
+    .\venv\Scripts\python.exe -X utf8 scripts/dev/archive/try_cloud_isolation_live.py
 """
 from __future__ import annotations
 
@@ -35,15 +34,15 @@ from core.infra import config, events
 from core.autonomous import task as taskmod      # noqa: E402
 from core.autonomous.runtime import Runtime      # noqa: E402
 
-_TMP = Path(tempfile.mkdtemp(prefix="local-strata-"))
+_TMP = Path(tempfile.mkdtemp(prefix="cloud-iso-"))
 config.DATA_DIR = _TMP / "data"
 taskmod._OVERRIDE_DIR = _TMP / "autonomous"
 taskmod._OVERRIDE_DIR.mkdir(parents=True, exist_ok=True)
 
-WORK = Path(r"D:\agent-work") / f"local-strata-{time.strftime('%Y%m%d-%H%M%S')}"
+WORK = Path(r"D:\agent-work") / f"cloud-iso-{time.strftime('%Y%m%d-%H%M%S')}"
 PER_ROUND_TIMEOUT = 240
 MAX_STEPS = 12
-CLOUD_PROVIDER = "strata"
+CLOUD_PROVIDER = "deepseek"
 
 checks: list[tuple] = []
 records: list[dict] = []
@@ -154,7 +153,7 @@ def main() -> int:
     rt = Runtime(agent, emit=None, work_dir=str(WORK))
     rt.emit = emitter.__call__
 
-    rt.start(GOAL, "local-strata")
+    rt.start(GOAL, "cloud-iso")
     rt.advance()
 
     task_dir = Path(rt.task_dir)

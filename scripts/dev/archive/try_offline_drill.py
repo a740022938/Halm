@@ -8,7 +8,7 @@ r"""断网演练：本机那台真能不能顶上来干活。
   3. 内存够不够（跑的时候整机吃了多少）
   4. 话多不多、会不会顺手写废话文件
 
-跑法：venv\Scripts\python.exe scripts/dev/try_offline_drill.py
+跑法：venv\Scripts\python.exe scripts/dev/archive/try_offline_drill.py
 前提：本机引擎已经起好（桌面启动器点过）。
 不碰云端、不花额度；样本与产物只写 D:\agent-work\drill。
 """

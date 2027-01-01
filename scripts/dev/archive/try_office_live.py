@@ -5,7 +5,7 @@ r"""真机验收：拿"别人发来的"办公文件改一遍，看改完像不�
 这些东西单测一个都没覆盖。这一段就照着"同事发来一份周报、一张月表"的样子造样本，
 让真模型上手改，改完**重开文件**逐条核。
 
-跑法：venv\Scripts\python.exe scripts/dev/try_office_live.py
+跑法：venv\Scripts\python.exe scripts/dev/archive/try_office_live.py
 注意：会真调接口（花配置里那把 key 的额度），会真写 D:\agent-work\office-live。
 """
 import sys

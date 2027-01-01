@@ -6,7 +6,7 @@
 两轮各自独立发图，不依赖后端多轮记忆。不走自治 Runtime，不挂工具。
 
 跑法：
-    .\\venv\\Scripts\\python.exe -X utf8 scripts\\dev\\try_vision_probe.py
+    .\\venv\\Scripts\\python.exe -X utf8 scripts\\dev\\archive\\try_vision_probe.py
 """
 from __future__ import annotations
 

@@ -13,7 +13,7 @@ r"""C 阶段边缘场景压测：裁剪回灌接续 / 连环碰壁换手 / 配�
 ask/审批/授权自动放行；每轮看门狗超时主动 stop。
 
 跑法（当前档 deepseek-flash，不碰 v4-pro）：
-    .\venv\Scripts\python.exe -X utf8 scripts/dev/try_edge_live.py
+    .\venv\Scripts\python.exe -X utf8 scripts/dev/archive/try_edge_live.py
 """
 import json
 import shutil

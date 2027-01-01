@@ -8,7 +8,7 @@ r"""真机长程验收：同一连跑 5 轮，验上下文不丢 / 产物不丢 
 不重复验；这段只看真模型跑出来的端到端结果。
 
 跑法：
-    .\venv\Scripts\python.exe -X utf8 scripts/dev/try_longrun_live.py
+    .\venv\Scripts\python.exe -X utf8 scripts/dev/archive/try_longrun_live.py
 
 口径：
   · 只用当前配置里在线的本机服务商（默认 Strata 8080），不碰云端余额。

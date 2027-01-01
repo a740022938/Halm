@@ -5,8 +5,8 @@
   B 写完被人偷偷删掉 → 自检必须拦下，把它叫回来补写；补上了才算完
 
 B 是黑盒手法：只在**第一次** write_file 成功后把文件删掉，模拟"写到了别处/被覆盖"。
-（名字避开 scripts/dev/try_verify.py —— 那是第九刀验错闭环的脚本。）
-跑法：venv\\Scripts\\python.exe scripts\\dev\\try_selfcheck.py
+（名字避开 scripts/dev/archive/try_verify.py —— 那是第九刀验错闭环的脚本。）
+跑法：venv\\Scripts\\python.exe scripts\\dev\\archive\\try_selfcheck.py
 """
 import sys
 import time

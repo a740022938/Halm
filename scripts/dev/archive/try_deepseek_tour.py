@@ -1,6 +1,6 @@
 """DeepSeek 三轮真对话：工具 → 追问 → 总结，走界面同一条路（worker + 事件 + 落盘）。
 
-    .\\venv\\Scripts\\python.exe -X utf8 scripts\\dev\\try_deepseek_tour.py
+    .\\venv\\Scripts\\python.exe -X utf8 scripts\\dev\\archive\\try_deepseek_tour.py
 
 关心四件事：
   1. 第一轮肯调工具（真建文件），不是嘴上说建了

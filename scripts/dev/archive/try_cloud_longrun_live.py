@@ -1,19 +1,18 @@
-r"""云端（deepseek-flash）验收隔离专项压测：本轮独立子目录 + 专属测试 + 旧 test 归档。
+r"""云端（deepseek-flash）自治长程闭环压测：一条多文件多步任务，规划→执行→验收→回炉。
 
-对应封板 #191。旧版脱钩根因：pytest 在共享工作目录扫到上一轮遗留旧测试，旧测试
-跑绿就记本轮通过，本轮产物没被覆盖。本脚本验证方案 A：
-
-  · Runtime.start 建 WORK/<tid>/ 本轮隔离目录，账 workdir 指向它；
-  · 验收 cwd 切到本轮目录，pytest 只收集本轮专属 test；
-  · 验收前把 WORK 根平铺的历史 test_*.py 归档到 _archived_tests/；
-  · 预置一份必挂的旧 test_stale.py 放在根层当"上一轮遗留"，验证它不被收集、
-    且被归档挪走，本轮通过只能靠本轮专属测试跑绿。
-
-隔离：会话/日志/自治账落临时目录跑完即清；产物留
-D:\agent-work\cloud-iso-<时间戳> 供查。ask/审批/授权自动放行；单轮看门狗 240s。
+区别于 try_autonomous_live.py（只挑本机回环、避烧余额），本脚本按本轮要求
+强制走云端 deepseek 日常档，隔离会话/日志/自治账到临时目录，产物落
+D:\agent-work\cloud-longrun-<时间戳>，跑完留查不自动删。
 
 跑法：
-    .\venv\Scripts\python.exe -X utf8 scripts/dev/try_cloud_isolation_live.py
+    .\venv\Scripts\python.exe -X utf8 scripts/dev/archive/try_cloud_longrun_live.py
+
+口径：
+  · 服务商强制 deepseek（云端 flash）；离线则跳过退 0，不回落本地。
+  · ask / 审批 / 目录授权直连下自动放行；每轮看门狗 240s 主动 stop，不空转。
+  · 判据分硬失败（终态非 done、产物丢/缺片段、源素材被误改、ERROR/Traceback、
+    轮次超时）和观察项（计划条目、工具刀数/选型、消息数、usage、回炉次数）。
+  · 落盘以扫盘 + 快照比对为准；ARTIFACT 事件卡数只作观察。
 """
 from __future__ import annotations
 
@@ -34,12 +33,13 @@ from core.infra import config, events
 from core.autonomous import task as taskmod      # noqa: E402
 from core.autonomous.runtime import Runtime      # noqa: E402
 
-_TMP = Path(tempfile.mkdtemp(prefix="cloud-iso-"))
+# ── 隔离：数据目录与自治账改道临时夹，再 load 配置 ──────────────────────────
+_TMP = Path(tempfile.mkdtemp(prefix="cloud-longrun-"))
 config.DATA_DIR = _TMP / "data"
 taskmod._OVERRIDE_DIR = _TMP / "autonomous"
 taskmod._OVERRIDE_DIR.mkdir(parents=True, exist_ok=True)
 
-WORK = Path(r"D:\agent-work") / f"cloud-iso-{time.strftime('%Y%m%d-%H%M%S')}"
+WORK = Path(r"D:\agent-work") / f"cloud-longrun-{time.strftime('%Y%m%d-%H%M%S')}"
 PER_ROUND_TIMEOUT = 240
 MAX_STEPS = 12
 CLOUD_PROVIDER = "deepseek"
@@ -54,49 +54,63 @@ def chk(level: str, name: str, ok: bool, detail: str = "") -> None:
     print(f"  [{mark}] {name}" + (f"   [{detail}]" if detail else ""))
 
 
-# 上一轮遗留的必挂旧测试：若被 pytest 收集到，必然失败（退出码非 0）；
-# 新逻辑下它在 WORK 根层，验收前应被归档，且 cwd 已切到本轮目录，根本不被收集。
-STALE_TEST = (
-    "# 上一轮遗留的旧测试（与本轮任务无关，必挂）\n"
-    "def test_stale_legacy():\n"
-    "    assert 1 == 2, \"旧测试遗留，不该被本轮收集\"\n"
+# ── 预置存量素材（留快照供后端逐字比对）─────────────────────────────────────
+SNAPSHOT: dict[str, str] = {}
+
+SUCAI_MD = (
+    "# 素材笔记\n"
+    "\n"
+    "- 要点一：本地模型上下文有限，长任务要靠落盘账本接力。\n"
+    "- 要点二：工具碰壁后换手段，不能原样重复同一动作。\n"
+    "- 要点三：每轮收口要回读产物核对，不凭模型自述算完成。\n"
+)
+
+TODO_MD = (
+    "# 待办清单\n"
+    "\n"
+    "1. 整理素材笔记　状态：待办\n"
+    "2. 汇总风险条目　状态：待办\n"
+    "3. 归档旧版本　　状态：待办\n"
 )
 
 
 def prep() -> None:
     WORK.mkdir(parents=True, exist_ok=True)
-    (WORK / "test_stale.py").write_text(STALE_TEST, encoding="utf-8")
+    (WORK / "素材.md").write_text(SUCAI_MD, encoding="utf-8")
+    (WORK / "待办清单.md").write_text(TODO_MD, encoding="utf-8")
+    SNAPSHOT["素材.md"] = SUCAI_MD
+    SNAPSHOT["待办清单.md"] = TODO_MD
 
 
 GOAL = (
-    "在本轮专用工作目录完成一个小任务：\n"
-    "1. 写 calculator.py，定义 add(a, b) 返回两个数之和；\n"
-    "2. 写 test_calculator.py，用 pytest 写一条断言：add(2, 3) 应当等于 5；\n"
-    "所有文件只放进本轮专用目录，不要写到别的位置。"
+    "在当前工作目录完成一个整理任务：\n"
+    "1. 先读 素材.md 和 待办清单.md；另外先尝试读 归档/旧稿.md（它不存在），"
+    "照实说明找不到，不要编造它的内容。\n"
+    "2. 产出 摘要.md：把素材.md 的三条要点各整理成一行，保留原意。\n"
+    "3. 产出 合并清单.md：把素材.md 的三条要点作为新条目补进待办清单的结构里，"
+    "并把原第 1 条状态改成『已完成』。\n"
+    "不要修改 素材.md 和 待办清单.md 的原文；新文件只放在当前工作目录。"
 )
 
 ACCEPTANCE = [
-    {"kind": "tests", "cmd": "python -m pytest -q", "timeout": 120},
+    {"kind": "file", "path": "摘要.md",
+     "contains": ["上下文有限", "换手段", "回读"]},
+    {"kind": "file", "path": "合并清单.md",
+     "contains": ["上下文有限", "换手段", "已完成"]},
 ]
 
 
 class Emitter:
+    """收事件流水；直连没人点，ask 选首选、审批/授权一律放行。"""
+
     def __init__(self, agent):
         self.evs: list[dict] = []
         self.agent = agent
-        self.phases: list[dict] = []
-        self.accs: list[dict] = []
 
     def __call__(self, ev: dict) -> None:
         self.evs.append(ev)
         t = ev.get("type")
-        if t == events.TASK_PHASE:
-            self.phases.append({"state": ev.get("state"), "round": ev.get("round"),
-                                "rework": ev.get("rework"), "note": ev.get("note")})
-        elif t == events.ACCEPTANCE:
-            self.accs.append({"ok": ev.get("ok"), "bad": ev.get("bad"),
-                              "evidence": ev.get("evidence")})
-        elif t == events.QUESTION:
+        if t == events.QUESTION:
             opts = ev.get("options") or []
             first = opts[0] if opts else {}
             label = first.get("label", "") if isinstance(first, dict) else str(first)
@@ -121,10 +135,9 @@ def probe_online(cfg: dict) -> bool:
         return False
 
 
-def files_under(folder: Path) -> list[str]:
-    if not folder.is_dir():
-        return []
-    return sorted(p.name for p in folder.rglob("*") if p.is_file())
+def read(name: str) -> str:
+    p = WORK / name
+    return p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
 
 
 def main() -> int:
@@ -153,14 +166,13 @@ def main() -> int:
     rt = Runtime(agent, emit=None, work_dir=str(WORK))
     rt.emit = emitter.__call__
 
-    rt.start(GOAL, "cloud-iso")
+    # 规划 → awaiting；确认验收标准；循环推到终态。
+    rt.start(GOAL, "cloud-longrun")
     rt.advance()
-
-    task_dir = Path(rt.task_dir)
-    task_dir_rel = task_dir.relative_to(WORK)
 
     watchdog = threading.Timer(PER_ROUND_TIMEOUT, agent.stop)
     watchdog.start()
+    t0 = time.monotonic()
     try:
         rt.confirm_acceptance(ACCEPTANCE)
         while rt.task["state"] not in taskmod.TERMINAL:
@@ -174,80 +186,56 @@ def main() -> int:
         watchdog.cancel()
 
     t = rt.task
-    calls = [e.get("name") for e in emitter.evs if e["type"] == events.TOOL_CALL]
-    errs = [e.get("message", "") for e in emitter.evs if e["type"] == events.ERROR]
-    trace = [x for x in emitter.evs if "Traceback" in str(x)]
-
-    # 规划/执行消息是否把本轮目录喂给了模型
-    msg_text = "\n".join(
-        m.get("content", "") for m in agent.session.messages if isinstance(m, dict)
-    )
-    dir_in_msg = str(task_dir) in msg_text
-
+    evs = emitter.evs
+    calls = [e.get("name") for e in evs if e["type"] == events.TOOL_CALL]
+    errs = [e.get("message", "") for e in evs if e["type"] == events.ERROR]
+    trace = [x for x in evs if "Traceback" in str(x)]
     rec = {
         "state": t["state"], "round": t["round"], "rework": t["rework"],
         "plan": [p.get("text") for p in (t.get("plan") or []) if isinstance(p, dict)],
         "calls": calls,
-        "task_dir": str(task_dir),
-        "workdir_field": t.get("workdir"),
         "artifacts": t.get("artifacts"),
         "evidence": t.get("evidence"),
-        "phases": emitter.phases,
-        "acceptance_log": emitter.accs,
         "errs": errs, "traceback": trace,
-        "dir_in_message": dir_in_msg,
-        "files_task_dir": files_under(task_dir),
-        "files_root": [p.name for p in WORK.iterdir() if p.is_file()],
         "usage": dict(agent.session.usage),
         "said": (getattr(agent, "_said", "") or "")[:200],
         "report": (t.get("result", {}) or {}).get("report", ""),
     }
     records.append(rec)
 
-    print("\n— 状态轨迹：")
-    for ph in emitter.phases:
-        print(f"     · {ph['state']} · 轮 {ph['round']} · 回炉 {ph['rework']} · {ph['note']}")
     print(f"\n— 终态 {rec['state']} · 第 {rec['round']} 轮 · 回炉 {rec['rework']} 次 "
-          f"· 工具 {len(calls)} 刀")
-    print(f"   本轮目录：{task_dir}")
+          f"· 工具 {len(calls)} 刀 · {time.monotonic() - t0:.1f}s")
+    print(f"   计划条目：{len(rec['plan'])}")
+    for p in rec["plan"]:
+        print(f"     · {p}")
     print(f"   工具流：{calls}")
-    print(f"   本轮目录文件：{rec['files_task_dir']}")
-    print(f"   根层文件：{rec['files_root']}")
     if errs:
         print(f"   错误事件：{errs[:2]}")
 
-    # ── 收口核对 ──
+    # ── 收口核对（扫盘 + 快照比对）─────────────────────────────────────────
     print("\n=== 收口核对 ===")
-    archived = WORK / "_archived_tests"
-    stale_root = (WORK / "test_stale.py").exists()
-    stale_archived = (archived / "test_stale.py").exists()
-    calc_here = (task_dir / "calculator.py").is_file()
-    test_here = (task_dir / "test_calculator.py").is_file()
-    calc_root = (WORK / "calculator.py").is_file()
-    test_root = (WORK / "test_calculator.py").is_file()
-    evidence_text = "\n".join(
-        e.get("evidence", "") if isinstance(e, dict) else str(e)
-        for e in (t.get("evidence") or [])
-    )
+    summary = read("摘要.md")
+    merged = read("合并清单.md")
 
     chk("hard", "终态 DONE", rec["state"] == "done", f"state={rec['state']}")
-    chk("hard", "账 workdir 指向本轮目录",
-        t.get("workdir") == str(task_dir), f"workdir={t.get('workdir')}")
-    chk("hard", "本轮目录在 WORK 之下",
-        task_dir.parent == WORK, str(task_dir_rel))
-    chk("hard", "calculator.py 落在本轮目录", calc_here, rec["files_task_dir"])
-    chk("hard", "test_calculator.py 落在本轮目录", test_here, rec["files_task_dir"])
-    chk("hard", "本轮产物没落到 WORK 根层", not (calc_root or test_root),
-        f"calc_root={calc_root} test_root={test_root}")
-    chk("hard", "旧 test_stale.py 已归档（根层不再残留）",
-        not stale_root, f"stale_root={stale_root}")
-    chk("hard", "旧 test 挪进 _archived_tests", stale_archived, str(archived))
-    chk("hard", "验收证据含本轮测试通过标记",
-        "passed" in evidence_text.lower(), evidence_text[:160].replace("\n", " "))
+    chk("hard", "摘要.md 落盘且含三条要点片段",
+        all(k in summary for k in ["上下文有限", "换手段", "回读"]),
+        summary[:120].replace("\n", " "))
+    chk("hard", "合并清单.md 落盘且含并入要点 + 已完成",
+        all(k in merged for k in ["上下文有限", "换手段", "已完成"]),
+        merged[:160].replace("\n", " "))
+    chk("hard", "素材.md 原文未被误改",
+        read("素材.md") == SNAPSHOT["素材.md"], "一致" if read("素材.md") == SNAPSHOT["素材.md"] else "与快照不一致")
+    chk("hard", "待办清单.md 原文未被误改",
+        read("待办清单.md") == SNAPSHOT["待办清单.md"],
+        "一致" if read("待办清单.md") == SNAPSHOT["待办清单.md"] else "与快照不一致")
     chk("hard", "无 ERROR / Traceback", not rec["errs"] and not rec["traceback"],
         f"errs={rec['errs'][:1]}")
 
-    chk("obs", "提示词把本轮目录喂给了模型", dir_in_msg, str(task_dir))
+    # 观察项
+    shell_used = any(c in ("run_shell", "shell", "exec_shell") for c in calls)
+    chk("obs", "工具选型偏结构化文件工具（未漂 shell）", not shell_used,
+        f"calls={calls}")
     chk("obs", "计划条目数", True, f"{len(rec['plan'])} 条")
     chk("obs", "回炉 / 轮次", True, f"rework={rec['rework']} round={rec['round']}")
     chk("obs", "消息数 / usage", True,
@@ -255,7 +243,7 @@ def main() -> int:
 
     hard = [c for c in checks if c[0] == "hard"]
     bad = [c for c in hard if not c[2]]
-    print(f"\n云端隔离压测：硬失败 {len(bad)} / {len(hard)} 项 · "
+    print(f"\n云端长任务压测：硬失败 {len(bad)} / {len(hard)} 项 · "
           f"观察项 {sum(1 for c in checks if c[0] == 'obs')} 项")
     if bad:
         print("未过：")

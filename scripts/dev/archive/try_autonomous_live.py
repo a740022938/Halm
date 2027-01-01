@@ -4,7 +4,7 @@ r"""自治长程任务真机稳定性验收：一次通过闭环 / 回炉闭环 
 闭环：执行 → （失败则回炉）→ 重验收 → DONE，以及中断后换实例按账恢复续跑。
 
 跑法：
-    .\venv\Scripts\python.exe -X utf8 scripts/dev/try_autonomous_live.py
+    .\venv\Scripts\python.exe -X utf8 scripts/dev/archive/try_autonomous_live.py
 
 口径：
   · 只用当前配置在线的本机服务商，不碰云端余额；离线则跳过、退 0。

@@ -9,7 +9,7 @@ r"""真机验证：走满之后那句「继续」，它到底接不接得上。
      以及它有没有从停下的地方往下做（而不是从头再抄一遍）；
   3. 再单开一轮说「你好」，量一下回复多长、发了几个工具表。
 
-跑法：venv\Scripts\python.exe scripts/dev/try_continue_live.py
+跑法：venv\Scripts\python.exe scripts/dev/archive/try_continue_live.py
 注意：这段会真调接口（花的是配置里那把 key 的额度），也会真写 D:\agent-work\live-run。
 """
 import sys

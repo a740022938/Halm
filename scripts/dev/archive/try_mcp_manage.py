@@ -3,7 +3,7 @@
     侧栏入口 → 加一台插头 → 探测拿工具清单 → 保存 → 主窗重连后工具真出现
 
 跑完把 config.json 还原（备份 config\\config.json.bak-mcp），不留痕。
-用法：venv\\Scripts\\python.exe scripts\\dev\\try_mcp_manage.py [--dark]
+用法：venv\\Scripts\\python.exe scripts\\dev\\archive\\try_mcp_manage.py [--dark]
 """
 import atexit
 import json

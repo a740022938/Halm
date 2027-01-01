@@ -6,7 +6,7 @@
 2. **该拦就拦**：一个总失败的工具，参数每次都不一样，到上限后不再执行；
 3. **收工有个说法**：拦到第二次记下墙，文案要能和「同一组参数撞墙」分开。
 
-跑法：venv\\Scripts\\python.exe scripts\\dev\\try_watchdog.py
+跑法：venv\\Scripts\\python.exe scripts\\dev\\archive\\try_watchdog.py
 """
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
 """真机验收：FreeDL 下载器以插头方式接进来。
 
-跑法：venv\\Scripts\\python.exe scripts\\dev\\try_freedl.py
+跑法：venv\\Scripts\\python.exe scripts\\dev\\archive\\try_freedl.py
 
 验的是真链路：
   MCP 协议 → 起插头 → 懒拉起 FreeDL 服务 → 真下一个文件 → 文件落盘 → __ART__ 出卡
