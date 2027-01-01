@@ -22,7 +22,10 @@ VIDEO_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".flv", ".ts", ".m4v", ".w
 AUDIO_EXT = {".mp3", ".wav", ".m4a", ".flac", ".aac", ".ogg", ".opus", ".wma", ".amr"}
 
 # 本机已知的 ffmpeg 落点（PATH 里没有再找这些）
+# 项目自带 ffmpeg（engines/freedl/tools/ffmpeg/bin），跟仓库走，不写死盘符
+_PROJECT_FFMPEG = str(Path(__file__).resolve().parent.parent / "engines" / "freedl" / "tools" / "ffmpeg" / "bin")
 GUESS_DIRS = (
+    _PROJECT_FFMPEG,
     str(Path.home() / "FreeDL" / "tools" / "ffmpeg" / "bin"),
     r"D:\AI\tools\ffmpeg\bin",
     r"C:\ffmpeg\bin",

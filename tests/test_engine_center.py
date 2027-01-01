@@ -481,5 +481,8 @@ _ec5.close()          # 不 close 的话 Qt 在解释器退出时析构会 abort
 print()
 if not all(checks):
     print(f"有失败（{checks.count(False)} 个）")
-    raise SystemExit(1)
+    sys.stdout.flush()
+    os._exit(1)                     # 绕过 Qt 析构（0xC0000409），直接用带码退出
 print(f"全绿：{len(checks)} 项")
+sys.stdout.flush()
+os._exit(0)

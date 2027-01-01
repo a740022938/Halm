@@ -252,9 +252,16 @@ def main() -> int:
         check("不认识的给空", install.kind_of("a.zip") == "", install.kind_of("a.zip"))
         fake_msi = tmp / "假包.msi"
         fake_msi.write_bytes(b"x")
-        cmd, note = install.build(str(fake_msi))
-        check("msi 拼出 msiexec /i", cmd.startswith("msiexec /i") and "/qn" in cmd, cmd)
-        check("msi 提醒会要管理员", "管理员" in note or "UAC" in note, note)
+        # 「msi 提醒会要管理员」测的是非管理员分支；本机若是管理员（IsUserAnAdmin=True）
+        # 就不提醒，这条断言会随环境红绿。把 is_admin 钉死成 False，让它在任何机器都确定性。
+        _saved_is_admin = install.is_admin
+        install.is_admin = lambda: False
+        try:
+            cmd, note = install.build(str(fake_msi))
+            check("msi 拼出 msiexec /i", cmd.startswith("msiexec /i") and "/qn" in cmd, cmd)
+            check("msi 提醒会要管理员", "管理员" in note or "UAC" in note, note)
+        finally:
+            install.is_admin = _saved_is_admin
         cmd, note = install.build(str(fake_msi), silent="/quiet")
         check("给了 silent 就用给的", "/quiet" in cmd and "/qn" not in cmd, cmd)
         fake_exe = tmp / "假包.exe"

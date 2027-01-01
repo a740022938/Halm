@@ -80,6 +80,10 @@ def main() -> int:
     # mcp:xxx 那几组要等 MCP 服务连上才注册，这份测试只装内置工具，
     # 所以按 server 名核对：配置里写了这个服务，组名就算数。
     servers = set((config.load().get("mcp") or {}).get("servers") or {})
+    # 出厂预置的插头（mcp_manage.PRESETS）是「可添加项」：av/image 场景挂 mcp:media 是设计意图
+    # ——插头装上就生效、没装也不该算「写错组名」。把这几个 server 名也一并算合法。
+    from ui.dialogs import mcp_manage  # noqa: E402
+    servers |= set(mcp_manage.PRESETS)
     bad = set()
     for sc in presets.SCENES:
         for grp in sc["groups"]:

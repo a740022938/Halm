@@ -116,6 +116,23 @@ def ctrl_break(pid: int) -> bool:
     """
     if os.name != "nt":
         return False
+    # 本进程没有 console 时，下面的 AttachConsole/GenerateConsoleCtrlEvent 序列会死锁
+    # （实测 2027-01-01：offscreen 测试 / 无 console 的 PowerShell 下卡在
+    #   AttachConsole(ATTACH_PARENT_PROCESS)）。没有 console 就不谈优雅停机，
+    #   直接返回 False 让 stop() 降级 terminate -> kill，退出流程永不卡死。
+    try:
+        import ctypes
+        _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        _k32.GetConsoleWindow.restype = ctypes.c_void_p
+        if not _k32.GetConsoleWindow():
+            return False
+    except (OSError, AttributeError):       # silent-ok: 拿不到 console 就当没有，降级硬停
+        return False
+    return _ctrl_break_impl(pid)
+
+
+def _ctrl_break_impl(pid: int) -> bool:
+    """ctrl_break 的真正实现（原逻辑不动）：console API 序列，只在有 console 时被调用。"""
     try:
         import ctypes
         k32 = ctypes.WinDLL("kernel32", use_last_error=True)

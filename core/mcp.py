@@ -115,6 +115,9 @@ class Server:
         if not self.command:
             raise MCPError(f"server「{self.name}」没配 command")
         env = dict(os.environ)
+        # 主进程按 utf-8 读子进程 stdout（_read_loop），子进程若是 Python，得让它也用 utf-8 输出；
+        # 否则中文 Windows 上子进程默认 GBK，中文工具名 / 报错会乱码（test_mcp 里「秘密工具 / 炸了」全花）。
+        env["PYTHONIOENCODING"] = "utf-8"
         env.update({str(k): str(v) for k, v in (self.spec.get("env") or {}).items()})
         kwargs = {
             "stdin": subprocess.PIPE,
