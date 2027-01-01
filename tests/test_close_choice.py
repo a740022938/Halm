@@ -73,6 +73,13 @@ def main() -> int:
     w.tray = _FakeTray()
     ok(w._close_confirmable() is False, "有托盘但窗口不可见，仍不弹")
 
+    print("— 可见但无托盘：也得弹确认（1.1.4 现场） —")
+    w.tray = None
+    w.show()
+    ok(w._close_confirmable() is True, "可见 + 无托盘，也得弹确认")
+    w.hide()
+    w.tray = _FakeTray()
+
     print("— 取消：忽略事件、不退出 —")
     w.show()
     ok(w._close_confirmable() is True, "可见 + 有托盘，弹三选")

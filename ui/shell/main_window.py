@@ -310,31 +310,38 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         return show_phone(self)
 
     def _ask_close_choice(self) -> str:
-        """点 X 时的三选：退出程序 / 系统托盘 / 取消。返回 quit / tray / cancel。"""
+        """点 X 时的确认：有托盘三选（退出 / 托盘 / 取消），没托盘两选（退出 / 取消）。
+
+        托盘只是「多一个去向」，不该决定「要不要确认」。虚拟机里托盘常起不来，
+        若因为没有托盘就把确认一起省掉，点 X 会直接退、连句提示都没有（1.1.4 现场）。
+        """
         from PySide6.QtWidgets import QMessageBox
 
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Question)
         box.setWindowTitle("退出 Halm？")
-        box.setText("要直接退出程序（连同后台进程一起关掉），还是先缩到系统托盘？")
+        has_tray = bool(getattr(self, "tray", None))
+        box.setText("要直接退出程序（连同后台进程一起关掉），还是先缩到系统托盘？"
+                    if has_tray else "要退出程序吗？退出会连同后台引擎一起关掉。")
         b_quit = box.addButton("退出程序", QMessageBox.ButtonRole.AcceptRole)
-        b_tray = box.addButton("系统托盘", QMessageBox.ButtonRole.ActionRole)
+        b_tray = (box.addButton("系统托盘", QMessageBox.ButtonRole.ActionRole)
+                  if has_tray else None)
         b_cancel = box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(b_cancel)
         kit.exec_modal(box)
         if box.clickedButton() is b_quit:
             return "quit"
-        if box.clickedButton() is b_tray:
+        if b_tray is not None and box.clickedButton() is b_tray:
             return "tray"
         return "cancel"
 
     def _close_confirmable(self) -> bool:
-        """只有窗口确实对用户可见、且建起了托盘，点 X 才弹三选。
+        """窗口对用户可见就弹确认；托盘只是「多一个去向」，不再参与这道门槛。
 
         回归测试里直接构造 MainWindow() 但不 show()，w.close() 是程序内部收口，
         不该弹模态框；真机 main() 会 w.show()，用户点 X 时窗口可见才确认。
         """
-        return bool(getattr(self, "tray", None)) and self.isVisible()
+        return self.isVisible()
 
     def _close_children(self) -> None:
         """退出前把还开着的子窗、以及它们手里还跑着的线程收一下（S8-1 待修 #8）。
