@@ -581,8 +581,12 @@ class EngineCard(kit.Card):
             self.up_btn.setEnabled(False)
             return
         if info.get("error"):
+            err = str(info["error"])
             self.up_text.setText("问不到")
-            self.up_hint.setText(str(info["error"])[:48])
+            # 48 字硬截会正好截在 `[SSL: CERTIFICATE_VERIFY_FAILED]` 中间，看的人拿不到线索：
+            # 行内放到 96 字、悬停看全文（全文里带直连/镜像两条腿各自的失败原因）。
+            self.up_hint.setText(err if len(err) <= 96 else err[:96] + "…")
+            self.up_hint.setToolTip(err)
             self.up_btn.setText("重试")
             self.up_btn.setEnabled(True)
             return

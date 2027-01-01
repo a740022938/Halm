@@ -33,6 +33,7 @@ import urllib.request
 import zipfile
 from dataclasses import dataclass
 
+from core.infra import tls
 from core.infra.engine import downloader as dl
 
 API = "https://api.github.com"
@@ -103,7 +104,10 @@ def parse(raw, owner: str = "engine"):
 def _get_json(url, timeout):
     req = urllib.request.Request(url, headers={
         "User-Agent": UA, "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    # 走壳内的证书池（#42 的 tls），不用 `urlopen(url)` 那条裸路：打包态下
+    # OpenSSL 找不到系统 CA，裸调用一律 `[SSL: CERTIFICATE_VERIFY_FAILED]`，
+    # 界面上就是「问不到 …发布页」——现场撞过。
+    with tls.opener().open(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
 
 

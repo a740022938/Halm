@@ -88,6 +88,25 @@ def case_fetch_uses_opener():
     ok("证书池：" in t, "结果里得带上「这次用哪套证书在验」")
 
 
+def case_more_outlets_use_tls():
+    """打包态现场撞过：引擎中心「问不到 …发布页 / [SSL: CERTIFICATE_VERIFY_FAILED]」。
+    #42 当时只接了 downloader / fetch，查 GitHub 的另外两条腿还是裸 `urlopen`。
+    """
+    t = src("core/infra/engine/release.py")
+    ok("from core.infra import tls" in t, "release 没接证书池")
+    ok("tls.opener().open(req, timeout=timeout)" in t,
+       "查发布页还在用裸 urlopen（打包态必报证书错）")
+    ok("urllib.request.urlopen(" not in t, "release 里别再出现裸 urlopen")
+
+    t2 = src("core/httpopener.py")
+    ok("from core.infra import tls" in t2, "httpopener 没接证书池")
+    ok("HTTPSHandler(context=tls.context())" in t2, "直连 opener 的证书上下文不对")
+    ok("proxy_opener(tls.context())" in t2, "代理 opener 的证书上下文不对")
+
+    t3 = src("ui/widgets/engine_card.py")
+    ok('[:96]' in t3 or "[:48]" not in t3, "那个 48 字硬截会把 SSL 原因截掉一半")
+
+
 def case_exception_types():
     ok(issubclass(dl.CertUntrusted, dl.Unsupported),
        "CertUntrusted 要是 Unsupported 的子类（fetch 的老分派才不用改）")
@@ -141,6 +160,7 @@ CASES = [
     ("证书错误识别", case_is_cert_error),
     ("下载层用壳内证书池", case_context_used_by_downloader),
     ("单连接腿与结果文案", case_fetch_uses_opener),
+    ("引擎中心/更新这两条腿也走证书池", case_more_outlets_use_tls),
     ("两个新异常的类型", case_exception_types),
     ("停滞时钟", case_stall_clock),
     ("停滞真会抛", case_stall_raises),

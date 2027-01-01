@@ -22,6 +22,7 @@ import urllib.parse
 import urllib.request
 
 from core import proxy
+from core.infra import tls
 
 # 回环与本机占位地址。口径与 engine.LOCAL_HOSTS 对齐，别两边各说一套。
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1", "0.0.0.0", "127.0.0.0",
@@ -72,7 +73,10 @@ def direct_opener() -> urllib.request.OpenerDirector:
     global _direct_opener
     if _direct_opener is None:
         _direct_opener = urllib.request.build_opener(
-            urllib.request.ProxyHandler({}))
+            urllib.request.ProxyHandler({}),
+            # 证书也用壳内那套（#42）：打包态 OpenSSL 找不到系统 CA，默认 HTTPSHandler
+            # 一律 `[SSL: CERTIFICATE_VERIFY_FAILED]`。
+            urllib.request.HTTPSHandler(context=tls.context()))
     return _direct_opener
 
 
@@ -86,4 +90,4 @@ def open(url: str, req: urllib.request.Request, timeout: float):
     """
     if is_local_url(url):
         return direct_opener().open(req, timeout=timeout)
-    return proxy.proxy_opener().open(req, timeout=timeout)
+    return proxy.proxy_opener(tls.context()).open(req, timeout=timeout)
