@@ -119,6 +119,7 @@
 | S10-1 | **MCP 页收口**：设置里那页从「第三方插件应用」改名「MCP」，并把原来藏在「工具」页那颗按钮后的**内置能力**一并搬进来——三堆并列（内置能力 / 我装的 / 示例），同一份 `mcp.servers` 只留一个入口；内置那堆名字与命令全只读、右下按钮是「停用这台」 | 已完成（`e52cd1f`；`test_mcp_ui` 86→92、`test_plug` 44；全量 252 支全绿 680s） | 01-02 | 01-02 | [S10-1-MCP页收口](S10-1-MCP页收口.md) |
 | S10-2 | **引擎中心：外部端点念名字 + Strata 挂进本机启动器**：「另有 N 个其它本机端点」不再只报个数，逐条念 `label → base_url`，挂了启动器的补「起法见下面那行」；`config.launchers` 加一条 Strata（`…\strata\launcher\启动.vbs` / 探活 `:8080/v1` / `provider: strata`），页面上直接可见可起停 | 已完成（`c371eca`；`test_engine_center` 106→111、`test_launchers` 95/95；真窗口截图核过；**没真按「启动」**——那等于加载 10 GB 级模型） | 01-02 | 01-02 | [S10-2-引擎中心挂Strata](S10-2-引擎中心挂Strata.md) |
 | S10-3 | **拆掉 disk 与 beer 两台插头**：真删 `mcp/disk_server.py` / `beer_server.py` / 两份 manifest / `test_disk` / `test_plant_lock` / 试跑脚本 / 那篇教程；`FALLBACK`、`PRESETS`、场景表（brewing）、别名、`BREWING_LOCK`+`lock_for()`、`mcp:disk`、组中文名、报错文案、README 索引全部跟着清；**锁的机制本身（`set_deny`）留着**，只拆触发点 | 已完成（`test_presets` 72、`test_abilitybar` 55、`test_mcp_manifests`、`test_mcp_ui` 90、`test_verify` 75；相关 27 支全绿 33s；全量见日志 | 01-02 | 01-02 | [S10-3-拆掉disk与beer](S10-3-拆掉disk与beer.md) |
+| S10-4 | **打包带上下载内核 + 下载器出厂配置**：`-Engines None` 时把 `engines\freedl\tools` 真文件铺进产物（上一版留 junction，进虚拟机就等于「没核心」）；下载器配置不再借作者那份，改从 `DEFAULT_CFG` 现拼、`download_dir`/`hf_dir` 留空首启动现算，迅雷票据与桌面路径不再出厂 | 已完成（`test_packaging_guards` 21→31 全绿；产物 658.6 MB / zip 288 MB；真下一个 10 MB 直链 PASS、壳侧 `ensure()` 4.5s 拉起、副本里 `Halm.exe` 起窗口 `Halm v1.1.6`） | 01-02 | 01-02 | [S10-4-打包带上下载内核与出厂配置](S10-4-打包带上下载内核与出厂配置.md) |
 
 
 1. **开工先建日志**：文件名 `S{序号}-{短名}.md`，从 `_模板.md` 复制，先把「目标」写完再动手。

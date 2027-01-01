@@ -164,23 +164,37 @@ Copy-Item -LiteralPath (Join-Path $Root "config\components.manifest.json") -Dest
 # 产物里不放现役 config.json：它带着加密后的 key、作者本机路径和各服务商地址。
 # 打包版首启动由默认值现拼一份（#51 同一条口径：交付物不夹带作者私货）。
 
-# 下载器的数据目录也借现役那份（端口/hf_dir 都在里面），但把模型仓改到产物自己的
-# models——否则测试时下载会写回 D:\Halm\models，测完还得手工清。
-$FdCfg = Join-Path $Root "data\freedl\config.json"
-if (Test-Path -LiteralPath $FdCfg) {
-    $PyFix = @'
+# 下载器配置：**现拼一份出厂值**，不再拷现役那份。
+#
+# 现役 `data\freedl\config.json` 里全是作者机器上的东西——桌面路径、
+# `D:\Halm` 下的 cookies/ffmpeg 绝对路径，还有迅雷云盘的 `xl_cookie` /
+# `xl_captcha` / `xl_pass_token`（账号凭据）。这些一旦跟着产物走进虚拟机，
+# 既是「在别人机器上指不到地方」，也是实打实的私货外泄（S10-4 现场抓到）。
+#
+# 权威默认值只有一处：`mcp\freedl\app\job.py::DEFAULT_CFG`。这里直接 import 它，
+# 只覆盖两件事——`port` 跟壳的 `core/freedl.py` 对齐到 18787（默认值 8787 是
+# 独立版的口径，两边不一致会让壳探不到后端），`hf_dir` 指到产物自己的 models。
+$PyFdCfg = @'
 import json, sys, os
-src, dst, hf = sys.argv[1], sys.argv[2], sys.argv[3]
-with open(src, encoding="utf-8-sig") as f:
-    cfg = json.load(f)
-cfg["hf_dir"] = hf
+app_dir, dst, hf_dir = sys.argv[1], sys.argv[2], sys.argv[3]
+sys.path.insert(0, app_dir)
+import job
+cfg = dict(job.DEFAULT_CFG)
+cfg["port"] = 18787                  # 与 core/freedl.py 的兜底端口一致
+# download_dir / hf_dir 一律留空：DEFAULT_CFG 里的 download_dir 是
+# expanduser("~") 拼出来的，在作者机上就是 C:\Users\卷王\...，写进包里换台机器
+# 就指不到地方。留空后 job.load_cfg() 会在**目标机首启动时**自己补：
+# download_dir 补成 <用户>/Downloads/FreeDL，hf_dir 走 model_root() → <宿主>/models。
+cfg["download_dir"] = ""
+cfg["hf_dir"] = ""
 os.makedirs(os.path.dirname(dst), exist_ok=True)
 with open(dst, "w", encoding="utf-8", newline="\n") as f:
     json.dump(cfg, f, ensure_ascii=False, indent=2)
-print("hf_dir ->", cfg["hf_dir"])
+leak = [k for k, v in cfg.items() if isinstance(v, str) and ("D:\\Halm" in v or "卷王" in v)]
+print("下载器出厂配置：%d 项  port=%s  hf_dir=%s  私货键=%s"
+      % (len(cfg), cfg["port"], cfg["hf_dir"], leak or "无"))
 '@
-    & $Py -c $PyFix $FdCfg (Join-Path $Dist "data\freedl\config.json") (Join-Path $Dist "models")
-}
+& $Py -c $PyFdCfg (Join-Path $Root "mcp\freedl\app") (Join-Path $Dist "data\freedl\config.json") (Join-Path $Dist "models")
 
 Step "产出配置：只留纯内置"
 # 产物的定位是「纯内置壳」：85 个内置工具都在 core/tools 里，不依赖任何外部进程。
@@ -247,6 +261,28 @@ if ($Engines -eq "link") {
     }
 } else {
     Write-Host "按参数不接引擎（模拟只装壳的新机器）"
+}
+
+Step "带下载内核（yt-dlp / ffmpeg / pot / deno）"
+# 「装了壳却下不了东西」就是这么来的：`engines\freedl\tools` 在源码态是个 junction
+# 指向作者机器的 `D:\Halm\engines\freedl`，打进压缩包就只剩一个指不到的链接，
+# 到虚拟机里 yt-dlp.exe / ffmpeg 一个都没有 → 界面上点下载直接失败（用户 2027-01-02 报的）。
+# 所以不接引擎（干净壳）时，把内核**真文件**铺进来；接了引擎（junction）时跳过——
+# 往 junction 里 robocopy 等于往作者仓库里写。
+if ($Engines -eq "link") {
+    Write-Host "已 junction 到现役引擎目录，内核跟着那边走，不再复制"
+} else {
+    $CoreSrc = Join-Path $Root "engines\freedl\tools"
+    $CoreDst = Join-Path $Dist "engines\freedl\tools"
+    if (-not (Test-Path -LiteralPath $CoreSrc)) { throw "找不到下载内核源：$CoreSrc" }
+    New-Item -ItemType Directory -Path $CoreDst -Force | Out-Null
+    & robocopy $CoreSrc $CoreDst /E /NFL /NDL /NJH /NJS /NP /XF "*.log" /R:1 /W:1 | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "铺下载内核失败（robocopy exit $LASTEXITCODE）" }
+    $coreMust = @("yt-dlp.exe", "ffmpeg\bin\ffmpeg.exe")
+    $coreMiss = @($coreMust | Where-Object { -not (Test-Path -LiteralPath (Join-Path $CoreDst $_)) })
+    if ($coreMiss.Count -gt 0) { throw ("下载内核缺件：" + ($coreMiss -join ", ")) }
+    $coreSize = (Get-ChildItem -LiteralPath $CoreDst -Recurse -File | Measure-Object -Property Length -Sum).Sum
+    Write-Host ("已带下载内核：{0:N1} MB（yt-dlp + ffmpeg + pot + deno）" -f ($coreSize / 1MB))
 }
 
 Step "瘦身（剔用不上的部件）"

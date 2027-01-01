@@ -125,6 +125,40 @@ chk("默认工作目录不含开发者名（源码里没硬编码）",
 chk("内置可访问目录只有壳自己",
     [r for r in _cfg._builtin_local_roots() if "Strata" in r or "llama.cpp" in r] == [])
 
+# ---------- 4. 打包脚本不许把下载器变成「没核心 / 带私货」（S10-4） ----------
+# 用户 2027-01-02 在虚拟机里撞的两次都是这一支：
+#   a) 上一版把下载内核留成 junction → 打进包里只剩一个指不到的链接，界面上点下载就失败；
+#   b) 下载器配置直接借作者那份 → `C:\Users\卷王\Desktop`、`D:\Halm\...\cookies`、
+#      迅雷 `xl_cookie` / `xl_captcha` 全跟着产物走。两条都不会报错，只会在别人机器上出事。
+print("\n打包脚本带下载内核（S10-4）")
+build = (ROOT / "packaging" / "build.ps1").read_text(encoding="utf-8-sig")
+chk("build.ps1 有「带下载内核」这一步", "带下载内核" in build)
+chk("内核缺件会抛错（yt-dlp + ffmpeg 两条必检）",
+    '"yt-dlp.exe"' in build and r'"ffmpeg\bin\ffmpeg.exe"' in build)
+chk("内核是真拷贝，不是 junction",
+    "robocopy $CoreSrc $CoreDst" in build)
+chk("接引擎（junction）时跳过内核复制，不往作者仓库里写",
+    '$Engines -eq "link"' in build)
+chk("不再借现役下载器配置",
+    "$FdCfg" not in build and "hf_dir ->" not in build)
+chk("出厂下载器配置从 DEFAULT_CFG 现拼",
+    "job.DEFAULT_CFG" in build)
+chk("出厂配置把 download_dir / hf_dir 留空（首启动现算）",
+    'cfg["download_dir"] = ""' in build and 'cfg["hf_dir"] = ""' in build)
+
+sys.path.insert(0, str(ROOT / "mcp" / "freedl" / "app"))
+import job as _fdjob  # noqa: E402
+
+_fd_src = (ROOT / "mcp" / "freedl" / "app" / "job.py").read_text(encoding="utf-8")
+chk("下载器默认值里没硬编码作者路径",
+    "卷王" not in _fd_src and "D:\\Halm" not in _fd_src,
+    "download_dir 是 expanduser(~) 现算，作者机上当然带自己那层")
+_dirty = [k for k, v in _fdjob.DEFAULT_CFG.items()
+          if isinstance(v, str) and ("D:\\Halm" in v or "卷王" in v) and k != "download_dir"]
+chk("除现算的 download_dir 外没有别的机器相关键", not _dirty, str(_dirty or "干净"))
+chk("下载器默认端口与壳兜底一致（18787）",
+    int(_fdjob.DEFAULT_CFG.get("port") or 0) != 0 and "18787" in build)
+
 print()
 passed = sum(checks)
 print(f"打包护栏：{passed}/{len(checks)} 通过" + ("" if passed == len(checks) else "  ← 有硬伤"))
