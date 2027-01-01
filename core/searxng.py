@@ -140,8 +140,12 @@ def _run(args: list) -> str:
     `run()` 不抛异常、把 stdout 留成 None，随后 splitlines() 撞 AttributeError。
     所以这里明写 encoding/errors —— 跟 system.py / shell.py 对齐（见 #218）。
     """
+    # CREATE_NO_WINDOW：主程序是 pythonw 起的、没有控制台，wmic / powershell 都是
+    # 控制台程序，不给这个标志就会现开一个黑框闪一下（「停止时冒黑框」）。2027-01-02
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
     return subprocess.run(args, capture_output=True, text=True, timeout=15,
-                          encoding="utf-8", errors="replace").stdout or ""
+                          encoding="utf-8", errors="replace",
+                          creationflags=flags).stdout or ""
 
 
 def _py_procs() -> dict:
@@ -178,7 +182,8 @@ def stop(cfg: dict = None) -> bool:
         for pid, cmdline in _py_procs().items():
             if "searxng" in cmdline.lower() and "run.py" in cmdline:
                 subprocess.run(["taskkill", "/PID", pid, "/F"],
-                               capture_output=True, timeout=10)
+                               capture_output=True, timeout=10,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 killed = True
         return killed
     except Exception as e:                                  # noqa: BLE001

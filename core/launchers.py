@@ -47,6 +47,12 @@ if os.name == "nt":
     _DETACHED = getattr(subprocess, "DETACHED_PROCESS", 0) | \
         getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
 
+# 问系统的几条小命令（tasklist / netstat / taskkill）都是控制台程序。
+# 主程序是 pythonw 起的、本来就没有控制台，不给这个标志，Windows 会给每条
+# 命令现开一个 993x519 的黑框闪一下——「点关闭时冒黑框」就是这么来的。
+# 2027-01-02
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+
 
 # ---------- 清单 ----------
 
@@ -213,7 +219,7 @@ def _proc_table() -> dict:
         return {}
     try:
         r = subprocess.run(["tasklist", "/FO", "CSV", "/NH"],
-                           capture_output=True, timeout=8)
+                           capture_output=True, timeout=8, creationflags=_NO_WINDOW)
     except (OSError, subprocess.SubprocessError) as e:
         print(f"[launcher] 读不到进程表，这次记不上账：{e}", file=sys.stderr)
         return {}
@@ -372,7 +378,7 @@ def _port_pid(port: int) -> list:
         return []
     try:
         r = subprocess.run(["netstat", "-ano", "-p", "TCP"],
-                           capture_output=True, timeout=8)
+                           capture_output=True, timeout=8, creationflags=_NO_WINDOW)
     except (OSError, subprocess.SubprocessError) as e:
         print(f"[launcher] netstat 跑不起来，按端口找不了：{e}", file=sys.stderr)
         return []
@@ -388,6 +394,16 @@ def _port_pid(port: int) -> list:
         except (ValueError, IndexError):
             continue        # silent-ok: 单行格式不认识（IPv6 缩写之类）就跳过，别的行照找
     return sorted(set(pids))
+
+
+def _kill(pid) -> None:
+    """taskkill 一条：/T 连子带孙、/F 不给它讨价还价的机会。
+
+    单独抽出来：一是三处调用点都得带 CREATE_NO_WINDOW（否则闪黑框），
+    二是不带的话测试没法只验这一句。2027-01-02
+    """
+    subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
+                   capture_output=True, timeout=10, creationflags=_NO_WINDOW)
 
 
 def _wait_gone(look, pids, budget: float = 1.5, step: float = 0.3) -> list:
@@ -429,8 +445,7 @@ def close(cfg: dict, path: str, probe: str = "", table=None) -> tuple[bool, str]
             names = sorted({look().get(p, "") for p in pids} - {""})
             for pid in pids:
                 try:
-                    subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
-                                   capture_output=True, timeout=10)
+                    _kill(pid)
                 except (OSError, subprocess.SubprocessError) as e:
                     print(f"[launcher] 按端口关 {pid} 没成：{e}", file=sys.stderr)
             left = _wait_gone(look, pids)
@@ -460,8 +475,7 @@ def close(cfg: dict, path: str, probe: str = "", table=None) -> tuple[bool, str]
             names = sorted({look().get(p, "") for p in pids} - {""})
             for pid in pids:
                 try:
-                    subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
-                                   capture_output=True, timeout=10)
+                    _kill(pid)
                 except (OSError, subprocess.SubprocessError) as e:
                     print(f"[launcher] 按端口关 {pid} 没成：{e}", file=sys.stderr)
             left = _wait_gone(look, pids)
@@ -476,8 +490,7 @@ def close(cfg: dict, path: str, probe: str = "", table=None) -> tuple[bool, str]
     errs = []
     for pid in alive:
         try:
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
-                           capture_output=True, timeout=10)
+            _kill(pid)
         except (OSError, subprocess.SubprocessError) as e:
             errs.append(str(e))
     left = _wait_gone(look, alive)
