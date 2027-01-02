@@ -260,7 +260,7 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
         sc = TurnScaffold(emit=self.emit, session=self.session, small=self._small,
                           has_tools=self.has_tools, tool_allow=self.tool_allow,
                           max_steps=max_steps, mem_txt=mem_txt, cs=cs,
-                          nothink=nothink, lvl=lvl)
+                          nothink=nothink, lvl=lvl, cfg=self.cfg)
 
 
         if not self.has_tools:

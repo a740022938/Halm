@@ -16,7 +16,8 @@
 """
 import json
 
-from core import abilities, artifacts, context, jobs, personas, summary, tools, toolnames
+from core import (abilities, artifacts, context, jobs, localfacts, personas, summary,
+                  tools, toolnames)
 from core.infra import events, journal
 from core.agent.prompt import (SMALL_TMPL, SYSTEM_CHAT_TMPL, SYSTEM_TMPL, _local_identity,
                            jobs_brief, wire_message)
@@ -28,7 +29,8 @@ class TurnScaffold:
     """一轮的提示词装配：`schemas()` 出工具表，`compose()` 出这次要发的消息。"""
 
     def __init__(self, *, emit, session, small: bool, has_tools: bool, tool_allow,
-                 max_steps: int, mem_txt: str, cs: dict, nothink: bool, lvl):
+                 max_steps: int, mem_txt: str, cs: dict, nothink: bool, lvl,
+                 cfg: dict = None):
         self.emit = emit
         self.session = session
         self._small = small
@@ -38,6 +40,7 @@ class TurnScaffold:
         self.mem_txt = mem_txt
         self.cs = cs
         self.nothink = nothink
+        self.cfg = cfg or {}
         self.lvl = lvl
         self._tide = [False]          # 待播报只取一次：本轮第一步带走
         # 上一次拼完的三本账，`run()` 要用：重算上下文比例、状态栏提示、stream 传工具表
@@ -127,6 +130,7 @@ class TurnScaffold:
             access_hint=treg.ACCESS_HINTS.get(self.lvl, ""),
             host=ident["host"], user=ident["user"], home=ident["home"],
             os=ident["os"], engine=ident["engine"],
+            facts=localfacts.block(self.cfg),
             memory=self.mem_txt,
             pending=(self.pending_text() + self.locked_text()) if self.has_tools else "")
         # 本机没装这个引擎时，把引擎目录那两行从提示词里摘掉，不留空路径
