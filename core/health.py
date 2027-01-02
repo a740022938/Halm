@@ -57,14 +57,14 @@ def _tcp(host: str, port: int, timeout: float = 0.35) -> bool:
     try:
         with socket.create_connection((host, int(port)), timeout=timeout):
             return True
-    except OSError:
+    except OSError:                 # silent-ok: 连不上本身就是一条判据结论，不是错误
         return False
 
 
 def _cfg() -> dict:
     try:
         return json.loads(CONFIG.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError):   # silent-ok: 配置读不到/是坏 json 就按「没配」算，体检照跑
         return {}
 
 
@@ -110,7 +110,7 @@ def check_proxy() -> tuple[dict, str, str]:
             host, _, port = addr.rpartition(":")
             if host and port.isdigit() and _tcp(host, int(port)):
                 wininet = addr
-    except (OSError, ValueError, ImportError):
+    except (OSError, ValueError, ImportError):   # silent-ok: 读注册表要权限/键变了，就当没系统代理
         pass
 
     tun = []
@@ -121,7 +121,7 @@ def check_proxy() -> tuple[dict, str, str]:
             while True:
                 try:
                     sub = winreg.EnumKey(k, i)
-                except OSError:
+                except OSError:      # silent-ok: 枚举到头了（注册表就这么个语义）
                     break
                 i += 1
                 if not sub.isdigit():
@@ -129,12 +129,12 @@ def check_proxy() -> tuple[dict, str, str]:
                 try:
                     with winreg.OpenKey(k, sub) as sk:
                         desc = str(winreg.QueryValueEx(sk, "DriverDesc")[0] or "")
-                except OSError:
+                except OSError:      # silent-ok: 这张网卡没写 DriverDesc，跟「不是 TUN」一个结论
                     continue
                 low = desc.lower()
                 if any(w in low for w in TUN_WORDS) and desc not in tun:
                     tun.append(desc)
-    except (OSError, ImportError):
+    except (OSError, ImportError):   # silent-ok: 读不到网卡清单就说「没看到 TUN」，报错没意义
         pass
 
     if wininet:

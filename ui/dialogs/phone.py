@@ -95,7 +95,7 @@ def show_phone(host) -> None:
         box.setCurrentIndex(hit)
     else:
         box.setCurrentIndex(len(HOUR_CHOICES) - 1)      # 不在几档里 → 停在「自定义…」
-    spin = QSpinBox()
+    spin = QSpinBox(dlg)     # 先给爹：setVisible 时还没爹会闪无名小窗（S9-6 护栏）
     spin.setRange(1, 24 * 365 * 10)
     spin.setSuffix(" 小时")
     spin.setValue(cur or COOKIE_HOURS_DEFAULT)

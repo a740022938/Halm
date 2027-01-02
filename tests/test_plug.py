@@ -126,7 +126,10 @@ chk("名字带空格的 flush 被拦", p5.flush() is False and _warned, _warned)
 print("— 设置页页签 + 保存闸门 —")
 cfg6 = {"mcp": {"servers": {}}, "providers": {}, "ui": {}}
 sd = SettingsDialog(cfg6, None)
-chk("页签数对得上（S7m-2c-13l 起多了「浏览器」；#54 起多了「更新」）", sd.tabs.count() == 6, sd.tabs.count())
+chk("页签数对得上（S7m-2c-13l 起多了「浏览器」；#54 起多了「更新」；#57 起多了「体检」）",
+    sd.tabs.count() == 7, sd.tabs.count())
+chk("倒数第二页是「体检」（#57 与 regress.ps1 共用 core/health.py）",
+    sd.tabs.tabText(5) == "体检", sd.tabs.tabText(5))
 chk("第三页叫 MCP（S9-2 起由「第三方插件应用」改名并收口）", sd.tabs.tabText(2) == "MCP", sd.tabs.tabText(2))
 chk("第三页就是插头面板", sd.tabs.widget(2) is sd.plug_page)
 chk("存储页在最后一个", sd.tabs.tabText(4) == "存储", sd.tabs.tabText(4))

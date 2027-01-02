@@ -39,10 +39,20 @@ def main():
           re.search(r"\[switch\]\$NoSkip", PS1.read_text(encoding="utf-8")) is not None,
           "")
     src = PS1.read_text(encoding="utf-8")
-    for name in ("test_proxy.py", "test_offline.py", "test_see.py", "test_approval.py"):
-        check(f"{name} 有跳过判据", f'$skip["{name}"]' in src, "")
+    # 2027-01-02（#57）：判据从脚本搬进 core\health.py，脚本改问它要「事实行 + 跳过表」。
+    # 于是「有没有跳过判据」这件事要查规则所在的那份文件，查脚本本身是查不到的——
+    # 但「脚本真用了它」这一条仍要在脚本里查，否则哪天有人把这段删了，界面那份也照样绿。
+    health_src = (ROOT / "core" / "health.py").read_text(encoding="utf-8")
+    check("脚本问的是 core.health（不是自己另算一遍）",
+          "-m core.health --json" in src and "ConvertFrom-Json" in src, "")
+    for name in ("test_proxy.py", "test_offline.py", "test_see.py", "test_approval.py",
+                 "test_desk.py"):
+        check(f"{name} 有跳过判据", f'"{name}"' in health_src, "")
     check("理由要能被念出来（不是空字符串占位）",
-          src.count('$skip["') >= 4 and "有代理在听" in src and "播放器" in src, "")
+          health_src.count('skips[f] =') >= 4 and "在接流量" in health_src
+          and "播放器" in health_src, "")
+    check("脚本不再自己探端口 / 灌 Win32 接口（一份判据，不留第二份）",
+          "Test-PortListening" not in src and "Add-Type" not in src, "")
 
     print("\n[实跑] 默认：自检段打印、未命中就照常跑")
     code, out = run_regress([])
@@ -72,8 +82,8 @@ def main():
     check("-Cloud 也退 0（只挑了一个本地脚本，不真烧钱）", code3 == 0, f"code={code3}")
     check("说了云端 key 在不在", "云端：" in out3, "")
     check("说了当前模型端点通不通", "模型端点：" in out3, "")
-    check("端点连不上时能点名 test_restore_live（源码里有这条判据）",
-          '$skip["test_restore_live.py"]' in src and "连不上" in src, "")
+    check("端点连不上时能点名 test_restore_live（判据在 core/health.py 里）",
+          '"test_restore_live.py"' in health_src and "连不上" in health_src, "")
 
     print("\n[守则] 失败后的两条兜底分支不许被删（它们只在出事时才走，平时看不见）")
     # 名单里必须有这三条：它们都点真窗口，前台被抢就会误红（desk 是 2026-12-27 加的，

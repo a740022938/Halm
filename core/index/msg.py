@@ -120,7 +120,7 @@ def _connect() -> sqlite3.Connection:
     except sqlite3.Error:
         try:
             con.close()
-        except sqlite3.Error:
+        except sqlite3.Error:       # silent-ok: 关都关不掉时只能放着——外面正要抛真错误，别再盖一层
             pass
         raise
     return con
