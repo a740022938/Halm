@@ -54,10 +54,15 @@ OFF = [
     ("我这台机器显存还剩多少", "本机"),
     ("本机现在跑的是哪个模型", "本机"),
     ("D盘还有多少空间", "本机"),
+    # 真机误判第一例：原文里没有「本机/这台」，却命中「当前」，被拖去搜了
+    ("你当前的设备是啥", "本机指代"),
+    ("你用什么显卡", "本机指代"),
+    ("你现在这台是什么配置", "本机指代"),
 ]
 for q, why in OFF:
     p = grounding.plan(q)
     chk(f"不查（{why}）：{q[:16]}", p["on"] is False, p)
+chk("问硬件价格仍要查（属于外部事实）", grounding.plan("4060 现在多少钱")["on"] is True)
 
 print("— 抽词：壳来定，不让模型押偏 —")
 q1 = grounding.query_of("Qwen4 是什么时候发布的")
@@ -139,7 +144,10 @@ bad = grounding.block({"on": True, "ok": False, "query": "Qwen4", "why": "一条
 chk("没查到就明写", "没查到" in bad and "一条结果都没有" in bad)
 chk("没查到时禁止编来源", "不许" in bad and "编造" in bad)
 
-print("— 来源：代码拼，模型编不出来 —")
+print("— 来源：代码拼，模型编不出来；它没引用就不挂 —")
+chk("引了编号才附来源", grounding.cited("…发布 [1]，细节 [2][3]。"))
+chk("正文没编号就是不认资料", grounding.cited("这台是 i3-12100F，3060 12G。") is False)
+chk("数字方括号才算编号（[2026] 这种紧贴数字不算）", grounding.cited("年份是[2026]年") is False)
 good = {"ok": True, "items": [{"title": "甲", "url": "https://a.example/1"},
                               {"title": "乙", "url": "https://b.example/2"}]}
 src = grounding.sources(good)
