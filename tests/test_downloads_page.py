@@ -329,6 +329,40 @@ chk("上一件没完时不叠着起第二个", "还在办" in page.tip.text(), p
 page._works.clear()
 freedl.ensure, _wb.open = _real_ensure, _real_open
 
+# ---- 6.6 停下载器：得有一只手动得着的手 ----
+print("— 停下载器：没起时不摆按钮，跑着才给，点了真发 stop —")
+page._paint(snap_down)
+chk("没起的时候不摆「停下载器」", page.stop_btn.isVisibleTo(page) is False)
+page._paint({"ok": True, "why": "", "dir": r"C:\d", "jobs": [], "counts": {},
+             "running": 0, "waiting": 0})
+chk("跑着的时候「停下载器」露出来", page.stop_btn.isVisibleTo(page) is True)
+chk("这颗按钮说明白了停谁", "18787" in page.stop_btn.toolTip(), page.stop_btn.toolTip())
+
+_stop_calls = []
+real_stop = freedl.stop
+freedl.stop = lambda timeout=8.0: (_stop_calls.append(1), (True, ""))[1]
+page._stop_server()
+settle()
+chk("点了真去收后端（走后台，不卡 UI）", len(_stop_calls) == 1, _stop_calls)
+chk("收完说一句", "下载器停了" in page.tip.text(), page.tip.text())
+
+# 有任务在跑：先问一句，问住了就不停
+from ui.widgets import kit as _kit
+_asked = []
+_orig_modal = _kit.exec_modal
+_kit.exec_modal = lambda dlg, size=None: (_asked.append(1), 0)[1]   # 不点 = 先不停
+try:
+    page._paint({"ok": True, "why": "", "dir": r"C:\d",
+                 "jobs": [freedl._job({"id": "r9", "status": "running", "percent": 10.0})],
+                 "counts": {"跑着": 1}, "running": 1, "waiting": 0})
+    page._stop_server()
+    settle()
+    chk("还有在跑的，先问一句", len(_asked) == 1, _asked)
+    chk("问了没答就不停", len(_stop_calls) == 1, _stop_calls)
+finally:
+    _kit.exec_modal = _orig_modal
+freedl.stop = real_stop
+
 # ---- 7. 接线 ----
 print("— 接线：左栏、主窗、布局 —")
 src_side = (ROOT / "ui" / "shell" / "sidebar.py").read_text(encoding="utf-8")

@@ -63,6 +63,22 @@ class TrayMixin:
         self._quitting = True
         self.close()
 
+    def _tell_tray_background(self) -> None:
+        """收进托盘时说一句：程序没关，下载器也在跑。
+
+        S10-11 现场：用户看到「Halm 都关了、下载器还在跑」，其实点的是「系统托盘」——
+        窗口藏了、进程活着，18787 那台后端本来就该活着。不说这一句，这个误解会一直重复。
+        """
+        if self.tray is None:
+            return
+        try:
+            self.tray.showMessage(
+                "Halm 还在后台",
+                "窗口只是收起来了，下载器也跟着在跑。要全关：右键托盘图标 →「退出」。",
+                QSystemTrayIcon.Information, 6000)
+        except Exception:                   # noqa: BLE001 silent-ok: 气泡弹不出来不该影响收窗
+            pass
+
     # ---------- 壳自身更新（#54） ----------
 
     def _check_update_once(self) -> None:

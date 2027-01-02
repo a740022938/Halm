@@ -323,10 +323,10 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
         box.setIcon(QMessageBox.Question)
         box.setWindowTitle("退出 Halm？")
         has_tray = bool(getattr(self, "tray", None))
-        box.setText("要直接退出程序（连同后台进程一起关掉），还是先缩到系统托盘？"
+        box.setText("要直接退出程序（连同下载器、引擎这些后台进程一起关掉），还是先缩到系统托盘？"
                     if has_tray else "要退出程序吗？退出会连同后台引擎一起关掉。")
-        b_quit = box.addButton("退出程序", QMessageBox.ButtonRole.AcceptRole)
-        b_tray = (box.addButton("系统托盘", QMessageBox.ButtonRole.ActionRole)
+        b_quit = box.addButton("退出并关后台", QMessageBox.ButtonRole.AcceptRole)
+        b_tray = (box.addButton("缩到托盘（接着跑）", QMessageBox.ButtonRole.ActionRole)
                   if has_tray else None)
         b_cancel = box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(b_cancel)
@@ -412,6 +412,12 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
                 event.ignore()
                 self._hide_monitor()          # 监视窗跟着走，别留在桌面上空转
                 self.hide()
+                # 「Halm 关了、下载器还在跑」十有八九是这一步：窗口藏了、进程还活着。
+                # 给一条气泡把话说清楚（S10-11），不然用户只能靠猜。
+                try:
+                    self._tell_tray_background()
+                except Exception as e:        # noqa: BLE001  收窗不许被气泡拖住
+                    print(f"[退出] 托盘提示没弹出来（忽略）：{type(e).__name__}: {e}")
                 return
             self._quitting = True
         # 关窗前把右栏宽度落一次：拖完 400ms 内就关掉的话，那次拖动本来会丢

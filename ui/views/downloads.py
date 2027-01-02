@@ -318,6 +318,13 @@ class DownloadsPage(QWidget):
             "（补齐 YouTube 需要能连 GitHub，见「高级」里的代理）")
         self.web_btn.clicked.connect(self._open_web)
         head.addWidget(self.web_btn)
+        # 「Halm 关了下载器还在跑」的另一半是「我想关它却只能关整个 Halm」（S10-11）。
+        # 这颗按钮就是那只手：后端是自己拉起的独立进程，得有处点名让它退。
+        self.stop_btn = kit.button("停下载器", "ghost")
+        self.stop_btn.setToolTip("把后台的下载器关掉（18787 那只独立进程）；再点「起下载器」就能叫回来")
+        self.stop_btn.setVisible(False)
+        self.stop_btn.clicked.connect(self._stop_server)
+        head.addWidget(self.stop_btn)
         self.ref_btn = kit.button("刷新", "ghost")
         self.ref_btn.clicked.connect(self.refresh)
         head.addWidget(self.ref_btn)
@@ -612,6 +619,33 @@ class DownloadsPage(QWidget):
         self.web_btn.setText("组件 · 内核…")
         self._say(str(r))
 
+    def _stop_server(self) -> None:
+        """把后台那只下载器关掉（先问一句，尤其还有任务在跑的时候）。"""
+        running = int(self._snap.get("running") or 0)
+        waiting = int(self._snap.get("waiting") or 0)
+        if running or waiting:
+            from PySide6.QtWidgets import QMessageBox
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Warning)
+            box.setWindowTitle("停掉下载器？")
+            box.setText(f"现在还有 {running} 条在跑、{waiting} 条排队。"
+                        "停了它们会停在半截，下次点「开始下」会接着来。要停吗？")
+            yes = box.addButton("停掉", QMessageBox.ButtonRole.AcceptRole)
+            box.addButton("先不停", QMessageBox.ButtonRole.RejectRole)
+            kit.exec_modal(box)
+            if box.clickedButton() is not yes:
+                return
+        self.stop_btn.setEnabled(False)
+        self.stop_btn.setText("停…")
+        # stop() 里要等 8 秒上限的优雅退出，UI 线程不许等（S10-9）
+        self._bg(lambda: freedl.stop(), self._after_stop)
+
+    def _after_stop(self, ok: bool, r) -> None:
+        self.stop_btn.setEnabled(True)
+        self.stop_btn.setText("停下载器")
+        self._say("下载器停了。" if ok else f"没停掉：{r or '端口还被占着'}")
+        self.poll.poke()
+
     def _pick_dir(self) -> None:
         start = self._dir or self._snap.get("dir") or ""
         got = QFileDialog.getExistingDirectory(self, "下到哪个文件夹", start)
@@ -674,6 +708,7 @@ class DownloadsPage(QWidget):
             self.head.setProperty("state", "ok" if ok else "bad")
             _repolish(self.head)
         self.boot_btn.setVisible(not ok)
+        self.stop_btn.setVisible(bool(ok))      # 没起的时候没什么可停的，别摆一颗死按钮
         if not self._dir:
             self.where.setText(snap.get("dir") or "")
         self._sync_rows(snap.get("jobs") or [])

@@ -222,15 +222,36 @@ def ensure(timeout: float = 40.0) -> tuple[bool, str]:
                    f"或者它自己报错——看日志：{LOG}")
 
 
+def _kill_pid(pid: int) -> bool:
+    """按 pid 硬收（只在 ping 已经确认「端口上那一台自称 FreeDL」之后才用）。"""
+    try:
+        if os.name == "nt":
+            r = subprocess.run(["taskkill", "/PID", str(int(pid)), "/F"],
+                               capture_output=True, timeout=10,
+                               creationflags=0x08000000)      # 不弹黑框
+            return r.returncode == 0
+        os.kill(int(pid), 15)
+        return True
+    except Exception:                       # noqa: BLE001 silent-ok: 收不掉就让上层如实报
+        return False
+
+
 def stop(timeout: float = 8.0) -> tuple[bool, str]:
-    """退出壳时把下载器后端收掉（S10-6）。
+    """退出壳时把下载器后端收掉（S10-6 / S10-11）。
 
     它是 `CREATE_NO_WINDOW` 起的**独立进程**，壳退出不会带走它——用户视角就是
     「Halm 都关了，下载器还在跑，浏览器里那张 127.0.0.1:18787 还活着，端口也被占着」。
-    先走 `/api/quit` 让它自己收工（它会顺手带走 POT 子进程、把活跃任务标停），
-    优雅这条路走不通，再拿自己手里的 Popen 硬杀；两者都没有（不是我们起的）就不碰。
+    先走 `/api/quit` 让它自己收工（它会顺手带走 POT 子进程、把活跃任务标停）；
+    优雅这条路走不通，再硬收。
+
+    **不再只认「我自己起的」**（S10-11）：端口上那一台只要自报 `app=FreeDL`，就是
+    本产品的组件——可能是上一版 Halm 起的、也可能是别的拷贝起的。`_PROC` 里没账
+    就不碰，等于让它在 18787 上永远占着，用户根本没办法从界面里关掉它。所以顺序是：
+    有账 → terminate/kill；没账 → 问 ping 要 pid → taskkill。**ping 认不出是 FreeDL
+    就一律不动**，那不归我们管。
     """
-    if not ping(timeout=1.0):
+    info = ping(timeout=1.0)
+    if not info:
         _PROC["p"] = None
         return True, ""
     try:
@@ -251,8 +272,12 @@ def stop(timeout: float = 8.0) -> tuple[bool, str]:
                 p.wait(timeout=3)
                 _PROC["p"] = None
                 return True, f"优雅退出超时，已 {how}"
-            except Exception:               # noqa: BLE001 换下一种更硬的收法
+            except Exception:               # noqa: BLE001 silent-ok: 换下一种更硬的收法，收不掉由末尾如实报
                 continue
+    pid = info.get("pid")
+    if pid and _kill_pid(pid) and not ping(timeout=1.0):
+        _PROC["p"] = None
+        return True, f"优雅退出超时，已按 pid {pid} 硬收"
     return False, f"{timeout:.0f} 秒没收掉，端口 {PORT} 仍被占着"
 
 
@@ -445,7 +470,7 @@ def download_dir() -> str:
         pass
     try:
         return os.path.join(os.path.expanduser("~"), "Downloads", "FreeDL")
-    except Exception:                       # noqa: BLE001
+    except Exception:                       # noqa: BLE001 silent-ok: 连家目录都问不到就只剩空串
         return ""
 
 

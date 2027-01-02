@@ -38,9 +38,13 @@ PASS = FAIL = 0
 class _FakeTray:
     def __init__(self):
         self.hidden = False
+        self.msgs = []
 
     def hide(self):
         self.hidden = True
+
+    def showMessage(self, title, body, icon=None, msec=0):
+        self.msgs.append((title, body))
 
 
 def ok(cond, what):
@@ -100,6 +104,10 @@ def main() -> int:
     ok(not ev.isAccepted(), "托盘 → 事件被忽略")
     ok(not getattr(w, "_quitting", False), "托盘 → 不置退出标记")
     ok(w.isHidden(), "托盘 → 窗口藏起来")
+    # S10-11：「Halm 关了、下载器还在跑」十有八九就是走了这一格——得有一条话说清
+    ok(bool(w.tray.msgs), "托起时给一条气泡说明（（不然用户以为关了）")
+    _body = w.tray.msgs[-1][1] if w.tray.msgs else ""
+    ok("下载器" in _body and "退出" in _body, f"气泡说清「下载器还在、要全关去托盘退出」（{_body}）")
 
     print("— 退出程序：置 _quitting 走收口 —")
     w.show()                                       # 上一分支藏了窗，恢复可见
