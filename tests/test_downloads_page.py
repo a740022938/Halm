@@ -66,6 +66,21 @@ freedl.open_path = lambda p="": (CALLS.append(("open", p)), {"ok": True})[1]
 freedl.ensure = lambda timeout=40.0: (True, "")
 
 
+def settle(ms: int = 4000) -> None:
+    """等页面自己的后台活儿跑完（S10-9 后动作都在 `_Work` 线程里）。
+
+    UI 线程只画、联网全在后台——所以断言前得把事件泵起来，等线程回来。
+    """
+    import time
+    t0 = time.time()
+    while time.time() - t0 < ms / 1000.0:
+        app.processEvents()
+        if not page._works:
+            break
+        QTest.qWait(10)
+    app.processEvents()
+
+
 # ---- 1. 客户端口径 ----
 print("— 客户端口径：大小、速度、时间 —")
 chk("0 字节念得出来", freedl.human_size(0) == "0 B", freedl.human_size(0))
@@ -218,8 +233,10 @@ chk("队列里没了的行跟着删", sorted(page._rows) == ["p1", "r1"], sorted
 
 # 动作能落到客户端上
 page._row_act("r1", "pause")
+settle()
 chk("暂停真的发出去了", ("action", "r1", "pause") in CALLS, CALLS[-1:])
 page._row_act("d1", "open")     # d1 已经不在快照里 → 打开目录（兜底）
+settle()
 chk("打开动作有兜底不炸", CALLS[-1][0] == "open", CALLS[-1])
 
 # ---- 5. 入口：空链接/没起/正常 ----
@@ -245,6 +262,7 @@ page.quality.setCurrentIndex(2)       # 720p（音频模式下不该传）
 page.links.setPlainText("https://a/1\nhttps://a/2")
 adds_before = len([c for c in CALLS if c[0] == "add"])
 page._submit()
+settle()
 adds = [c for c in CALLS if c[0] == "add"]
 chk("两条链接一次交给下载器", len(adds) == adds_before + 1 and len(adds[-1][1]) == 2, adds[-1])
 chk("音频模式不传清晰度", "quality" not in adds[-1][2], adds[-1][2])
@@ -256,20 +274,60 @@ chk("回执说清进了几条", "进了 1 条" in page.tip.text(), page.tip.text
 page.mode.setCurrentIndex(0)          # 回到视频
 page.links.setPlainText("https://a/3")
 page._submit()
+settle()
 adds = [c for c in CALLS if c[0] == "add"]
 chk("视频模式才传清晰度", adds[-1][2].get("quality") == "720", adds[-1][2])
 
 page._clear_done()
+settle()
 chk("「清已结束」真的调了整清", ("clear",) in CALLS, CALLS[-1:])
 chk("清完报清了几条", "清掉了 2 条" in page.tip.text(), page.tip.text())
 
 # ---- 6. 历史 ----
 print("— 历史：时间 + 名字，细节进 tooltip —")
+settle()
 chk("历史条目都上来了", page.hist.count() == 2, page.hist.count())
 it0 = page.hist.item(0)
 chk("条目摆着时间与名字", "2026-12-28 07:56" in it0.text() and "Qwen3" in it0.text(), it0.text())
 chk("完整路径留在 tooltip", "E:\\AI" in it0.toolTip(), it0.toolTip())
 chk("数得出来几条", page.hist_note.text() == "2 条", page.hist_note.text())
+
+# ---- 6.5 点「组件 · 内核…」不许卡 UI ----
+print("— 组件入口：起后端在后台，UI 线程一秒都不等 —")
+import time as _t
+import webbrowser as _wb
+
+_real_ensure, _real_open = freedl.ensure, _wb.open
+opened = []
+
+
+def _slow_ensure(timeout=40.0):
+    _t.sleep(1.2)                     # 冒充「起后端要十几秒」
+    return True, ""
+
+
+freedl.ensure = _slow_ensure
+_wb.open = lambda u, **k: opened.append(u)
+page.web_btn.setEnabled(True)
+_t0 = _t.time()
+QTest.mouseClick(page.web_btn, Qt.LeftButton)
+_cost = _t.time() - _t0
+chk("点它 0.5 秒内就返回（不假死）", _cost < 0.5, f"{_cost:.3f}s")
+chk("当场变「开…」并禁用（人知道在办）",
+    not page.web_btn.isEnabled() and page.web_btn.text() == "开…", page.web_btn.text())
+chk("没跑完不许开浏览器", opened == [], opened)
+settle()
+chk("跑完才真开原生页", opened and opened[-1].startswith("http://127.0.0.1"),
+    opened[-1:] or "空")
+chk("开完按钮复原", page.web_btn.isEnabled() and page.web_btn.text().startswith("组件"),
+    page.web_btn.text())
+
+page.web_btn.setEnabled(True)
+page._works.append(object())          # 冒充「上一件还在办」
+page._open_web()
+chk("上一件没完时不叠着起第二个", "还在办" in page.tip.text(), page.tip.text())
+page._works.clear()
+freedl.ensure, _wb.open = _real_ensure, _real_open
 
 # ---- 7. 接线 ----
 print("— 接线：左栏、主窗、布局 —")

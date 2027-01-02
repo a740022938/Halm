@@ -112,6 +112,30 @@ class _Boot(QThread):
         self.done.emit(bool(ok), why or "")
 
 
+class _Work(QThread):
+    """一次会等网络/扫盘的活儿，扔到别的线程去跑。
+
+    S10-9 现场：点一下「组件 · 内核…」之后窗口标题就变成「Halm · 下载 (未响应)」——
+    `ensure()` 起后端最长 40 秒、`/api/config` 4 秒、`/api/open` 20 秒，这些要是压在
+    UI 线程上，整页跟着假死。规矩：**UI 线程只画，一秒都不等 HTTP**。
+
+    `work` 自己返回 `(ok, payload)`；任何异常一律折成 `(False, "类型: 消息")`。
+    """
+
+    done = Signal(bool, object)
+
+    def __init__(self, work, parent=None):
+        super().__init__(parent)
+        self._work = work
+
+    def run(self) -> None:
+        try:
+            ok, payload = self._work()
+        except Exception as e:                  # noqa: BLE001
+            ok, payload = False, f"{type(e).__name__}: {e}"
+        self.done.emit(bool(ok), payload)
+
+
 def _tiny(text: str, tip: str = "") -> QPushButton:
     """行内小按钮：借 `jobAct` 那套 QSS，高度/最小宽跟任务面板对齐。"""
     b = QPushButton(text)
@@ -261,6 +285,7 @@ class DownloadsPage(QWidget):
         self._rows: dict = {}
         self._dir = ""              # 人手动换过才非空（不动就用 FreeDL 自己的配置）
         self._boot: _Boot | None = None
+        self._works: list = []      # 在跑的 _Work，留引用免得被回收
 
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 12, 16, 10)
@@ -427,6 +452,19 @@ class DownloadsPage(QWidget):
     def refresh(self) -> None:
         self.poll.poke()
 
+    def _bg(self, work, on_done) -> _Work:
+        """扔后台跑 `work`，跑完回 UI 线程调 `on_done(ok, payload)`。"""
+        t = _Work(work, self)
+        t.done.connect(on_done)
+        self._works.append(t)
+
+        def _bye() -> None:                 # 跑完就松引用；父窗口关了也一样
+            if t in self._works:
+                self._works.remove(t)
+        t.finished.connect(_bye)
+        t.start()
+        return t
+
     def _boot_up(self) -> None:
         if self._boot is not None and self._boot.isRunning():
             return
@@ -460,13 +498,15 @@ class DownloadsPage(QWidget):
         if self._dir:
             opts["dir"] = self._dir
         self.go.setEnabled(False)
-        try:
-            r = freedl.add(urls, opts)
-        except Exception as e:                  # noqa: BLE001
-            self.go.setEnabled(True)
-            self._say(f"没排上：{type(e).__name__}: {e}")
-            return
+        self.go.setText("排…")
+        self._bg(lambda: (True, freedl.add(urls, opts)), self._on_added)
+
+    def _on_added(self, ok: bool, r) -> None:
         self.go.setEnabled(True)
+        self.go.setText("开始下")
+        if not ok:
+            self._say(f"没排上：{r}")
+            return
         if not r.get("ok"):
             self._say("没排上：" + str(r.get("error") or "下载器没给回执"))
             return
@@ -485,31 +525,36 @@ class DownloadsPage(QWidget):
 
     def _row_act(self, jid: str, verb: str) -> None:
         j = next((x for x in self._snap.get("jobs") or [] if x["id"] == jid), None)
-        try:
-            if verb == "retry":
-                if not j:
-                    self._say("这条已经不在队列里了。")
-                    return
-                opts = {"skip_done": False}
-                if j.get("url"):
-                    freedl.add([j["url"]], opts)
-                    self._say("重新进队了。")
-            elif verb == "open":
-                target = os.path.dirname(j["file"]) if (j and j.get("file")) else ""
-                freedl.open_path(target or self._dir or self._snap.get("dir") or "")
-            else:
-                r = freedl.action(jid, verb)
-                if not r.get("ok"):
-                    self._say("没成：" + str(r.get("error") or "下载器没给回执"))
-        except Exception as e:                  # noqa: BLE001
-            self._say(f"没成：{type(e).__name__}: {e}")
+        if verb == "retry":
+            if not j:
+                self._say("这条已经不在队列里了。")
+                return
+            url = (j.get("url") or "").strip()
+            if not url:
+                self._say("这条没留下链接，重试不了。")
+                return
+            self._bg(lambda: (True, freedl.add([url], {"skip_done": False})),
+                     lambda ok, r: self._say("重新进队了。" if ok else f"没成：{r}"))
+        elif verb == "open":
+            target = os.path.dirname(j["file"]) if (j and j.get("file")) else ""
+            self._do_path(target)
+        else:
+            self._bg(lambda: (True, freedl.action(jid, verb)), self._after_act)
+        self.refresh()
+
+    def _after_act(self, ok: bool, r) -> None:
+        if not ok:
+            self._say(f"没成：{r}")
+        elif not r.get("ok"):
+            self._say("没成：" + str(r.get("error") or "下载器没给回执"))
         self.refresh()
 
     def _clear_done(self) -> None:
-        try:
-            r = freedl.clear_done()
-        except Exception as e:                  # noqa: BLE001
-            self._say(f"没清成：{type(e).__name__}: {e}")
+        self._bg(lambda: (True, freedl.clear_done()), self._after_clear)
+
+    def _after_clear(self, ok: bool, r) -> None:
+        if not ok:
+            self._say(f"没清成：{r}")
             return
         if not r.get("ok"):
             self._say("没清成：" + str(r.get("error") or "下载器没给回执"))
@@ -517,15 +562,20 @@ class DownloadsPage(QWidget):
         self._say(f"清掉了 {r.get('removed', 0)} 条已结束的。")
         self.refresh()
 
+    def _do_path(self, path: str = "") -> None:
+        """在资源管理器里打开某个下载目录（`/api/open` 最长 20 秒，必须后台）。"""
+        want = (path or "").strip() or self._dir or self._snap.get("dir") or ""
+
+        def work():
+            target = want or freedl.download_dir()      # 空就到后台去问，别在 UI 线程问
+            if not target:
+                return False, "不知道下载落到哪儿：FreeDL 的配置里没写 download_dir。"
+            return True, freedl.open_path(target)
+
+        self._bg(work, lambda ok, r: None if ok else self._say(f"打不开：{r}"))
+
     def _open_dir(self) -> None:
-        path = self._dir or self._snap.get("dir") or freedl.download_dir()
-        if not path:
-            self._say("不知道下载落到哪儿：FreeDL 的 config.json 里没写 download_dir。")
-            return
-        try:
-            freedl.open_path(path)
-        except Exception as e:                  # noqa: BLE001
-            self._say(f"打不开：{type(e).__name__}: {e}")
+        self._do_path("")
 
     def _open_web(self) -> None:
         """打开 FreeDL 原生页（升级内核 / YouTube 组件都在那一页）。
@@ -533,20 +583,37 @@ class DownloadsPage(QWidget):
         壳自己不给这两个动作另做一套界面：它们一个要拉几十上百 MB、一个只管内核版本，
         都属于「偶尔动一次」的运维口；原页面已经写好了确认框、进度与失败原因，
         再抄一遍只会两边不同步。
+
+        **`ensure()` 和 `webbrowser.open()` 都在后台线程**——S10-9 现场就是在这卡出
+        「(未响应)」的：起后端最长 40 秒，压在 UI 线程上整页假死。
         """
-        try:
-            ok, why = freedl.ensure(timeout=40)
+        if self._works:
+            self._say("上一件还在办，等它完了再点。")
+            return
+        self.web_btn.setEnabled(False)
+        self.web_btn.setText("开…")
+        self._say("正在确认下载器…起来了就给你开原生页。")
+
+        def work():
+            ok, why = freedl.ensure(timeout=60)
             if not ok:
-                self._say(f"下载器没起来：{why}")
-                return
+                return False, f"下载器没起来：{why}"
             import webbrowser
-            webbrowser.open(freedl.BASE + "/")
-            self._say("已经在浏览器里打开 FreeDL 原生页：右上角有「升级内核」与「YouTube 组件」。")
-        except Exception as e:                  # noqa: BLE001
-            self._say(f"打不开原生页：{type(e).__name__}: {e}")
+            try:
+                webbrowser.open(freedl.BASE + "/")
+            except Exception as e:                  # noqa: BLE001
+                return False, f"浏览器没打开：{type(e).__name__}: {e}"
+            return True, "已经在浏览器里打开 FreeDL 原生页：右上角有「升级内核」与「YouTube 组件」。"
+
+        self._bg(work, self._after_web)
+
+    def _after_web(self, ok: bool, r) -> None:
+        self.web_btn.setEnabled(True)
+        self.web_btn.setText("组件 · 内核…")
+        self._say(str(r))
 
     def _pick_dir(self) -> None:
-        start = self._dir or self._snap.get("dir") or freedl.download_dir() or ""
+        start = self._dir or self._snap.get("dir") or ""
         got = QFileDialog.getExistingDirectory(self, "下到哪个文件夹", start)
         if got:
             self._dir = got
@@ -559,10 +626,13 @@ class DownloadsPage(QWidget):
     # ---------- 历史 ----------
 
     def load_history(self) -> None:
-        try:
-            rows = freedl.history()
-        except Exception:                       # noqa: BLE001
+        """拉历史。`/api/history` 也要联网——后台拉，回来再摆。"""
+        self._bg(lambda: (True, freedl.history()), self._paint_hist)
+
+    def _paint_hist(self, ok: bool, rows) -> None:
+        if not ok:
             rows = []
+        rows = rows or []
         self.hist.clear()
         for h in rows[:200]:
             # 只摆「时间 + 名字」：370px 宽的栏里塞三截一定被裁成半句话，
@@ -580,10 +650,7 @@ class DownloadsPage(QWidget):
         if not path:
             self._say("这条记录没留下文件路径。")
             return
-        try:
-            freedl.open_path(os.path.dirname(path))
-        except Exception as e:                  # noqa: BLE001
-            self._say(f"打不开：{type(e).__name__}: {e}")
+        self._do_path(os.path.dirname(path))
 
     # ---------- 画 ----------
 
