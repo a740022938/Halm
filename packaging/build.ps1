@@ -33,10 +33,16 @@
 .PARAMETER Engines
     把现役引擎目录用 junction 接到产物里（默认接：本机测试期省掉一次冷装）。
     用 `-Engines None` 可以只打包不带引擎，模拟「只装了壳」的新机器。
+
+.PARAMETER YouTubeCore
+    下载内核里连 YouTube 那套（pot 43.7 MB + deno 96.5 MB）一起带上。
+    默认不带：它只决定 YouTube 能不能下到正片，不是「能下东西」的前提；
+    要下 YouTube 的人本来就得自己有代理，界面上的「🧩 YouTube 组件」按需补即可。
 #>
 param(
     [switch]$NoSmoke,
-    [string]$Engines = "link"
+    [string]$Engines = "link",
+    [switch]$YouTubeCore
 )
 
 $ErrorActionPreference = "Stop"
@@ -263,12 +269,17 @@ if ($Engines -eq "link") {
     Write-Host "按参数不接引擎（模拟只装壳的新机器）"
 }
 
-Step "带下载内核（yt-dlp / ffmpeg / pot / deno）"
+Step "带下载内核（yt-dlp / ffmpeg）"
 # 「装了壳却下不了东西」就是这么来的：`engines\freedl\tools` 在源码态是个 junction
 # 指向作者机器的 `D:\Halm\engines\freedl`，打进压缩包就只剩一个指不到的链接，
 # 到虚拟机里 yt-dlp.exe / ffmpeg 一个都没有 → 界面上点下载直接失败（用户 2027-01-02 报的）。
 # 所以不接引擎（干净壳）时，把内核**真文件**铺进来；接了引擎（junction）时跳过——
 # 往 junction 里 robocopy 等于往作者仓库里写。
+#
+# S10-5：YouTube 那套（pot 43.7 MB + deno 96.5 MB）默认**不带**——它不是「能下东西」的
+# 前提，只决定 YouTube 能不能下到正片（缺了只出 storyboard）。带上去等于让所有人先背
+# 140 MB，而真要下 YouTube 的人本来就得自己有代理。所以默认只铺 yt-dlp + ffmpeg，
+# 谁要谁在 FreeDL 页点「🧩 YouTube 组件」按需补，或用 `-YouTubeCore` 打自用包。
 if ($Engines -eq "link") {
     Write-Host "已 junction 到现役引擎目录，内核跟着那边走，不再复制"
 } else {
@@ -276,13 +287,18 @@ if ($Engines -eq "link") {
     $CoreDst = Join-Path $Dist "engines\freedl\tools"
     if (-not (Test-Path -LiteralPath $CoreSrc)) { throw "找不到下载内核源：$CoreSrc" }
     New-Item -ItemType Directory -Path $CoreDst -Force | Out-Null
-    & robocopy $CoreSrc $CoreDst /E /NFL /NDL /NJH /NJS /NP /XF "*.log" /R:1 /W:1 | Out-Null
+    $coreArgs = @($CoreSrc, $CoreDst, "/E", "/NFL", "/NDL", "/NJH", "/NJS", "/NP",
+                  "/XF", "*.log", "/R:1", "/W:1")
+    if (-not $YouTubeCore) { $coreArgs += @("/XD", "pot", "deno") }
+    & robocopy @coreArgs | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "铺下载内核失败（robocopy exit $LASTEXITCODE）" }
     $coreMust = @("yt-dlp.exe", "ffmpeg\bin\ffmpeg.exe")
+    if ($YouTubeCore) { $coreMust += @("pot\bgutil-pot.exe", "deno\deno.exe") }
     $coreMiss = @($coreMust | Where-Object { -not (Test-Path -LiteralPath (Join-Path $CoreDst $_)) })
     if ($coreMiss.Count -gt 0) { throw ("下载内核缺件：" + ($coreMiss -join ", ")) }
     $coreSize = (Get-ChildItem -LiteralPath $CoreDst -Recurse -File | Measure-Object -Property Length -Sum).Sum
-    Write-Host ("已带下载内核：{0:N1} MB（yt-dlp + ffmpeg + pot + deno）" -f ($coreSize / 1MB))
+    $what = if ($YouTubeCore) { "yt-dlp + ffmpeg + pot + deno" } else { "yt-dlp + ffmpeg（YouTube 组件按需补）" }
+    Write-Host ("已带下载内核：{0:N1} MB（{1}）" -f ($coreSize / 1MB), $what)
 }
 
 Step "瘦身（剔用不上的部件）"

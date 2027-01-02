@@ -136,9 +136,13 @@ chk("build.ps1 有「带下载内核」这一步", "带下载内核" in build)
 chk("内核缺件会抛错（yt-dlp + ffmpeg 两条必检）",
     '"yt-dlp.exe"' in build and r'"ffmpeg\bin\ffmpeg.exe"' in build)
 chk("内核是真拷贝，不是 junction",
-    "robocopy $CoreSrc $CoreDst" in build)
+    "robocopy @coreArgs" in build or "robocopy $CoreSrc $CoreDst" in build)
 chk("接引擎（junction）时跳过内核复制，不往作者仓库里写",
     '$Engines -eq "link"' in build)
+chk("默认不带 YouTube 那套（pot/deno 140 MB，按需补）",
+    '$YouTubeCore' in build and '/XD", "pot", "deno' in build)
+chk("带不带 YouTube 内核都能选（-YouTubeCore 开关）",
+    "[switch]$YouTubeCore" in build)
 chk("不再借现役下载器配置",
     "$FdCfg" not in build and "hf_dir ->" not in build)
 chk("出厂下载器配置从 DEFAULT_CFG 现拼",
