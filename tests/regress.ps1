@@ -100,10 +100,10 @@ $cloudScripts = @(
 $skip = @{}          # 文件名 -> 跳过理由
 $envNotes = @()      # 自检看到的事实，照实打印
 
-function Test-PortListening([int]$Port) {
+function Test-PortListening([int]$Port, [string]$HostName = "127.0.0.1") {
     $c = New-Object System.Net.Sockets.TcpClient
     try {
-        $c.Connect("127.0.0.1", $Port)
+        $c.Connect($HostName, $Port)
         return $true
     } catch {
         return $false
@@ -120,6 +120,25 @@ foreach ($port in @(7897, 7890, 10808, 8889)) {
 $proxyEnv = @($env:HTTP_PROXY, $env:HTTPS_PROXY, $env:ALL_PROXY) |
     Where-Object { $_ -and "$_".Trim() } | Select-Object -First 1
 
+# 系统代理（WinINET）：ProxyEnable=1 且那个地址真在听，就等于「有代理在接流量」。
+# 2027-01-02 补的盲区：手机 Shadowrocket 共享 192.168.31.128:1082，ProxyEnable=1，
+# 可上面四个本地端口、三个环境变量、下面的 TUN 网卡三路全探不到——自检照样说
+# 「未在听」，test_proxy / test_offline 却双双红了（实测这两条红跟代码无关）。
+# 系统代理不是本机端口，得单独问一次注册表。
+$sysProxy = ""
+try {
+    $ieSet = Get-ItemProperty -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings" -ErrorAction Stop
+    if ([int]$ieSet.ProxyEnable -eq 1 -and "$($ieSet.ProxyServer)".Trim()) {
+        $addr = ("$($ieSet.ProxyServer)" -split ";")[0].Trim()      # 可能是 http=h:p;https=h:p
+        if ($addr -match "=") { $addr = ($addr -split "=", 2)[1].Trim() }
+        if ($addr -match "^(?<h>[^:\s]+):(?<p>\d+)$") {
+            $ph = $Matches.h
+            $pp = [int]$Matches.p
+            if (Test-PortListening $pp $ph) { $sysProxy = "$ph`:$pp" }
+        }
+    }
+} catch { }
+
 # TUN 型代理（Clash Meta / mihomo / WireGuard）：端口不一定在听、系统代理也可能是关的，
 # 但流量照样被隧道接走——上面四个端口和三个环境变量全都探不到它。
 # 实测 2026-12-27：Meta Tunnel 在、7897 没听、ProxyEnable=0，test_proxy 的
@@ -135,7 +154,12 @@ try {
         ForEach-Object { $_.Name })
 } catch { }
 
-if ($proxyHit) {
+if ($sysProxy) {
+    $envNotes += "本机代理：系统代理（WinINET）开着并在听 → $sysProxy"
+    $skip["test_proxy.py"] = "系统代理 $sysProxy 在接流量，它拿本地死端口当「死代理」样本，会被真代理接走"
+    $skip["test_offline.py"] = "系统代理 $sysProxy 在接流量，.invalid 域名会被代理接走、回 502 而不是 DNS 失败"
+    $skip["test_netdiag.py"] = "系统代理 $sysProxy 在接流量，它拿 .invalid 域名验「解析失败」，域名被接走就不算解析失败"
+} elseif ($proxyHit) {
     $envNotes += "本机代理：$proxyHit"
     $skip["test_proxy.py"] = "本机有代理在听（$proxyHit），它把 7897 当「死代理」样本，会被真代理接走"
     $skip["test_offline.py"] = "本机有代理在听（$proxyHit），.invalid 域名会被代理接走、回 502 而不是 DNS 失败"

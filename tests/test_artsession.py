@@ -111,8 +111,10 @@ ident = _local_identity()
 text = SYSTEM_TMPL.format(work_dir="W", max_steps=8, art_dir="A\\art", access="完全",
                           access_hint="", memory="", pending="",
                           host=ident["host"], user=ident["user"],
-                          home=ident["home"], os=ident["os"], engine=ident["engine"])
+                          home=ident["home"], os=ident["os"], engine=ident["engine"],
+                          facts="")           # facts 槽是 S10-14 本机实况加的，这里给空
 ok("这次会话的产物目录：A\\art" in text, "模板里带上了产物目录这一行")
+ok("{facts}" not in text, "facts 槽（本机实况）确实被消费掉了，没在正文里留占位符")
 ok("删掉这个会话" in text, "顺手说清了「删会话会连文件一起删」")
 ok(ident["user"] in text and ident["home"] in text and "当前用户" in text,
    "模板带上了真实主机名 / 用户 / 用户目录，拼路径不用猜")

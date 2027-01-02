@@ -207,4 +207,9 @@ app.processEvents()
 config.CONFIG_DIR, config.CONFIG_FILE, config.DATA_DIR = REAL
 print(f"\n{PASS}/{PASS + FAIL} 通过，{FAIL} 失败")
 shutil.rmtree(TMP, ignore_errors=True)
-sys.exit(1 if FAIL else 0)
+# 收尾必须绕开解释器析构：这条测试建过真窗口，正常 exit 会在 Qt 收尾时崩成
+# 0xC0000409（实测 2026-01-02 全量回归：36/36 全绿但退出码 -1073740791，
+# 被回归记成红灯）。先冲缓冲再 os._exit，跟 test_engine_center / test_launchers 一个路子。
+sys.stdout.flush()
+sys.stderr.flush()
+os._exit(1 if FAIL else 0)
