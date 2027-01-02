@@ -11,7 +11,8 @@ system prompt：当前后端与模型、这家后端配过哪些模型、一行�
 三条设计约束：
 1. **不许压在这一轮的请求路径上**：硬件要跑 PowerShell（一两秒），首轮只起后台线程，
    这一轮先用提示语，下一轮就有真值。
-2. **不许每轮现刷**：`TTL` 内一直用缓存；常驻段每轮都变会毁掉 KV 缓存。
+2. **「你在用什么」每轮现算，只有硬件走 TTL**：换了服务商/模型，下一句就得以新的为准；
+   拿 15 分钟前的旧账答「你跑着什么模型」，等于换个地方继续骗人。
 3. **不许挂了就炸**：任何一段采不到都降级写「读不到」，绝不让拼提示词失败。
 
 本文件不得 import core.agent（会成环）。
@@ -19,50 +20,59 @@ system prompt：当前后端与模型、这家后端配过哪些模型、一行�
 import threading
 import time
 
-TTL = 900.0                     # 15 分钟刷一次：硬件与后端配置都不是每轮会变的东西
+TTL = 900.0                     # 15 分钟刷一次：只有「硬件」走缓存，「你在用什么」每轮现算
 MAX_MODELS = 6                  # 「这家配过哪些模型」只列前几个，多了是噪音
-READY_HINT = ("本机实况（系统常驻）：正在采集，这一轮先别下与本机有关的结论；"
-              "下一轮就有准数。")
+HW_PENDING = ("- 硬件：正在采集（下一轮就有准数；现在就要用 system_report）")
 
 _lock = threading.Lock()
-_state = {"text": "", "at": 0.0, "busy": False}
+_state = {"tail": "", "at": 0.0, "busy": False}
 
 
 def block(cfg: dict = None) -> str:
-    """常驻段。命中缓存直接回；过期就在后台重采，这一轮先用旧的。"""
+    """常驻段 = 现算的「你在用什么」+ 缓存的「这台机器什么样」。
+
+    两段分开是这一刀的重点：**头部每次现算**（换了服务商 / 模型必须立刻反映，
+    不能拿 15 分钟前的旧账去答「你跑着什么模型」），只有硬件那几行走 TTL 缓存
+    （它要跑 PowerShell，且不会每轮变）。
+    """
     now = time.time()
     with _lock:
-        fresh = _state["text"] and (now - _state["at"] <= TTL)
+        fresh = _state["tail"] and (now - _state["at"] <= TTL)
         if not fresh and not _state["busy"]:
             _state["busy"] = True
-            threading.Thread(target=_run, args=(cfg,), daemon=True,
-                             name="localfacts").start()
-        got = _state["text"]
-    return got or READY_HINT
+            threading.Thread(target=_run, daemon=True, name="localfacts").start()
+        tail = _state["tail"]
+    return _render(_head(cfg), tail or HW_PENDING)
 
 
 def reset() -> None:
     """清缓存（测试用；将来「设置里点刷新」也走它）。"""
     with _lock:
-        _state.update({"text": "", "at": 0.0, "busy": False})
+        _state.update({"tail": "", "at": 0.0, "busy": False})
 
 
-def _run(cfg: dict) -> None:
+def _run() -> None:
+    """后台采硬件。只采硬件——头部是现算的，不走这儿。"""
     try:
-        text = _build(cfg)
+        tail = _tail_now()
     except Exception as e:                                # noqa: BLE001
         from core.infra.logging import log
         log(f"本机实况采集失败（{type(e).__name__}: {e}），这一段先不带")
-        text = ""
+        tail = ""
     with _lock:
-        if text:
-            _state["text"] = text
+        if tail:
+            _state["tail"] = tail
             _state["at"] = time.time()
         _state["busy"] = False
 
 
-def _build(cfg: dict = None) -> str:
-    """拼那三五句。采到什么写什么，采不到就明说读不到。"""
+def _render(head: str, tail: str) -> str:
+    body = "\n".join(x for x in (head, tail) if x)
+    return "本机实况（系统常驻；这些不用翻目录、不用搜、更不许猜）：\n" + body
+
+
+def _head(cfg: dict = None) -> str:
+    """「你此刻在用什么」——每次现算，切换服务商/模型立刻生效。"""
     lines = []
     a = {}
     try:
@@ -71,10 +81,14 @@ def _build(cfg: dict = None) -> str:
     except Exception:                                     # noqa: BLE001
         a = {}
 
-    name = a.get("name") or "?"
-    model = a.get("model") or "?"
+    name = a.get("name") or ""
+    model = a.get("model") or ""
     base = a.get("base_url") or ""
-    head = f"- 当前后端：{name} · `{model}`"
+    if not model:
+        lines.append("- 当前后端：未知（这一轮没拿到配置；问到就说不知道，别猜）")
+        return "\n".join(lines)
+
+    head = f"- 当前后端：{name or '?'} · `{model}`"
     if base:
         head += f" · {base}"
     head += ("（这就是「你」此刻在用的模型：问「你跑着什么模型 / 你用的什么 / 这台机器在跑什么」"
@@ -87,14 +101,21 @@ def _build(cfg: dict = None) -> str:
         more = f" 等 {len(models)} 个" if len(models) > MAX_MODELS else ""
         lines.append(f"- 这家后端配过的模型：{head}{more}"
                      "（换模型是用户自己的决定，别替他改配置）")
+    return "\n".join(lines)
 
+
+def _build(cfg: dict = None) -> str:
+    """头 + 现采的硬件，拼成整段（测试与「立即要一份准的」时用，会跑 PowerShell）。"""
+    return _render(_head(cfg), _tail_now())
+
+
+def _tail_now() -> str:
+    """硬件的两行：机器什么样 + 什么时候采的。"""
     hw = _hardware()
-    if hw:
-        lines.append("- " + hw)
+    stamp = f"- 采集于 {time.strftime('%m-%d %H:%M')}" \
+            "（每 15 分钟自动刷一次；要实时占用、要更细的报告就调 system_report）"
+    return "\n".join(x for x in ("- " + hw if hw else "", stamp) if x)
 
-    lines.append(f"- 采集于 {time.strftime('%m-%d %H:%M')}"
-                 "（每 15 分钟自动刷一次；要实时占用、要更细的报告就调 system_report）")
-    return "本机实况（系统常驻；这些不用翻目录、不用搜、更不许猜）：\n" + "\n".join(lines)
 
 
 def _hardware() -> str:

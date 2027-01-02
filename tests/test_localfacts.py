@@ -92,13 +92,29 @@ t0 = time.time()
 first = localfacts.block(CFG)
 dt = time.time() - t0
 chk("首轮 50ms 内就返回", dt < 0.05, f"{dt:.3f}s")
-chk("首轮是提示语", first == localfacts.READY_HINT, first)
+chk("首轮硬件说明在采（不是空话）", "正在采集" in first, first)
+chk("首轮也照样说清你在用什么", "qwen4-35b-a3b-balanced" in first, first)
 
 time.sleep(1.0)
 second = localfacts.block(CFG)
 localfacts._hardware = real_hw
 chk("第二轮拿到真值", "慢采的卡" in second, second)
 chk("真值里带后端", "qwen4-35b-a3b-balanced" in second, second[:40])
+
+print("— 换服务商 / 换模型：下一句就得是新的，不许拿旧账答 —")
+localfacts.reset()
+localfacts._hardware = lambda: "硬件：固定卡"
+localfacts.block(CFG)
+time.sleep(0.9)                                     # 等后台把硬件采进缓存
+before = localfacts.block(CFG)
+after = localfacts.block({"provider": "deepseek",
+                          "providers": {"deepseek": {"model": "deepseek-v3",
+                                                     "base_url": "https://api.deepseek.com/v1"}}})
+localfacts._hardware = real_hw
+chk("换后端前说的是 strata", "strata" in before and "qwen4-35b-a3b-balanced" in before, before[:60])
+chk("换后端后立刻改成 deepseek", "deepseek-v3" in after, after[:80])
+chk("旧后端不再露头", "qwen4-35b-a3b-balanced" not in after, after[:80])
+chk("硬件缓存照旧复用（没为空、没重采）", "固定卡" in after, after)
 
 print("— TTL 内不重采 —")
 stamp = localfacts._state["at"]
