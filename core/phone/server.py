@@ -612,6 +612,9 @@ class _Handler(BaseHTTPRequestHandler):
                 "pending_count": r.pending_count,
                 "awaiting_count": r.awaiting_count,
                 "running_count": r.running_count,
+                # 「在跑」那一栏的明细（#64）：几件在跑、各叫什么、此刻在干什么。
+                # 顶栏的数字就是从这份列表数出来的长度，两边不会再打架。
+                "running": r.running_view(),
                 # 事件流的「从这儿往后」游标：手机页首次连 /events 时带上它，
                 # 免得把过去几轮的回填事件再画一遍（与 /api/state.history 重复）。
                 "seq": r.last_seq,

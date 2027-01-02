@@ -139,6 +139,31 @@ body {
    UA 的 [hidden]{display:none} 优先级低于作者样式，不显式写回来就会「折叠了还开着」。 */
 .strip-body[hidden] { display: none; }
 
+/* 「有活在干」的动静条（#64）：一条 2px 的细线，里头的亮块一直在走。
+   有人问「他到底在跑还是卡了」——这条就是回答；它不是进度百分比，
+   步号才说明走到第几步，进度百分比在这里本来也算不准（上限 999 步）。 */
+.act {
+  height: 2px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--c-line) 55%, transparent);
+}
+.act[hidden] { display: none; }
+.act > i {
+  display: block;
+  width: 38%;
+  height: 100%;
+  background: var(--c-accent);
+  border-radius: 2px;
+  animation: act-sweep 1.15s ease-in-out infinite;
+}
+@keyframes act-sweep {
+  0%   { transform: translateX(-40%); }
+  100% { transform: translateX(265%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .act > i { animation-duration: 3s; }
+}
+
 /* ── 卡片 ───────────────────────────────────────────── */
 
 .card {

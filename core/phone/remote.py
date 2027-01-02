@@ -234,14 +234,67 @@ class RemoteAgent:
         """几件正在干：远程这一轮 + 自治任务。
 
         定时任务那种「到点触发」不算在跑——它不是在干活，是在等钟。
+        数字与「在跑」那一栏的明细**同一个来源**（`running_view()`），
+        别一处数一件、另一处摆死文案（#64）。
         """
-        n = 1 if self._busy else 0
+        return len(self.running_view())
+
+    def _now_note(self) -> str:
+        """这一轮此刻在干什么——从事件缓冲末尾往前找第一条能说明白自己的。
+
+        2027-01-02 晚上用户的原话：「他在跑，但不知道在跑什么，没提示也没进度条」。
+        顶栏只有「第 14/999 步」——**999 是步数上限，不是任务进度**，看着像 1%，
+        而且步号本身不说人在干什么。所以这里给的是**动作**：正在用哪个工具、
+        或者模型此刻是在想还是在写。
+        """
+        with self._lock:
+            tail = list(self._buffer)[-40:]
+        for ev in reversed(tail):
+            t = ev.get("type")
+            if t == "tool_call":
+                name = str(ev.get("name") or "").strip()
+                if name:
+                    return f"正在用 {name}"
+            elif t == "tool_result":
+                name = str(ev.get("name") or "").strip()
+                if name:
+                    return f"{name} 跑完了，看结果"
+            elif t == "step":
+                idx, of = ev.get("index"), ev.get("of")
+                if idx:
+                    return f"第 {idx} 步（上限 {of}）" if of else f"第 {idx} 步"
+            elif t == "progress":
+                if ev.get("total") and ev.get("done") is not None:
+                    pct = max(0, min(100, round(ev["done"] / ev["total"] * 100)))
+                    return f"{ev.get('name') or '进行中'} {pct}%"
+            elif t == "status" and str(ev.get("text") or "").strip():
+                return str(ev["text"]).strip()
+            elif t == "reasoning":
+                return "在想"
+            elif t == "delta":
+                return "在写回复"
+        return "刚起步"
+
+    def running_view(self) -> list:
+        """「在跑」这一栏的明细：几件在跑，各自叫什么、此刻在干什么。
+
+        顶栏那个数是这里数出来的长度——以前顶栏说「1 个在跑」，卡片里却一直摆着
+        HTML 里的死文案「手上是空的」，两句实话凑一起就是谎话（#64）。
+        """
+        items = []
+        if self._busy:
+            title = (getattr(self._agent.session, "title", "") or "").strip()
+            items.append({"kind": "chat", "name": "远程对话",
+                          "title": title[:18], "note": self._now_note()})
         try:
             if self._auto_live():
-                n += 1
+                t = self._rt.task or {}
+                items.append({"kind": "auto", "name": "自治任务",
+                              "title": str(t.get("title") or t.get("goal") or "")[:18],
+                              "note": f"第 {int(t.get('round') or 0)} 轮 · 干活中"})
         except Exception:            # silent-ok: 自治层读不到就当没在跑，别把整条态势带拖挂
             pass
-        return n
+        return items
 
     def history(self) -> list:
         return self._agent.session.messages

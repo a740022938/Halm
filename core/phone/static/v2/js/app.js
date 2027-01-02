@@ -126,6 +126,10 @@
   function setWork(text) {
     workText = text || "";
     paintStat();
+    // 有活在干就把顶栏底下那条细进度条滚起来（#64）：手机上原来只有一个步号，
+    // 看不出程序是在动还是卡死了。这条不是进度百分比，是「它还在动」的动静。
+    const bar = $("actBar");
+    if (bar) bar.hidden = !workText;
   }
 
   // ── Tab 切换 ───────────────────────────────────────────────
@@ -1290,6 +1294,23 @@
       autoEl.textContent = awaiting ? awaiting + " 条任务等你确认" : "";
     }
     if (runEl) runEl.textContent = run + " 个在跑";
+    // 「在跑」卡（#64）：以前这里一直是 HTML 里写死的「手上是空的」，顶栏却在说
+    // 「1 个在跑」——两句真话凑一起就成了谎话。现在一律按服务端下发的 running
+    // 明细画：各是谁、此刻在干什么；没有就照实说空着。
+    const runList = $("runList");
+    if (runList) {
+      const live = Array.isArray(s && s.running) ? s.running : [];
+      if (!live.length) {
+        runList.textContent = "手上是空的";
+      } else {
+        runList.innerHTML = live.map(function (it) {
+          const head = MD.esc(it.name || "在跑");
+          const who = it.title ? " · " + MD.esc(it.title) : "";
+          const now = it.note ? " · " + MD.esc(it.note) : "";
+          return "<div style=\"padding:2px 0\"><b>" + head + "</b>" + who + now + "</div>";
+        }).join("");
+      }
+    }
     if (pdot) pdot.classList.toggle("zero", !wait && !awaiting);
     const host = $("hostNote");
     if (host) {
@@ -1302,11 +1323,24 @@
     paintSessions(s && s.sessions);
     // 关心三类活法的那三颗胶囊：跟 /api/state 一次下发的数据同源，不多打一趟
     paintChips(s);
+    // 收尾一律以服务端为准（#65）：手是空的，页头就不许再挂着上一轮的「推理中」。
+    // 手机切后台时系统会把 SSE 掐掉，回来补的事件可能整段丢了，前端自己记的
+    // 「还在跑」就成了孤儿状态——顶栏一直写着推理中，人只能以为它不肯停。
+    if (!s || !s.busy) {
+      const live = Array.isArray(s && s.running) ? s.running : [];
+      if (!run && !live.length && workText) {
+        setWork("");
+        curStep = 0;
+        roundStart = 0;
+        resyncNext = true;   // 顺手把这一轮漏掉的收尾（气泡/产物）补画回来
+      }
+    }
   }
 
   // ══ 对话流 ═══════════════════════════════════════════════
 
   let busy = false;
+  let curStep = 0;          // 这一轮跑到第几步（顶栏与「正在用 X」共用）
   let roundStart = 0;
   let curMsg = null;
   let curBubble = null;
@@ -1317,6 +1351,7 @@
   let stick = true;
   let paintPending = false;
   let histSession = "";
+  let resyncNext = false;   // 收尾被漏掉时，下一次刷新整段历史重画（#65）
   const carded = Object.create(null);      // call_id → 已经画过卡，防重复
   const seen = Object.create(null);        // seq → 处理过，防断线重连重放
   const seenOrder = [];
@@ -1869,6 +1904,7 @@
     curReason = null;
     curFlow = null;
     lastUsage = null;
+    curStep = 0;
   }
 
   function setBusy(on) {
@@ -1922,7 +1958,12 @@
         if (ev.text) setWork(ev.text);
         break;
       case "step":
-        if (ev.index) setWork("第 " + ev.index + (ev.of ? "/" + ev.of : "") + " 步");
+        // 步号照旧给，但别再写成「14/999」——999 是步数上限，不是任务进度，
+        // 写成 x/y 会让人以为这辈子只跑到 1.4%（#64）。上限单独说清。
+        if (ev.index) {
+          curStep = Number(ev.index) || 0;
+          setWork("第 " + ev.index + " 步" + (ev.of ? " · 上限 " + ev.of + " 步" : ""));
+        }
         break;
       case "delta":
         if (!ev.text) break;
@@ -1937,6 +1978,9 @@
         break;
       case "tool_call":
         if (!curFlow) curFlow = makeFlow();
+        // 顶栏当场改成「第 7 步 · 正在用 search_web」——「在跑什么」这一问
+        // 应当在这行字里就有答案，不必点开折叠的思考块（#64）。
+        setWork((curStep ? "第 " + curStep + " 步 · " : "") + "正在用 " + (ev.name || "工具"));
         curFlow.total += 1;
         curFlow.running += 1;
         const call = el("div", "tool");
@@ -2033,6 +2077,8 @@
       setConn("on", "已连接");
       paintState(s);
       const sid = (s.session && s.session.id) || "";
+      // 上一轮收尾漏了（丢 done 事件）：把整段历史重画一遍，别让人只看到半截气泡（#65）。
+      if (resyncNext) { resyncNext = false; histSession = ""; }
       if (sid !== histSession) {
         histSession = sid;
         renderHistory(s.history);
@@ -2364,8 +2410,18 @@
     const since = (s && s.seq) || 0;
     API.sse(handle, function (alive) {
       if (alive) { setConn("on", "已连接"); scheduleRefresh(); }
-      else { setConn("err", "重连中…"); }
+      // 断线也要问一次 state（#65）：流断了不代表活没干完，靠快照对上有无在跑，
+      // 免得页头停在最后一个事件上，人在那边干等一个已经结束的任务。
+      else { setConn("err", "重连中…"); scheduleRefresh(); }
     }, { since: since });
+
+    // 手机切回前台：系统可能已经把 SSE 挂了，回来先对一次快照（#65）。
+    // 这一步很便宜，却能消掉最常见的那句抱怨——「跑完了怎么还显示推理中」。
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) return;
+      setConn("on", "已连接");
+      scheduleRefresh();
+    });
   }
 
   if (document.readyState === "loading") {
