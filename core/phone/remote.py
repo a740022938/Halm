@@ -199,14 +199,35 @@ class RemoteAgent:
 
     @property
     def busy(self) -> bool:
-        # awaiting 也算忙：验收标准没确认，任务还挂在那儿，别让人误以为是空闲会话
-        return self._busy or self._auto_waiting
+        # awaiting 也算忙：验收标准没确认，任务还挂在那儿，别让人误以为是空闲会话。
+        # 除了线程侧的那个标志位，再认一次账上的 state（#63：旗子漏置也不能说成空闲）。
+        return self._busy or self._auto_waiting or bool(self.awaiting_count)
 
     @property
     def pending_count(self) -> int:
-        """几件等着人点：审批 / 提问 / 目录授权，三类都算。"""
+        """几件等着人点：审批 / 提问 / 目录授权，三类都算。
+
+        **不含**「自治任务等你确认判据」——那件事在 `awaiting_count` 里单独数（#63）。
+        两件事看着都是「等你」，但动作不一样：一个是点头/拒绝，一个是填判据再确认。
+        并成一个数只会让人以为点个「批」就完事。
+        """
         with self._lock:
             return len(self._pending)
+
+    @property
+    def awaiting_count(self) -> int:
+        """几条自治任务停在 awaiting 等你确认验收标准（#63）。
+
+        口径只有这一处：手机顶栏、桌面角标都问这里，谁都不许自己再算一套。
+        """
+        try:
+            from core.autonomous import task as auto_task
+            t = self._rt.task if self._rt else None
+            # 认账不认标志位：`_auto_waiting` 是线程侧的临时状态，壳/线程换过一轮
+            # 就可能漏置；任务账上的 state 才是硬事实。
+            return 1 if (t and t.get("state") == auto_task.AWAITING) else 0
+        except Exception:            # silent-ok: 自治层读不到就不算「等你」，别把态势带拖挂
+            return 0
 
     @property
     def running_count(self) -> int:

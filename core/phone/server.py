@@ -39,7 +39,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from core import artifacts, attach, convert, launchers, personas, think, tools, tts as tts_engine
-from core.infra import config, events
+from core.infra import config, events, store
 from core.infra.logging import log
 from core.phone import netutil
 from core.phone.remote import RemoteAgent
@@ -57,6 +57,37 @@ MAX_ATTACH_BODY = 12 * 1024 * 1024   # 上传 body（base64 膨胀后放宽）
 MAX_ATTACH = 8 * 1024 * 1024    # 单张原图上限
 MAX_IMAGES = 6                  # 单条消息最多带图数
 CHUNK = 256 * 1024              # 文件下发分块大小（一次读这么多，不整份进内存）
+
+# 手机入场券 / 会话票的有效期（#58）
+#
+# 以前写死 12 小时：用户把链接存成书签、第二天再点就是「链接未授权或已失效」，
+# 还得回电脑上重新扫码。时长该由人定，不该由代码替他挑。
+COOKIE_HOURS_DEFAULT = 12       # 没配过就 12 小时（旧行为，不惊动任何人）
+COOKIE_SECONDS_NEVER = 315360000   # 「不过期」= 10 年，够长又不至于真成永久后门
+_COOKIE_HOURS_MAX = 24 * 365 * 10  # 上界同样是 10 年，配大了按 10 年算
+
+
+def cookie_hours(phone_cfg: dict) -> int:
+    """手机链接有效期，单位小时。`0` = 不过期，坏值一律回 12。
+
+    坏值回默认而不是报错：这一栏配坏了只会让手机进不来，人还以为壳坏了。
+    """
+    raw = (phone_cfg or {}).get("cookie_hours", COOKIE_HOURS_DEFAULT)
+    try:
+        n = int(raw)
+    except (TypeError, ValueError):
+        return COOKIE_HOURS_DEFAULT
+    if n < 0:
+        return COOKIE_HOURS_DEFAULT
+    if n == 0:
+        return 0
+    return min(n, _COOKIE_HOURS_MAX)
+
+
+def cookie_max_age(hours: int) -> int:
+    """有效期（小时）→ Set-Cookie 的 Max-Age 秒数。`0` 给 10 年。"""
+    return COOKIE_SECONDS_NEVER if int(hours) == 0 else int(hours) * 3600
+
 
 
 class _PhoneHTTPServer(ThreadingHTTPServer):
@@ -90,7 +121,22 @@ class PhoneServer:
         # 页面会话票（cookie）：落盘到 data/phone/tickets.json，服务重启后旧票仍然有效。
         # 开发期每改一次代码就要重启一次，票只在内存的话每次都得重扫一次码（待修 #23）；
         # 文件里同样只有 sha256，没有明文票。
-        self._sessions = SessionAuth(store=Path(config.DATA_DIR) / "phone" / "tickets.json")
+        # 有效期跟着 `phone.cookie_hours` 走（#58）：票的 TTL 与 Set-Cookie 的 Max-Age
+        # 必须是同一个数，只改一头就会出现「浏览器还留着票、服务端已经判它过期」。
+        self.cookie_hours = cookie_hours(phone_cfg)
+        self._sessions = SessionAuth(
+            ttl=cookie_max_age(self.cookie_hours),
+            store=Path(config.DATA_DIR) / "phone" / "tickets.json")
+
+    def set_cookie_hours(self, hours) -> int:
+        """改手机链接有效期，返回实际生效的小时数（`0`=不过期，坏值回 12）。
+
+        桌面弹窗改完立刻调这里：票的 TTL 与后面发出去的 Set-Cookie 必须同一个数，
+        只改配置不改内存，得等下次起壳才生效——人刚改完以为生效了，第二天照样被拦。
+        """
+        self.cookie_hours = cookie_hours({"cookie_hours": hours})
+        self._sessions.ttl = float(cookie_max_age(self.cookie_hours))
+        return self.cookie_hours
 
     # ── 产物文件安全 ──────────────────────────────────────────
 
@@ -246,6 +292,20 @@ class PhoneServer:
         self._thread = threading.Thread(
             target=self._httpd.serve_forever, daemon=True, name="phone-http")
         self._thread.start()
+        # 手机端一进来就要能搜正文：先摸一遍索引（首次是全量灌，之后只补变过的），
+        # 放后台线程——起手机服务的动作不许卡在灌索引上（待修 #60）。
+        threading.Thread(target=self._warm_index, daemon=True,
+                         name="msg-index-warm").start()
+
+    @staticmethod
+    def _warm_index() -> None:
+        try:
+            from core.index import msg as msgidx
+            st = msgidx.sync()
+            if not st.get("ok"):
+                log(f"正文索引预灌没成功（{st.get('why')}），搜索时再说")
+        except Exception as e:        # noqa: BLE001 旁挂件，不许把起服务带崩
+            log(f"正文索引预灌出错（当没开）：{type(e).__name__} {e}")
 
     def stop(self) -> None:
         """停服务，并把引用清干净（S8-5 / 待修 #20）。
@@ -404,9 +464,13 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Location", to or "/")
         # HttpOnly：防 JS 取走；SameSite=Strict：外站链接跳进来不带票；
         # 不设 Secure：局域网是明文 HTTP，设了这条 cookie 直接不被接受。
+        # 多久过期由 `phone.cookie_hours` 定（#58）：以前写死 12 小时，把链接存成
+        # 书签的人第二天必撞「已失效」，还得回电脑重扫——时长该由人定。
+        hours = int(getattr(self._phone(), "cookie_hours", COOKIE_HOURS_DEFAULT) or 0)
         self.send_header(
             "Set-Cookie",
-            f"{COOKIE_NAME}={sid}; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200")
+            f"{COOKIE_NAME}={sid}; Path=/; HttpOnly; SameSite=Strict; "
+            f"Max-Age={cookie_max_age(hours)}")
         self.send_header("Cache-Control", "no-store")
         self._safe_headers()
         self.end_headers()
@@ -451,9 +515,15 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _unauthorized(self) -> None:
         # 返回可读 HTML，别让手机浏览器把 JSON 错误体当成 document.json 下载。
+        #
+        # 除了「回去重扫」，这里还留一个**粘贴入场券**的口子（#58）：老链接到期时
+        # 人手上往往还留着那条带 token 的地址（聊天记录、备忘录），让人当场粘进来
+        # 比「先回电脑、再扫码」少一趟。填的东西只拼成 `/?token=` 再走一遍换票，
+        # 不落任何地方；错了就还是这一页。
         body = (
             "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            "<meta name=\"referrer\" content=\"no-referrer\">"
             "<title>未连接</title><style>"
             "body{margin:0;background:#f5f6f8;color:#1c2330;font-family:-apple-system,"
             "\"Microsoft YaHei\",\"PingFang SC\",sans-serif;display:flex;min-height:100vh;"
@@ -461,9 +531,26 @@ class _Handler(BaseHTTPRequestHandler):
             ".box{max-width:340px;background:#fff;border:1px solid #e6e9ef;border-radius:16px;"
             "padding:24px;text-align:center;}"
             "h2{font-size:17px;margin:0 0 10px;}p{font-size:14px;color:#6b7484;line-height:1.6;"
-            "margin:0;}</style></head><body><div class=\"box\"><h2>链接未授权或已失效</h2>"
+            "margin:0;}"
+            ".paste{margin-top:16px;padding-top:14px;border-top:1px solid #e6e9ef;text-align:left;}"
+            ".paste div{font-size:13px;color:#6b7484;margin-bottom:8px;}"
+            "input{width:100%;box-sizing:border-box;padding:10px;font-size:15px;"
+            "border:1px solid #d8dde6;border-radius:10px;}"
+            "button{margin-top:10px;width:100%;padding:11px;font-size:15px;border:0;"
+            "border-radius:10px;background:#1c2330;color:#fff;}"
+            "</style></head><body><div class=\"box\"><h2>链接未授权或已失效</h2>"
             "<p>请回到电脑上点「手机」按钮，用弹窗里的最新二维码重新扫码；"
-            "不要用旧书签或历史地址打开。</p></div></body></html>"
+            "不要用旧书签或历史地址打开。</p>"
+            "<form class=\"paste\" onsubmit=\"var v=this.t.value.trim();"
+            "var m=v.match(/[?&]token=([^&amp;]+)/);"
+            "if(m){try{v=decodeURIComponent(m[1]);}catch(e){v=m[1];}}"
+            "if(!v){return false;}location.replace('/?token='+encodeURIComponent(v));"
+            "return false;\">"
+            "<div>手上还有入场券？粘进来直接进</div>"
+            "<input name=\"t\" inputmode=\"text\" autocomplete=\"off\" "
+            "autocapitalize=\"off\" spellcheck=\"false\" placeholder=\"粘贴整条链接或那串令牌\">"
+            "<button type=\"submit\">用这张券进</button>"
+            "</form></div></body></html>"
         )
         self._send(401, body.encode("utf-8"), "text/html; charset=utf-8")
 
@@ -520,8 +607,10 @@ class _Handler(BaseHTTPRequestHandler):
                 # 能力（工具组）：这一场开着哪几套 + 九条清单（含还没接的预留位）。
                 # 跟桌面共用 core/abilities.py 那一份定义，手机不另抄一张表。
                 "abilities": r.abilities_view(),
-                # 态势带要的两个数：几件等着人点、几件正在干（口径见 RemoteAgent）
+                # 态势带要的三个数：几件等着人点、几条任务等你确认判据、几件正在干
+                # （口径见 RemoteAgent）。「等」与「等你确认」分开给，不并成一个数（#63）。
                 "pending_count": r.pending_count,
+                "awaiting_count": r.awaiting_count,
                 "running_count": r.running_count,
                 # 事件流的「从这儿往后」游标：手机页首次连 /events 时带上它，
                 # 免得把过去几轮的回填事件再画一遍（与 /api/state.history 重复）。
@@ -532,6 +621,21 @@ class _Handler(BaseHTTPRequestHandler):
             })
         elif path == "/api/sessions":
             self._json({"sessions": self._phone().remote.list_sessions()})
+        elif path == "/api/sessions/search":
+            # 正文检索（#60）：以前手机上只搜标题，翻正文得一个个点进去看。
+            # 索引是旁挂的（data/index/msg.db，可抛可重建）；它不可用时照实回
+            # index=false，前端就说「只能搜标题」，不拿相近标题凑数。
+            q = (urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                 .get("q") or [""])[0].strip()
+            from core.index import msg as msgidx
+            hits, on = [], False
+            if q:
+                try:
+                    hits = store.search_body(q, limit=12)
+                    on = msgidx.available()
+                except Exception as e:      # noqa: BLE001 旁挂件不许把搜索框打挂
+                    log(f"正文检索失败（回空）：{type(e).__name__} {e}")
+            self._json({"q": q, "hits": hits, "index": on})
         elif path == "/api/launchers":
             self._json({"launchers": self._phone().launchers_view()})
         elif path == "/api/auto":

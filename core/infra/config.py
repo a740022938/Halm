@@ -185,7 +185,9 @@ DEFAULTS = {
     # 只报告不安装），last_check 是上次查完的时间戳。
     "update": {"auto": True, "last_check": 0},
     # 手机局域网接入：同一 WiFi 下浏览器扫码/输地址连本机；token 空则运行时随机。
-    "phone": {"enabled": False, "host": "0.0.0.0", "port": 8765, "token": ""},
+    # cookie_hours：手机链接 / 会话票的有效期（小时）。0 = 不过期，坏值回 12（#58）。
+    "phone": {"enabled": False, "host": "0.0.0.0", "port": 8765, "token": "",
+              "cookie_hours": 12},
     # 自治长程任务：标准档护栏。max_tokens=0 表示按上下文长度自动算；
     # 普通聊天的 max_steps=8 不受这里影响，自治单轮步长单独走 autonomous.max_steps。
     "autonomous": {

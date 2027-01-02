@@ -96,6 +96,67 @@ def main():
     sa.clear()
     check("清空后一张都不认", len(sa) == 0)
 
+    # ── 3. 有效期可设（#58）──────────────────────────────────
+    #
+    # 现场：cookie 写死 12 小时，把链接存成书签的人第二天必撞「链接未授权或已失效」。
+    # 现在时长由 `phone.cookie_hours` 定，票的 TTL 与 Set-Cookie 的 Max-Age 必须同源。
+    from core.phone.server import (COOKIE_SECONDS_NEVER, cookie_hours,  # noqa: E402
+                                   cookie_max_age)
+
+    check("没配过就是 12 小时（旧行为不变）", cookie_hours({}) == 12, cookie_hours({}))
+    check("0 = 不过期", cookie_hours({"cookie_hours": 0}) == 0)
+    check("24 就照 24 走", cookie_hours({"cookie_hours": 24}) == 24)
+    check("坏值回 12，不许把人锁在外面", cookie_hours({"cookie_hours": "abc"}) == 12,
+          cookie_hours({"cookie_hours": "abc"}))
+    check("负数也回 12（负数只能是手滑）", cookie_hours({"cookie_hours": -3}) == 12,
+          cookie_hours({"cookie_hours": -3}))
+    check("12 小时 → Max-Age 43200", cookie_max_age(12) == 43200, cookie_max_age(12))
+    check("24 小时 → Max-Age 86400", cookie_max_age(24) == 86400, cookie_max_age(24))
+    check("不过期 → Max-Age 给 10 年", cookie_max_age(0) == COOKIE_SECONDS_NEVER,
+          cookie_max_age(0))
+
+    # 真发一次 Set-Cookie：拿假 handler 打 _redirect_exchange，看头里那个数
+    from core.phone.server import _Handler  # noqa: E402
+
+    class _FakePhone:
+        def __init__(self, hours):
+            self.cookie_hours = hours
+            self._token_hash = ""
+            self._sessions = SessionAuth(ttl=100, clock=FakeClock())
+
+    def _cookie_header(hours):
+        h = object.__new__(_Handler)
+        head = []
+        h.send_response = lambda *a, **k: None
+        h.send_header = lambda k, v: head.append((k, v))
+        h.end_headers = lambda: None
+        h._safe_headers = lambda: None
+        h._phone = lambda: _FakePhone(hours)
+        h._redirect_exchange("/")
+        return dict(head).get("Set-Cookie", "")
+
+    c0 = _cookie_header(0)
+    c24 = _cookie_header(24)
+    check("#58 不过期：Set-Cookie 带 10 年", f"Max-Age={COOKIE_SECONDS_NEVER}" in c0, c0)
+    check("#58 24 小时：Set-Cookie 带 86400", "Max-Age=86400" in c24, c24)
+    check("#58 票仍然 HttpOnly + SameSite",
+          "HttpOnly" in c24 and "SameSite=Strict" in c24, c24)
+
+    # 401 页留「粘贴入场券」的口子：老链接过期时人手上还留着那条地址
+    sent = {}
+    hh = object.__new__(_Handler)
+    hh.send_response = lambda *a, **k: sent.setdefault("status", a[0])
+    hh.send_header = lambda k, v: None
+    hh.end_headers = lambda: None
+    hh._safe_headers = lambda: None
+    hh.wfile = type("W", (), {"write": lambda self, b: sent.setdefault("body", b)})()
+    hh._unauthorized()
+    page401 = (sent.get("body") or b"").decode("utf-8")
+    check("#58 401 页状态码仍是 401", sent.get("status") == 401, sent.get("status"))
+    check("#58 401 页有粘贴入场券的入口", 'name="t"' in page401)
+    check("#58 粘贴后走 /?token= 换票", "/?token=" in page401)
+
+
     ok = all(checks)
     print(f"\n手机凭据表测试 {sum(checks)}/{len(checks)}:", "通过" if ok else "失败")
     return 0 if ok else 1

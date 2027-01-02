@@ -427,6 +427,52 @@ def search(query: str = "", limit: int = 6, per: int = 2) -> list:
     return loose[:limit]
 
 
+def search_body(query: str, limit: int = 20) -> list:
+    """只搜正文（#60）：问旁挂的 FTS5 索引，回来 [{id, title, snippet, role, ts}]。
+
+    与 `search()` 的分工：`search()` 是给模型翻旧会话用的（要 matched/hits 那套形状，
+    还得先严后宽地放宽），这里只服务界面上的一个搜索框——命中就命中，没命中就说没有。
+    索引不可用（本机 sqlite 没编 FTS5、库坏了）时回空列表，调用方照实说「只能搜标题」。
+    """
+    q = (query or "").strip()
+    if not q:
+        return []
+    try:
+        from core.index import msg as msgidx
+        hits = msgidx.search(q, limit=limit)
+    except Exception as e:           # noqa: BLE001 索引是旁挂的，坏了就当没有，但要说一声
+        from core.infra.logging import log
+        log(f"正文索引检索挂了（当没搜到）：{type(e).__name__} {e}")
+        return []
+    out, seen = [], {}
+    for h in hits:
+        sid = h.get("sid") or ""
+        if not sid:
+            continue
+        if sid not in seen:
+            seen[sid] = {
+                "id": sid,
+                "title": _title_of(sid),
+                "snippet": h.get("snippet") or "",
+                "role": h.get("role") or "",
+                "ts": h.get("ts") or 0.0,
+                "body": True,
+                "n": 0,
+            }
+            out.append(seen[sid])
+        seen[sid]["n"] += 1
+    return out
+
+
+def _title_of(sid: str) -> str:
+    """一条会话的标题：只读 state.json（不去读整份 transcript）。"""
+    safe = safe_id(sid)
+    if not safe:
+        return sid
+    st = _read_state(dir_of(safe))
+    return st.get("title") or "未命名"
+
+
 # ---------- 读 / 写 / 删 ----------
 
 class SessionGone(ValueError):

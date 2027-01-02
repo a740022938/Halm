@@ -23,6 +23,9 @@
     <!-- 态势带：折叠时只占一行，点开展成卡片。这是「躺在床上一眼看到有事等你」的那一处。 -->
     <button class="strip" id="strip" aria-expanded="false">
       <span class="strip-l"><i class="pdot" id="pdot"></i><span id="stripWait">0 件待你批</span></span>
+      <!-- 自治任务等你确认判据：与「待你批」分开一句、分开点（#63）。
+           「批」是点头或拒绝，「等你确认」是填判据再确认，并成一个数会误导。 -->
+      <span class="strip-auto" id="stripAuto" role="button" tabindex="0" hidden></span>
       <span class="strip-m" id="stripRun">0 个在跑</span>
       <span class="strip-r" id="stripChev" aria-hidden="true">▾</span>
     </button>

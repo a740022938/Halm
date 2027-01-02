@@ -93,6 +93,31 @@ body {
   cursor: pointer;
 }
 .strip-l { display: inline-flex; align-items: center; gap: var(--sp-xs); flex: 0 0 auto; }
+/* 自治任务等你确认（#63）：跟「待你批」并排但自己一句、自己可点 */
+.strip-auto {
+  flex: 0 0 auto;
+  color: var(--c-warn);
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  padding: 0 6px;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.strip-auto[hidden] { display: none; }
+
+/* 正文命中（#60）：标一句「正文匹配」，让人知道这条不是标题撞上的 */
+.srow-tag {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--c-warn);
+  border-radius: 999px;
+  color: var(--c-warn);
+  font-size: 11px;
+  line-height: 15px;
+  vertical-align: 1px;
+}
+.srow.bodyhit .srow-s { color: var(--c-fg); opacity: 0.75; }
 .strip-m { flex: 1 1 auto; color: var(--c-muted); text-align: center; }
 .strip-r { flex: 0 0 auto; color: var(--c-muted); transition: transform var(--ms-hover); }
 .strip[aria-expanded="true"] .strip-r { transform: rotate(180deg); }

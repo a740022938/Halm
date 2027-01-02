@@ -444,6 +444,45 @@
     if (waiting.length) box.appendChild(tSection("等你确认", waiting, "await"));
     if (recent.length) box.appendChild(tSection("结束", recent, "end"));
     if (empty) empty.hidden = !!(cur || active.length || recent.length);
+    landTask();                      // 顶栏点过来的那条：画出来就展开它（#63 ③）
+  }
+
+  // ── 顶栏 → 任务卡：点「N 条任务等你确认」直接落到那条（#63 ③）──
+  //
+  // 只给个数字让人自己翻列表等于没修（顶栏改口径就是为了「一眼看见有人等你」）。
+  // 落到哪条问服务端：awaiting 的那条就是它，列表页不另存一份。
+  let jumpTask = "";
+
+  function openTask(tid) {
+    jumpTask = tid || "";
+    showTab("tasks");                // showTab 里会 loadTasks()，画完由 landTask 收口
+    landTask();
+  }
+
+  function landTask() {
+    if (!jumpTask) return;
+    const card = document.querySelector('.tcard[data-id="' + jumpTask + '"]');
+    if (!card) return;               // 还没画出来：等下一次 tick 再落
+    jumpTask = "";
+    if (!card.querySelector(".tdetail")) card.click();
+    card.scrollIntoView({ block: "nearest" });
+  }
+
+  // 顶栏那条点了：先去问「哪条在等」，再落到它。要哪条只问服务端
+  // （current 在 awaiting 就是它，否则 active 里第一条 awaiting），前端不猜。
+  async function jumpToAwaiting() {
+    let snap = null;
+    try { snap = await API.get("/api/auto"); } catch (e) { snap = null; }
+    const cur = (snap && snap.current) || null;
+    let tid = "";
+    if (cur && cur.state === "awaiting") tid = cur.id || "";
+    if (!tid) {
+      const hit = ((snap && snap.active) || []).filter(function (t) {
+        return t.state === "awaiting";
+      })[0];
+      tid = (hit && hit.id) || "";
+    }
+    openTask(tid);                   // 没 id 也去任务页，至少人能看到整片
   }
 
   function startTaskTick() {
@@ -553,6 +592,7 @@
   let sessKey = "";
   let sessAll = [];            // 全量缓存：搜索/展开都在本地过滤，不占服务端往返
   let sessMore = false;        // 「看更多」点过没有
+  let sessBody = { q: "", hits: [], index: true };   // 正文命中（#60）：一问一答，别每次重画都打一趟
   const SESS_FIRST = 12;       // 先给一屏；找不着再展开
   const SESS_MAX = 30;         // 展开后的上限；再多回桌面翻
 
@@ -565,6 +605,61 @@
     if (t.getTime() >= t0) return "今天";
     if (t.getTime() >= t0 - 86400000) return "昨天";
     return "更早";
+  }
+
+  // 正文检索（#60）：以前只搜标题，翻正文得一个个点进去看。
+  // 现在问服务端那条旁挂索引（FTS5，标准库自带），命中标「正文匹配」；
+  // 索引不可用/搜不到就照实说没搜到，不拿相近标题凑数。
+  let sessBodySeq = 0;
+  async function searchBody(q) {
+    const mySeq = ++sessBodySeq;
+    let r = null;
+    try {
+      r = await API.get("/api/sessions/search?q=" + encodeURIComponent(q));
+    } catch (e) { r = null; }
+    if (mySeq !== sessBodySeq) return;          // 期间又敲了字：这次作废
+    sessBody = {
+      q: q,
+      hits: (r && r.hits) || [],
+      index: !!(r && r.index),
+      why: (r && r.why) || "",
+    };
+    sessKey = "";
+    paintSessions(null);
+  }
+
+  function paintBodyHits(box, q) {
+    if (!q || sessBody.q !== q) return 0;
+    const hits = sessBody.hits || [];
+    if (!hits.length) {
+      if (!sessBody.index) {
+        const off = el("div", "card-s");
+        off.textContent = "正文索引在这台机器上没开起来，只能搜标题";
+        box.appendChild(off);
+      }
+      return 0;
+    }
+    const head = el("div", "sgroup");
+    head.textContent = "正文里提到「" + q + "」（" + hits.length + " 条）";
+    box.appendChild(head);
+    hits.forEach(function (h) {
+      const row = el("div", "srow bodyhit");
+      const main = el("button", "srow-main");
+      main.type = "button";
+      const t = el("span", "srow-t");
+      t.textContent = h.title || h.id;
+      const tag = el("span", "srow-tag");
+      tag.textContent = "正文匹配";
+      t.appendChild(tag);
+      const s = el("span", "srow-s");
+      s.textContent = (h.snippet || "").slice(0, 80);
+      main.appendChild(t);
+      main.appendChild(s);
+      main.addEventListener("click", function () { switchSession(h.id); });
+      row.appendChild(main);
+      box.appendChild(row);
+    });
+    return hits.length;
   }
 
   function paintSessions(list) {
@@ -580,8 +675,9 @@
       : sessAll;
     const cap = (q || sessMore) ? SESS_MAX : SESS_FIRST;
     const rows = hit.slice(0, cap);
+    const bodySig = q && sessBody.q === q ? String((sessBody.hits || []).length) : "-";
     const key = sessAll.map(function (r) { return r.id; }).join(",") + "|"
-              + histSession + "|" + q + "|" + (sessMore ? 1 : 0);
+              + histSession + "|" + q + "|" + (sessMore ? 1 : 0) + "|" + bodySig;
     if (key === sessKey && box.childElementCount) return;
     sessKey = key;
     box.innerHTML = "";
@@ -591,9 +687,12 @@
       box.appendChild(none);
       return;
     }
+    const bodyN = paintBodyHits(box, q);
     if (!rows.length) {
       const miss = el("div", "card-s");
-      miss.textContent = "没有标题带「" + q + "」的，换个字试试";
+      miss.textContent = bodyN
+        ? "标题里没有，但正文里有上面那几条"
+        : (q ? "没搜到：标题和正文都没有「" + q + "」" : "没有会话");
       box.appendChild(miss);
       return;
     }
@@ -843,6 +942,19 @@
       strip.setAttribute("aria-expanded", String(!open));
       body.hidden = open;
     });
+    // 「N 条任务等你确认」自己可点，点它就直接落到那条任务卡（#63 ③），
+    // 别再顺手把态势带折叠掉——那一个动作只想去看人等他干什么。
+    const autoEl = $("stripAuto");
+    if (autoEl) {
+      const go = function (ev) {
+        if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+        jumpToAwaiting();
+      };
+      autoEl.addEventListener("click", go);
+      autoEl.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" || ev.key === " ") go(ev);
+      });
+    }
   }
 
   // ══ 胶囊条：思考 / 角色 / 模型（S9-7d）═══════════════════
@@ -1164,13 +1276,21 @@
 
   function paintState(s) {
     const wait = Number(s && s.pending_count) || 0;
+    // 自治任务等你确认判据：跟「待你批」是两件事，分开显示（#63）。
+    // 这个数只认服务端给的 awaiting_count——前端不自己扫任务列表另算一套。
+    const awaiting = Number(s && s.awaiting_count) || 0;
     const run = Number(s && s.running_count) || 0;
     const waitEl = $("stripWait");
+    const autoEl = $("stripAuto");
     const runEl = $("stripRun");
     const pdot = $("pdot");
     if (waitEl) waitEl.textContent = wait + " 件待你批";
+    if (autoEl) {
+      autoEl.hidden = !awaiting;
+      autoEl.textContent = awaiting ? awaiting + " 条任务等你确认" : "";
+    }
     if (runEl) runEl.textContent = run + " 个在跑";
-    if (pdot) pdot.classList.toggle("zero", !wait);
+    if (pdot) pdot.classList.toggle("zero", !wait && !awaiting);
     const host = $("hostNote");
     if (host) {
       const s2 = (s && s.settings) || {};
@@ -2219,9 +2339,21 @@
     // 搜会话：纯本地过滤，敲一个字就重画，不回服务端。
     const qEl = $("sessSearch");
     if (qEl) {
+      let bodyTimer = 0;
       qEl.addEventListener("input", function () {
         sessKey = "";
         paintSessions(null);
+        // 正文检索（#60）：停手 300ms 再问一次，别每敲一个字就一趟；
+        // 一个字不搜（中文一个字召回太宽，噪声比信号多）。
+        const q = (qEl.value || "").trim();
+        window.clearTimeout(bodyTimer);
+        if (q.length < 2) {
+          sessBody = { q: "", hits: [], index: true };
+          sessKey = "";
+          paintSessions(null);
+          return;
+        }
+        bodyTimer = window.setTimeout(function () { searchBody(q); }, 300);
       });
     }
     bindChips();
