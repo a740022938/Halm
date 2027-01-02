@@ -442,7 +442,7 @@ def _download_ytdlp_exe(dest, timeout=180, url=YTDLP_EXE_URL, deadline=600):
     t0 = time.time()
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "FreeDL-Updater"})
-        with urllib.request.urlopen(req, timeout=timeout) as r, open(tmp, "wb") as f:
+        with _opener(url).open(req, timeout=timeout) as r, open(tmp, "wb") as f:
             while True:
                 if time.time() - t0 > deadline:
                     raise TimeoutError("超过总时限 %ds" % deadline)
@@ -490,7 +490,7 @@ def _download_raw(url, dest, min_size=1024 * 512, timeout=180, deadline=900):
     t0 = time.time()
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "FreeDL-Updater"})
-        with urllib.request.urlopen(req, timeout=timeout) as r, open(tmp, "wb") as f:
+        with _opener(url).open(req, timeout=timeout) as r, open(tmp, "wb") as f:
             while True:
                 if time.time() - t0 > deadline:
                     raise TimeoutError("超过总时限 %ds" % deadline)
@@ -837,6 +837,63 @@ def proxy_for(url):
     return None if is_domestic(host) else proxy
 
 
+def system_proxy():
+    """Windows 系统代理（「设置 → 网络和 Internet → 代理」那一栏），读不到返回空。
+
+    S10-7 现场：用户在虚拟机里把系统代理连好了、浏览器能上外网，但下载器「升级内核」
+    和「YouTube 组件」全超时。原因是 **urllib 只认环境变量，不吃系统代理**——浏览器
+    走代理、后端直连，于是所有 GitHub 请求都卡死。这里把系统代理读出来补上这条。
+    """
+    if not IS_WIN:
+        return ""
+    try:
+        import winreg
+        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                             r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
+        try:
+            enabled, _ = winreg.QueryValueEx(key, "ProxyEnable")
+            server, _ = winreg.QueryValueEx(key, "ProxyServer")
+        finally:
+            winreg.CloseKey(key)
+        if not int(enabled or 0) or not server:
+            return ""
+        s = str(server).strip()
+        if "=" in s:                      # http=a:1;socks=b:2 这种分段写法，只取 http 那段
+            parts = dict(p.split("=", 1) for p in s.split(";") if "=" in p)
+            s = (parts.get("http") or parts.get("https") or "").strip()
+        if not s:
+            return ""
+        return s if "://" in s else "http://" + s
+    except Exception:                     # noqa: BLE001 silent-ok: 读不到就当没设代理
+        return ""
+
+
+def effective_proxy(url=""):
+    """真正该用的代理：用户在「高级」里填的优先，没填就跟随系统代理。
+
+    国内站与本机地址照旧直连（`is_domestic`），别让代理绕一圈反而更慢。
+    """
+    cfg = load_cfg()
+    if (cfg.get("proxy_mode") or "").strip().lower() in ("off", "none", "direct", "直连"):
+        return None
+    px = proxy_for(url)
+    if px:
+        return px
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    if host and is_domestic(host):
+        return None
+    return system_proxy() or None
+
+
+def _opener(url=""):
+    """带代理的 opener。没代理就用默认的，行为与以前完全一致。"""
+    px = effective_proxy(url)
+    if not px:
+        return urllib.request.build_opener()
+    return urllib.request.build_opener(
+        urllib.request.ProxyHandler({"http": px, "https": px}))
+
+
 # --------------------------------------------------------------------------- #
 # 通知 & 关机
 # --------------------------------------------------------------------------- #
@@ -1097,7 +1154,7 @@ def build_args(job_obj):
     if opts.get("meta"):
         args += ["--embed-metadata"]
 
-    px = proxy_for(job_obj.url)
+    px = effective_proxy(job_obj.url)
     if px:
         args += ["--proxy", px]
 

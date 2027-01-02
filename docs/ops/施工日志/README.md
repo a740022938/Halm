@@ -133,3 +133,4 @@
 ## 规则一句话
 
 > 任何一次"改完了"，都要能回答三个问题：改了什么文件、用什么命令证明它对、出问题怎么退回去。答不出，就不算改完。
+| S10-7 | **更新与补齐跟随系统代理**：`job.py` 新增 `system_proxy()`（读 WinINET）/`effective_proxy(url)`/`_opener(url)`，`_download_raw`、`_download_ytdlp_exe` 与 yt-dlp 的 `--proxy` 全都改走它——「浏览器能上网、下载器却全超时」的病根是 urllib 只认环境变量、不吃系统代理 | 已完成（源码态与产物态各验：系统代理读出 `http://192.168.31.128:1082`，把 cfg.proxy 指到死地址立刻连接被拒→证明确实走代理；`test_freedl` 133、`test_freedl_builtin` 68、`test_freedl_yt` 36、`test_downloads_page` 78、`test_packaging_guards` 33 全绿） | 01-02 | 01-02 | [S10-7-更新与补齐跟随系统代理](S10-7-更新与补齐跟随系统代理.md) |
