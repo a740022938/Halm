@@ -317,7 +317,9 @@ def check_endpoints() -> tuple[dict, str, dict]:
                 line, {"test_restore_live.py":
                        f"当前配置的服务商 {active}（{active_url}）连不上——本地模型没启动时"
                        f"它会拿不到工具回合，报出来像「回退坏了」"})
-    return (_item("endpoints", "模型端点", OK, line, "当前端点活着，跟随配置的测试照跑"), line, {})
+    # 名字已经叫「模型端点」了，说明里就别再把「模型端点：」重复一遍
+    return (_item("endpoints", "模型端点", OK, "；".join(notes),
+                  "当前端点活着，跟随配置的测试照跑"), line, {})
 
 
 # ── 4) 运行环境（venv / 壳根） ─────────────────────────────────────────────
