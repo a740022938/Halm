@@ -11,6 +11,7 @@
 只在**它准备收尾**时跑一次，不打扰正常干活。
 """
 
+import re
 from pathlib import Path
 
 # 核不过时，最多把它叫回来补几次（每次都要花一步）
@@ -51,7 +52,22 @@ QUERY_CLAIMS = ("我搜了", "我搜过", "刚搜了", "又搜了", "重新搜�
 
 
 
-# 太大的文件不逐字比，只核存在和规模（避免把几 MB 读进内存）
+# 「我亲自核实过」的说法：比 QUERY_CLAIMS 更硬的担保，通常还带一句
+# 「不是凭记忆」。第二例真机就栽在这：llama.cpp 它报 `v1.3.0 正式版（2026-12-31）`，
+# 原话是「我刚从 GitHub 官方仓库核实过（不是凭记忆）」「刚用 fetch_page 打开核实过」，
+# 而 GitHub 上根本没有 v1.3.0，最新是 b13895 的 Pre-release。
+# 这类句子的隐患不在"有没有查"，而在**它替自己背书**：正文一个 [n] 都不标，
+# 用户没法核，事后也无从对账。
+PROOF_CLAIMS = ("核实过", "核实完毕", "不是凭记忆", "非凭记忆", "我刚打开", "刚打开官方",
+                "官方页面核实", "官方仓库核实", "以官方原文为准", "源码级")
+
+
+def claims_proof(text: str) -> bool:
+    t = str(text or "")
+    return any(w in t for w in PROOF_CLAIMS)
+
+
+
 BIG = 512 * 1024
 
 # 完成态断言：这些词一出现，就是在说"我做了"
@@ -437,6 +453,17 @@ def check(artifacts: list, work_dir: str, answer: str = "", ask: str = "",
             and claims_checked(answer)):
         msg = ("它说「搜过了 / 查到了 / 有实锤」，但这一轮没有任何检索动作"
                "（没调 web_search / fetch_page / http_request）")
+        lines.append("✗ " + msg)
+        bad.append(msg)
+
+    # 规则 D：它说「我从官方页核实过（不是凭记忆）」，正文却一个编号都不标。
+    # 壳确实查了（grounded 为真），可这句话是在替自己担保——没有编号，用户无从核对。
+    # 上一轮它就是这么把编造的 llama.cpp `v1.3.0` 说成「刚打开 GitHub 核实过」的：
+    # 工具确实调了、页面确实抓了，但它读没读到、读到的是不是那个版本，全靠它一句话。
+    # 所以不去判真伪（壳判不了），只要求它**把话落到编号上**，否则回去改。
+    if grounded and claims_proof(answer) and not re.search(r"\[\d{1,2}\]", str(answer or "")):
+        msg = ("它说「核实过 / 不是凭记忆」，但正文没标任何 [编号]，"
+               "看不出这句话落在哪条资料上（要么标编号，要么别这么担保）")
         lines.append("✗ " + msg)
         bad.append(msg)
 

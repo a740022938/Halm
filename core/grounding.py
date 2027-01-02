@@ -65,11 +65,13 @@ def _has(text: str, words) -> str:
     return ""
 
 
-def plan(ask: str) -> dict:
+def plan(ask: str, ctx: str = "") -> dict:
     """判这一问要不要壳替它查。返回 {on, why, query}。
 
     只判**输入**：这句话要的是外部事实，就查。判错的代价不对称——
     多查一次只是慢十几秒，漏查一次就是它开始编。
+    `ctx` 是最近几轮的原文：只有代词/大类（「它」「那个引擎」）时，
+    实体得从那里捞，不然抽出来的 query 是空转的。
     """
     t = (ask or "").strip()
     low = t.lower()
@@ -92,11 +94,13 @@ def plan(ask: str) -> dict:
         return {"on": False, "why": f"干活指令（{hit_doing}）", "query": ""}
 
     if hit_sign:
-        return {"on": True, "why": f"事实类（{hit_sign}）", "query": _query_for(t)}
+        return {"on": True, "why": f"事实类（{hit_sign}）",
+                "query": _with_ctx(_query_for(t), t, ctx)}
 
     # 没有信号词，但这句话里躺着明确的型号/版本号（Qwen4、v1.1.8、RTX 3060）
     if _looks_like_model(t):
-        return {"on": True, "why": "问的是具体型号/版本", "query": _query_for(t)}
+        return {"on": True, "why": "问的是具体型号/版本",
+                "query": _with_ctx(_query_for(t), t, ctx)}
 
     return {"on": False, "why": "不像要外部事实", "query": ""}
 
@@ -118,6 +122,34 @@ def _query_for(t: str) -> str:
             if w not in q:
                 q = (q + " " + w).strip()
     return q
+
+
+# 只谈「它/这个/那个/引擎/模型」这种代词或大类——实体在上一轮，得从上下文捞。
+GENERIC_SUBJ = ("它", "这个", "那个", "引擎", "模型", "工具", "框架", "软件",
+                "这个引擎", "那个引擎")
+
+
+def _with_ctx(q: str, t: str, ctx: str) -> str:
+    """把上一轮聊的实体补进 query。
+
+    真机第三例：「最新版的引擎是哪个版本？」——这一句里没有任何专名，
+    壳抽出来是 `的引擎 最新版本 更新日志`，搜回来的是 Minecraft 更新日志；
+    而上一轮明明刚聊过 llama.cpp / Strata。实体在上文，抽词只看当前句就会空转。
+    """
+    if not ctx or _strong(q):
+        return q
+    if not any(w in t for w in GENERIC_SUBJ):
+        return q
+    ents = []
+    for w in re.findall(r"[A-Za-z][A-Za-z0-9._\-]{2,}", ctx):
+        wl = w.lower()
+        if wl in EN_STOP or wl in ("llm", "api", "ok", "cpu", "gpu"):
+            continue
+        if w not in ents:
+            ents.append(w)
+        if len(ents) >= 2:
+            break
+    return (" ".join(ents) + " " + q).strip() if ents else q
 
 
 def _looks_like_model(t: str) -> bool:
@@ -167,6 +199,9 @@ def query_of(ask: str) -> str:
         if w in body:
             body = body.replace(w, " ")
     cjk = [seg for seg in _CJK.findall(body) if len(seg) >= 2]
+    # 「的引擎」这种从虚词起头的碎片，搜出去只会污染 query
+    cjk = [seg.lstrip("的了是和与在就都也还这那") for seg in cjk]
+    cjk = [seg for seg in cjk if len(seg) >= 2]
 
     # 中文片段常把一句话切成「腾讯混元」「开源了吗」这种，长的更可能是实体
     cjk = sorted(dict.fromkeys(cjk), key=len, reverse=True)[:3]
@@ -287,41 +322,47 @@ def cited(text: str) -> bool:
     return bool(re.search(r"\[\d{1,2}\]", text or ""))
 
 
-def _grams(s: str) -> set:
-    """粗粒度的「内容指纹」：中文取二字片段，英文/数字取整词（小写）。
+def _strong(s: str) -> set:
+    """「具体成分」：带数字的串（版本号/日期/型号）和像专名的英文词。
 
-    中文没分词，这里不做词性分析，只求够用：能不能看出「这段话和那条资料
-    说的是同一件事」。
+    只认这些，不认中文二字词。原因：上一版拿二字片段重叠当相关性，
+    「更新」「版本」「发布」「日志」这种公用词一撞就成立，
+    结果把 **Minecraft 更新日志** 挂到了「Strata 最新版」的回答屁股后面——
+    问的是推理引擎，来源是游戏日志，用户一眼就知道这又是糊弄。
     """
-    s = re.sub(r"\s+", "", s or "")
-    g = set()
-    for seg in re.findall(r"[\u4e00-\u9fa5]+", s):
-        for i in range(len(seg) - 1):
-            g.add(seg[i:i + 2])
-    for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9._\-]{2,}", s):
-        g.add(w.lower())
-    return g
+    out = set()
+    for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9._\-]{2,}", s or ""):
+        wl = w.lower()
+        if len(wl) < 3:
+            continue
+        if any(c.isdigit() for c in wl):
+            out.add(wl)                       # 8.0.81 / 2026-12-11 / rtx3060
+        elif len(wl) >= 4 and wl not in EN_STOP:
+            out.add(wl)                       # strata / llama.cpp / github
+    return out
 
 
-def relevant(text: str, items, need: int = 4) -> list:
-    """回答和资料到底是不是在说同一件事。
+EN_STOP = {"with", "this", "that", "from", "your", "have", "will", "more", "than",
+           "about", "into", "open", "free", "news", "home", "page", "down", "load",
+           "http", "https", "www", "com", "html", "index", "click", "here"}
 
-    只看两样：中文二字片段的重叠数（够 4 个才算同一话题），
-    或者有没有共享的**硬证据**——带数字的词（版本号、日期、显存大小）。
-    硬证据一条就够：`8.0.81` 同时出现在答案和资料里，那就是真对上了。
-    排序只让「含同一串版本号/日期」的往前挪一格，其余保持搜索原序：
-    自己另排一套容易把「企业微信的日志」当成「微信的日志」顶上来（真踩过）。
+
+def relevant(text: str, items, need: int = 1) -> list:
+    """回答和资料到底是不是在说同一件事——只认**具体成分**的重合。
+
+    要么共享同一串版本号/日期，要么共享同一个英文专名（Strata、llama.cpp）。
+    中文二字词一律不算数，宁可不附来源，也不挂错来源。
     """
-    a = _grams(text)
+    a = _strong(text)
     scored = []
     for idx, it in enumerate(items or []):
-        b = _grams(str(it.get("title", "")) + " " + str(it.get("content", "")))
-        inter = a & b
-        hard = {x for x in inter if re.search(r"\d", x) and len(x) >= 3}
-        if len(inter) >= need or hard:
-            scored.append(((1 if hard else 0, -idx), it))
-    scored.sort(key=lambda x: x[0], reverse=True)
-    return [it for _, it in scored]
+        b = _strong(str(it.get("title", "")) + " " + str(it.get("content", "")) +
+                    " " + str(it.get("url", "")))
+        hit = a & b
+        if len(hit) >= need:
+            scored.append((len(hit), -idx, it))
+    scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    return [it for _, _, it in scored]
 
 
 def attach(p: dict, text: str):

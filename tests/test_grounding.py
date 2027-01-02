@@ -190,6 +190,32 @@ chk("对不上 → 一条都不附（第一例：本机问题挂了无关来源�
 t4, k4 = grounding.attach({"ok": False, "items": []}, ANS_WX)
 chk("没查到就什么都不加", k4 == "none" and t4 == "")
 
+print("— 只认具体成分：共享版本号/专名才算对得上，公用中文词不算 —")
+MC = {"ok": True, "query": "引擎 最新版本 更新日志", "items": [
+    {"title": "Minecraft 更新日志：Java 与基岩版 · Endgame Tools",
+     "url": "https://endgametools.com/zh-CN/minecraft/changelogs",
+     "content": "我的世界 更新日志 版本 发布 最新"},
+    {"title": "Strata 0.2.49", "url": "https://github.com/Niko1221/Strata/releases",
+     "content": "Strata 0.2.49 released 13 hours ago"},
+]}
+ANS_S = "**Strata 最新版：v0.2.49**（2027-01-01 发布），最近几个版本：0.2.48、0.2.47。"
+keep = grounding.relevant(ANS_S, MC["items"])
+chk("Minecraft 更新日志不算相关（只有公用词）",
+    all("minecraft" not in (i["url"] + i["title"]).lower() for i in keep), [i["title"] for i in keep])
+chk("Strata 那条算相关（共享专名与版本号）",
+    any("Strata" in i["title"] for i in keep), [i["title"] for i in keep])
+tM, kM = grounding.attach(MC, ANS_S)
+chk("挂来源时不出现 Minecraft", "Minecraft" not in tM and "endgametools" not in tM, tM)
+
+print("— 上下文补实体：这一句只有「引擎」，实体在上一轮 —")
+CTX = "llama.cpp 是 C++ 写的推理引擎。你现在跑的是 Strata，版本 0.2.49。"
+pq = grounding.plan("最新版的引擎是哪个版本？", CTX)["query"]
+chk("从上一轮捞到专名（llama.cpp / Strata）",
+    ("llama.cpp" in pq or "Strata" in pq), pq)
+pq2 = grounding.plan("微信手机端最新版本是哪个版本？", CTX)["query"]
+chk("本句已有实体就不硬塞上文（微信不变成 llama.cpp）",
+    "微信" in pq2 and "llama.cpp" not in pq2, pq2)
+
 print("— 真进 system：挨着本机实况、在角色约束之前 —")
 from core.agent.turn_prompt import TurnScaffold                     # noqa: E402
 
@@ -221,6 +247,15 @@ v_yes = _verify.check([], str(ROOT), answer=ANS, ask="Qwen4 什么时候发布",
                       tool_steps=0, grounded=True)
 chk("没托管检索时，零工具仍判「没搜过」", v_no["ok"] is False, v_no["bad"])
 chk("壳真查过后放行", v_yes["ok"] is True, v_yes["bad"])
+
+print("— 规则 D：说「核实过（不是凭记忆）」就得落到编号上 —")
+PROOF = "查到了，我刚从 GitHub 官方仓库核实过（不是凭记忆）：最新版 v1.3.0。"
+v_p = _verify.check([], str(ROOT), answer=PROOF, ask="最新版引擎是哪个",
+                    tool_steps=2, grounded=True)
+chk("说「核实过」却没标编号 → 判不过", v_p["ok"] is False, v_p["bad"])
+v_p2 = _verify.check([], str(ROOT), answer=PROOF.replace("v1.3.0", "v1.3.0[1]"),
+                     ask="最新版引擎是哪个", tool_steps=2, grounded=True)
+chk("标了编号就放行", v_p2["ok"] is True, v_p2["bad"])
 
 print()
 print(f"通过 {ok} 项，失败 {fail} 项")

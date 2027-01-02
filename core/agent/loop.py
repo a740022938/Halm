@@ -242,7 +242,17 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
         # 只是明写「没查到」，逼它说不知道而不是补编。
         self._ground = {}
         if not self._small:
-            _gp = grounding.plan(str(_last_user.get("content") or ""))
+            # 抽词时把最近两轮原文一起给它：用户常说「它」「那个引擎」，
+            # 实体只在上文里，光看当前这句会抽出「的引擎 最新版本」这种空词。
+            # 注意 messages 里夹着 note，取「最近的 user/assistant」而不是最后两条，
+            # 否则上下文被一条 note 顶掉，等于没给。
+            _hist = [m for m in (self.session.messages or [])
+                     if m.get("role") in ("user", "assistant")]
+            _cur = str(_last_user.get("content") or "")
+            if _hist and str(_hist[-1].get("content") or "") == _cur:
+                _hist = _hist[:-1]
+            _ctx = " ".join(str(m.get("content") or "")[:300] for m in _hist[-2:])
+            _gp = grounding.plan(_cur, _ctx)
             if _gp.get("on"):
                 self.emit({"type": events.STATUS,
                            "text": f"这一问要外部事实 · 替你查「{_gp.get('query') or ''}」…"})
@@ -475,6 +485,22 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
                             log("托管检索：它没标编号，按相关性附了来源（已注明未经逐句引用）")
                     elif (self._ground or {}).get("ok"):
                         log("托管检索：资料与回答对不上（或它没用资料），本次不附来源")
+                    else:
+                        # 壳没查到、它自己抓过页面时，把**它这轮真打开过的地址**列出来。
+                        # 这是工具账本上的事实，不是替它背书；否则「我刚核实过」这句话
+                        # 用户依然无从核对（真机第三例就是这样：说核实过、底下什么都没有）。
+                        _own = []
+                        for _st in (self._ui_steps or []):
+                            _u = (_st.get("args") or {}).get("url")
+                            if isinstance(_u, str) and _u.startswith("http") and _u not in _own:
+                                _own.append(_u)
+                        if _own:
+                            _blk = ("\n\n它这轮自己打开过：\n"
+                                    + "\n".join(f"{i}. {u}" for i, u in enumerate(_own[:3], 1)))
+                            text = text + _blk
+                            self._said = text
+                            self.emit({"type": events.DELTA, "text": _blk})
+                            log(f"托管检索没有可用资料，附上它自己打开过的 {len(_own[:3])} 个地址")
                     # 先落回答、再落证据：会话里的顺序要和界面上看到的一样
                     #（界面上回答是流式先出现的，提示跟在它后面）
                     self.session.add_assistant(text, ui=self._ui_brief_data(), images=self._turn_imgs or None)
