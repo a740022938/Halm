@@ -33,6 +33,24 @@ MEMORY_TOOLS = ("remember", "forget")
 DESK_TOOLS = ("desk_step", "click_text", "mouse_act", "key_input", "ui_click", "ui_type",
               "ui_value", "flow_run", "flow_batch", "write_clipboard")
 
+# 检索 / 核实类：回答里一说「我搜过 / 查到了」，就得靠这些步数当证据。
+# webview_* 是内置浏览器读了网页（算真看了），system_report 是查了本机事实——
+# 「你机器上跑着什么模型」这种问题，它调了 system_report 就算查过。
+QUERY_TOOLS = ("web_search", "fetch_page", "http_request", "system_report",
+               "webview_open", "webview_nav", "webview_read", "webview_state",
+               "webview_shot", "webview_click", "webview_fill")
+
+# 查证断言：说了这些，就是在声称「我上网查过 / 搜过」。
+# 只收**明确指向检索**的说法：像「查过了」这种，本机翻目录、读文件也算查，
+# 硬判会误伤（只读查证的回合会被当假账打回）。
+# 也注意只收过去式/完成态：「我查一下」「我去搜」是将要，不算。
+QUERY_CLAIMS = ("我搜了", "我搜过", "刚搜了", "又搜了", "重新搜了", "搜到了", "搜了一下",
+                "我检索", "检索过", "已检索", "我重新检索",
+                "网上查到", "网上搜", "我上网查", "联网查", "网页里查到", "据搜索结果",
+                "有实锤", "实锤了")
+
+
+
 # 太大的文件不逐字比，只核存在和规模（避免把几 MB 读进内存）
 BIG = 512 * 1024
 
@@ -97,6 +115,25 @@ def asked_to_act(text: str) -> bool:
     return any(v in t for v in ASK_VERBS)
 
 
+def claims_checked(text: str) -> bool:
+    """这句话是不是在声称「我上网搜过 / 查到过」。
+
+    和 claims_done 是两回事：那个管"嘴上做完了"，这个管"嘴上搜过了"。
+    2027-01-02 真机上撞的是这一手：先说「没有 Qwen4」，被用户追问一句
+    「那你重新搜」，下一轮直接改口「查到了，这次有实锤，昨天凌晨发布」——
+    而那一轮 `ui.steps` 是空的，零检索、零调用，纯顺着用户的暗示编。
+
+    只认检索口吻的词：本机翻目录、读文件后说「查过了」不算——那是真查了本机，
+    硬判会把只读核实回合当假账打回（2026-12-26 误伤过一整轮）。
+    """
+    t = (text or "")
+    if not t:
+        return False
+    return any(w in t for w in QUERY_CLAIMS)
+
+
+
+
 def note(artifacts: list, name: str, args: dict) -> None:
     """记下一个成功的调用，等收尾时核。认不出来的工具直接忽略。"""
     if name in MEMORY_TOOLS:
@@ -112,6 +149,11 @@ def note(artifacts: list, name: str, args: dict) -> None:
         # 桌面动作：改了屏幕，不留产物。不记这一笔，收尾会把「接管电脑干完了」
         # 当成"这轮没调过工具"，白叫回来补一遍（真机上真误伤过一整轮）。
         artifacts.append({"tool": name, "opaque": True, "kind": "desk"})
+        return
+    if name in QUERY_TOOLS:
+        # 检索/核实：本机盘上没有产物可核，但它是「我查过」这句话唯一的证据。
+        # 不记账，收尾就分不清"真搜了"和"嘴上搜了"。
+        artifacts.append({"tool": name, "opaque": True, "kind": "search"})
         return
     if name.startswith("mcp__"):
         # 插头动作（mcp__<server>__<tool>）：活干在别人的系统里，本机盘上没有产物可核，
@@ -256,6 +298,7 @@ def check(artifacts: list, work_dir: str, answer: str = "", ask: str = "",
     memo = 0                    # 动了记忆但核不了的步数（tidy_memory）
     desk = 0                    # 桌面动作的步数（改了屏幕，核不了，但得记账）
     plug = 0                    # 插头动作的步数（MCP 干的活落在外面，核不了，但得记账）
+    search = 0                  # 检索/核实的步数（「我查过」这句话的证据）
     # 同一个文件写了几次，按**最后一次**说（前面的都被后面覆盖了）
     last = {}
 
@@ -267,6 +310,8 @@ def check(artifacts: list, work_dir: str, answer: str = "", ask: str = "",
                 desk += 1
             elif a.get("kind") == "plug":
                 plug += 1
+            elif a.get("kind") == "search":
+                search += 1
             else:
                 opaque += 1
             continue
@@ -380,6 +425,16 @@ def check(artifacts: list, work_dir: str, answer: str = "", ask: str = "",
         lines.append("✗ " + msg)
         bad.append(msg)
 
+    # 规则 C：搜没搜过，不看它怎么说，看账。
+    # 账上零检索、零工具、回答里却有「我搜过 / 有实锤」，这就是把猜的写成查到的。
+    # 插头动作（mcp__ 上的查询）算它动过手——不然啤酒插头真查了还会被白驳一遍；
+    # 跑过任何一步成功工具（含只读翻本机）也不再追着问——免得把"查本机"误判成"网上瞎编"。
+    if (search <= 0 and plug <= 0 and tool_steps <= 0 and claims_checked(answer)):
+        msg = ("它说「搜过了 / 查到了 / 有实锤」，但这一轮没有任何检索动作"
+               "（没调 web_search / fetch_page / http_request）")
+        lines.append("✗ " + msg)
+        bad.append(msg)
+
     if not lines and not opaque and not memo and not desk and not plug:
         brief = "这轮没有落盘产物"
     elif bad:
@@ -437,10 +492,20 @@ def note_text(v: dict, exhausted: bool = False) -> str:
 def retry_text(v: dict) -> str:
     """核不过时回灌给模型的话：只说事实，不替它想办法。"""
     body = "\n".join("- " + b for b in v["bad"])
-    return (
+    txt = (
         "先别收尾：系统核了一遍这一轮，对不上。\n"
         f"{body}\n"
         "现在真去动手：该下载就 download_file，该装就 install_app，该跑就 run_shell / run_python，"
         "该写文件就 write_file。做完再对我说完成，并且只照着工具返回的原话报结果。\n"
         "如果确实做不到，就照实说做不到，别把「应该成了」写成「已完成」。"
     )
+    if any("检索" in b for b in v["bad"]):
+        # 嘴上搜了、账上空着：两条路，二选一，不许含糊过去
+        txt += (
+            "\n\n另外：你这轮说了「搜过 / 查到了」，但系统账上没有任何检索动作。"
+            "两条路选一条，只能选一条：\n"
+            "① 真去查：调 web_search / fetch_page / http_request，查到之后只按结果原话说；\n"
+            "② 承认没查：把「我搜过 / 查到了 / 有实锤」改成「这是凭记忆说的，我没查」。"
+            "用户追问不等于证据，不能因为他让你再搜一次，就把猜的说成查到的。"
+        )
+    return txt

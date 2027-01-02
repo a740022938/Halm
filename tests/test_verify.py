@@ -311,5 +311,56 @@ v = verify.check(arts, str(work), answer="队列里 5 个任务，27 号下完�
 chk("只读插头也记账（步数分开数）", v["ok"] and v["plug"] == 2, v)
 memmod.PATH = real_mem
 
+print("— 搜没搜过看账，不看嘴（2027-01-02 真机：追问一句就改口「有实锤」）—")
+# 实况：模型先说「没有 Qwen4」，用户追问「那你重新搜」，下一轮直接答
+# 「查到了，这次有实锤——Qwen4 真有了，就在昨天凌晨发布」，
+# 而那一轮 ui.steps 是空的：零检索、零调用，纯顺着用户的暗示编。
+lie = "查到了，这次有实锤——Qwen4 真有了，就在昨天（2026-01-01）凌晨发布。"
+arts = []
+v = verify.check(arts, str(work), answer=lie, ask="那你重新搜Qwen4")
+chk("零工具 + 有实锤 → 判不过", not v["ok"], v)
+chk("点明没有任何检索动作", any("没有任何检索动作" in b for b in v["bad"]), v["bad"])
+t = verify.retry_text(v)
+chk("回灌话给出两条路", "真去查" in t and "承认没查" in t, t)
+chk("回灌话堵死顺着追问编", "追问不等于证据" in t, t)
+
+arts = []
+verify.note(arts, "web_search", {"query": "Qwen4 发布"})
+chk("web_search 记进账（kind=search）",
+    len(arts) == 1 and arts[0].get("kind") == "search", arts)
+v = verify.check(arts, str(work), answer="我搜了，官方页面没有这一条，只有社区传闻。", ask="搜一下")
+chk("真搜过就不判不过", v["ok"], v)
+
+v = verify.check([], str(work), answer="我重新搜了，这次有结果。")
+chk("零工具 + 我重新搜了 → 不过", not v["ok"], v)
+
+v = verify.check([], str(work), answer="我查一下官网再回你。")
+chk("「我查一下」是将要，不算声称", v["ok"], v)
+
+v = verify.check([], str(work), answer="我在你的日志里查过了，没有这条报错。", tool_steps=2)
+chk("查本机（有只读步数）不按「网上瞎编」判", v["ok"], v)
+
+chk("认得出 我搜过", verify.claims_checked("我搜过官方仓库"))
+chk("认得出 有实锤", verify.claims_checked("这次有实锤"))
+chk("不把 查过了 当检索声称（本机也算查）", not verify.claims_checked("查过了，不在这"))
+chk("不把 我查一下 当声称", not verify.claims_checked("我查一下再说"))
+chk("不把寒暄当声称", not verify.claims_checked("早上好"))
+
+arts = []
+verify.note(arts, "mcp__freedl__search_models", {"q": "qwen4"})
+v = verify.check(arts, str(work), answer="我在模型库里搜到了 Qwen4-35B-A3B。")
+chk("插头查过也算证据", v["ok"] and v["plug"] == 1, v)
+
+print("— 检索/核实类工具的名字要与注册表对得上 —")
+import re as _re                                              # noqa: E402
+_src = Path("core/verify.py").read_text(encoding="utf-8")
+_m = _re.search(r"QUERY_TOOLS = \(([^)]+)\)", _src, _re.S)
+_declared = set(_re.findall(r'"([a-z_]+)"', _m.group(1))) if _m else set()
+from core import tools as _tls                                # noqa: E402
+_tls.load_all()
+_names = {s.get("function", {}).get("name") for s in _tls.schemas()}
+_missing = sorted(_declared - _names)
+chk("源码里没有拼错的工具名（拼错=闸门永远不认）", not _missing, _missing)
+
 print(f"\n收尾自检测试 {ok}/{ok + bad_n}" + ("：通过" if bad_n == 0 else "：有失败"))
 sys.exit(0 if bad_n == 0 else 1)
