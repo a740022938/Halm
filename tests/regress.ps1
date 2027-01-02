@@ -279,8 +279,13 @@ if ($Cloud) {
     }
 }
 
-# 4) 当前配置指向的模型端点：没人在听，就别让「真模型」脚本一个个去撞连接拒绝
-#    （2026-12-27 加：test_restore_live 跟随当前配置，配置指 local 而本地模型没起，
+# 4) 模型端点：把**配了的每个**都探一遍，而不是只报当前那一个。
+#    2027-01-02 修：以前只念 config.provider 一条，而这台机的 provider 是 local
+#    → http://127.0.0.1:8686/v1（Qwen4 官方那套早删了），于是一行「模型端点：local → … 连不上」
+#    天天挂着，实际用的是 strata 8080 的 qwen4-35b-a3b-balanced——提示和现实对不上，
+#    看多了就没人信这一行了。现在逐条列，当前那个标「（当前）」。
+#    仍保留原有作用：当前指向的端点连不上时，跳过跟随配置跑的 test_restore_live。
+#    （2026-12-27 的起因：test_restore_live 跟随当前配置，配置指 local 而本地模型没起，
 #      它拿不到工具回合，报「用了 restore=False」——看着像回退坏了，其实是端点没开。）
 $cfgAll = $null
 $cfgPath2 = Join-Path $root "config\config.json"
@@ -302,14 +307,24 @@ function Test-HttpReachable([string]$Url, [int]$TimeoutMs = 1500) {
 
 $activeName = if ($cfgAll -and $cfgAll.provider) { $cfgAll.provider } else { "" }
 $activeUrl = ""
-if ($cfgAll -and $activeName -and $cfgAll.providers -and $cfgAll.providers.$activeName) {
-    $activeUrl = $cfgAll.providers.$activeName.base_url
+$activeReach = $false
+$probeNote = @()
+if ($cfgAll -and $cfgAll.providers) {
+    foreach ($pp in $cfgAll.providers.PSObject.Properties) {
+        $pu = "$($pp.Value.base_url)".Trim()
+        if (-not $pu) { continue }
+        $reach = Test-HttpReachable $pu
+        $mark = $(if ($pp.Name -eq $activeName) { "（当前）" } else { "" })
+        $probeNote += ("$($pp.Name)$mark → $pu " + $(if ($reach) { "可达" } else { "连不上" }))
+        if ($pp.Name -eq $activeName) {
+            $activeUrl = $pu
+            $activeReach = $reach
+        }
+    }
 }
-if ($activeUrl) {
-    if (Test-HttpReachable $activeUrl) {
-        $envNotes += "模型端点：$activeName → $activeUrl 可达"
-    } else {
-        $envNotes += "模型端点：$activeName → $activeUrl 连不上"
+if ($probeNote.Count -gt 0) {
+    $envNotes += "模型端点：" + ($probeNote -join "；")
+    if (-not $activeReach -and $activeUrl) {
         # 跟随当前配置跑的脚本（不是自己硬指服务商的那些）
         if ($skip.ContainsKey("test_restore_live.py") -eq $false) {
             $skip["test_restore_live.py"] = "当前配置的服务商 $activeName（$activeUrl）连不上——本地模型没启动时它会拿不到工具回合，报出来像「回退坏了」"
@@ -317,7 +332,7 @@ if ($activeUrl) {
         if ($Smoke) { $envNotes += "  · -Smoke 大概率也起不来（同一个端点）" }
     }
 } else {
-    $envNotes += "模型端点：配置里没读到当前服务商，跳过这项自检"
+    $envNotes += "模型端点：配置里没读到任何服务商，跳过这项自检"
 }
 
 # -Only 允许 "resume,verify" 这种写法
