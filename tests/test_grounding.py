@@ -1,0 +1,185 @@
+"""托管检索的测试（S10-17）。
+
+验六件事：
+1. **判在输入侧**：事实类/型号问题要查；寒暄、干活指令、本机事实不查；
+2. **抽词不靠模型**：型号/英文串留得住，问句碎片（什么时候、多少钱）滤得掉；
+3. **查得干净**：只留 http 结果、条数有上限；搜不通/没结果都变成「没查到」，不抛；
+4. **资料段写死「不许补编」**，且给编号不给自由发挥的余地；
+5. **来源由代码拼**：条数、格式固定；没查到时一个字都不加；
+6. **真进了 system**：TurnScaffold 拼出来的 system 里带资料段。
+"""
+import os
+import sys
+import types
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from core import context, grounding, searxng                     # noqa: E402
+
+ok = 0
+fail = 0
+
+
+def chk(name, cond, extra=""):
+    global ok, fail
+    if cond:
+        ok += 1
+        print("  ok ", name)
+    else:
+        fail += 1
+        print("  FAIL", name, extra)
+
+
+print("— 判：要不要壳替它查 —")
+ON = [
+    "Qwen4 是什么时候发布的",
+    "最新版的 yt-dlp 是多少",
+    "笔记本 4060 现在驱动哪个版本稳",
+    "帮我查一下 SearXNG 怎么配 json 格式",
+    "Halm v1.1.8 更新了啥",
+    "腾讯混元有没有开源",
+    "RTX 3060 跑 35B 模型够吗",
+]
+for q in ON:
+    p = grounding.plan(q)
+    chk(f"要查：{q[:18]}", p["on"] is True and bool(p["query"]), p)
+
+OFF = [
+    ("你好", "寒暄"),
+    ("谢谢啦", "寒暄"),
+    ("帮我写一个批量改名的脚本", "干活"),
+    ("把这张图压到 2MB", "干活"),
+    ("我这台机器显存还剩多少", "本机"),
+    ("本机现在跑的是哪个模型", "本机"),
+    ("D盘还有多少空间", "本机"),
+]
+for q, why in OFF:
+    p = grounding.plan(q)
+    chk(f"不查（{why}）：{q[:16]}", p["on"] is False, p)
+
+print("— 抽词：壳来定，不让模型押偏 —")
+q1 = grounding.query_of("Qwen4 是什么时候发布的")
+chk("留下型号 Qwen4", "Qwen4" in q1, q1)
+chk("滤掉「什么时候」「发布」", "什么时候" not in q1 and "发布" not in q1, q1)
+q2 = grounding.query_of("最新版的 yt-dlp 是多少")
+chk("留下 yt-dlp", "yt-dlp" in q2, q2)
+chk("滤掉「最新」", "最新" not in q2, q2)
+q3 = grounding.query_of("帮我查一下 SearXNG 怎么配 json 格式")
+chk("留下 SearXNG 与 json", "SearXNG" in q3 and "json" in q3, q3)
+q4 = grounding.query_of("这个好用吗")
+chk("抽不出就退回原话，不留空词", bool(q4.strip()), q4)
+chk("问「最新」时把意图词补进 query",
+    "最新" in grounding.plan("最新版的 yt-dlp 是多少")["query"],
+    grounding.plan("最新版的 yt-dlp 是多少")["query"])
+chk("没问「最新」就不瞎加",
+    "最新" not in grounding.plan("Qwen4 是什么时候发布的")["query"],
+    grounding.plan("Qwen4 是什么时候发布的")["query"])
+chk("query 有长度上限", len(grounding.query_of("啊" * 200)) <= 24)
+
+print("— 查：任何失败都变「没查到」 —")
+real_ping, real_search = searxng.ping, searxng.search
+try:
+    searxng.ping = lambda cfg=None: True
+    searxng.search = lambda q, cfg=None, count=6, **kw: {"results": [
+        {"title": "标题一", "url": "https://a.example/1", "content": "摘要一"},
+        {"title": "", "url": "https://a.example/2", "content": ""},
+        {"title": "本地", "url": "file:///c:/x", "content": "该丢"},
+        {"title": "t3", "url": "https://a.example/3", "content": "c3"},
+        {"title": "t4", "url": "https://a.example/4", "content": "c4"},
+        {"title": "t5", "url": "https://a.example/5", "content": "c5"},
+        {"title": "t6", "url": "https://a.example/6", "content": "c6"},
+    ]}
+    p = grounding.fetch({"on": True, "query": "Qwen4"}, {})
+    chk("查到就 ok", p["ok"] is True, p.get("why"))
+    chk("条数有上限（5）", len(p["items"]) == 5, len(p["items"]))
+    chk("非 http 结果被丢掉", all(i["url"].startswith("http") for i in p["items"]))
+    chk("空标题退回 url", p["items"][1]["title"].startswith("https://"))
+
+    searxng.search = lambda q, cfg=None, count=6, **kw: {"results": []}
+    p2 = grounding.fetch({"on": True, "query": "Qwen4"}, {})
+    chk("没结果也 ok=False", p2["ok"] is False and "没" in p2["why"], p2.get("why"))
+
+    def boom(*a, **kw):
+        raise RuntimeError("连不上")
+    searxng.search = boom
+    p3 = grounding.fetch({"on": True, "query": "Qwen4"}, {})
+    chk("搜索抛错不外抛", p3["ok"] is False and "检索出错" in p3["why"], p3.get("why"))
+
+    searxng.ping = lambda cfg=None: False
+    searxng.ensure = lambda cfg=None: {"ok": False, "started": False, "why": "没安装"}
+    p4 = grounding.fetch({"on": True, "query": "Qwen4"}, {})
+    chk("搜索服务没起来就说没起来",
+        p4["ok"] is False and "没起来" in p4["why"], p4.get("why"))
+
+    p5 = grounding.fetch({"on": True, "query": "  "}, {})
+    chk("空词不查", p5["ok"] is False)
+finally:
+    searxng.ping, searxng.search = real_ping, real_search
+
+print("— 资料段：不许补编写死在里面 —")
+searxng.ping = lambda cfg=None: True
+searxng.search = lambda q, cfg=None, count=6, **kw: {"results": [
+    {"title": "Qwen4 发布公告", "url": "https://a.example/q", "content": "2026-12-31 发布"},
+    {"title": "第二篇", "url": "https://a.example/2", "content": "细节"},
+]}
+try:
+    blk = grounding.block(grounding.fetch({"on": True, "query": "Qwen4"}, {}))
+finally:
+    searxng.ping, searxng.search = real_ping, real_search
+
+chk("带编号 [1]", "[1]" in blk and "[2]" in blk)
+chk("带 url", "https://a.example/q" in blk)
+chk("写着「不用再调 web_search」", "不用再调" in blk)
+chk("写着「不许补编」的意思", "不要补" in blk or "资料里没有" in blk)
+chk("写着「不许自己写 URL」", "不许自己写 URL" in blk)
+
+bad = grounding.block({"on": True, "ok": False, "query": "Qwen4", "why": "一条结果都没有"})
+chk("没查到就明写", "没查到" in bad and "一条结果都没有" in bad)
+chk("没查到时禁止编来源", "不许" in bad and "编造" in bad)
+
+print("— 来源：代码拼，模型编不出来 —")
+good = {"ok": True, "items": [{"title": "甲", "url": "https://a.example/1"},
+                              {"title": "乙", "url": "https://b.example/2"}]}
+src = grounding.sources(good)
+chk("两条都列出", "1. 甲 · https://a.example/1" in src and
+    "2. 乙 · https://b.example/2" in src, src)
+chk("没查到时一个字都不加", grounding.sources({"ok": False, "items": []}) == "")
+chk("无结果时不加", grounding.sources({"ok": True, "items": []}) == "")
+
+print("— 真进 system：挨着本机实况、在角色约束之前 —")
+from core.agent.turn_prompt import TurnScaffold                     # noqa: E402
+
+
+def scaffold(ground=""):
+    sess = types.SimpleNamespace(id="t-ground", persona=None, mode="chat",
+                                 ctx_ratio=1.0, abilities=None, messages=[])
+    return TurnScaffold(emit=lambda ev: None, session=sess, small=False,
+                        has_tools=False, tool_allow=None, max_steps=8,
+                        mem_txt="", cs=context.settings({}), nothink=False,
+                        lvl=1, cfg={}, ground=ground)
+
+
+sys_a = scaffold(blk).system_now(max_steps=8, open_=None)["content"]
+sys_b = scaffold("").system_now(max_steps=8, open_=None)["content"]
+chk("system 里带资料段", "这一问的资料" in sys_a)
+chk("资料段确实改变了 system", sys_a != sys_b and "这一问的资料" not in sys_b)
+from core import personas as _personas                              # noqa: E402
+_ptxt = _personas.block(None)
+chk("资料段之后只剩角色约束（近因位仍归角色）",
+    (not _ptxt) or sys_a.rfind(_ptxt) > sys_a.rfind("这一问的资料"),
+    (sys_a.rfind("这一问的资料"), sys_a.rfind(_ptxt) if _ptxt else -1))
+
+print("— 和收尾自检的接口：壳查过了就不算「没搜过」 —")
+from core import verify as _verify                                    # noqa: E402
+ANS = "我搜了一下：Qwen4-Max 是 2026-11-15 发布的[2]。"
+v_no = _verify.check([], str(ROOT), answer=ANS, ask="Qwen4 什么时候发布", tool_steps=0)
+v_yes = _verify.check([], str(ROOT), answer=ANS, ask="Qwen4 什么时候发布",
+                      tool_steps=0, grounded=True)
+chk("没托管检索时，零工具仍判「没搜过」", v_no["ok"] is False, v_no["bad"])
+chk("壳真查过后放行", v_yes["ok"] is True, v_yes["bad"])
+
+print()
+print(f"通过 {ok} 项，失败 {fail} 项")
+sys.exit(0 if fail == 0 else 1)

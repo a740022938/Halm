@@ -11,6 +11,7 @@
 拉起用的是那套独立 venv（<home>\\.venv），不碰 Agent 自己的依赖。
 """
 import json
+import os
 import subprocess
 import sys
 import time
@@ -69,6 +70,29 @@ def search(query: str, cfg: dict = None, count: int = 6, language: str = "zh-CN"
 def _python_of(home: Path) -> Path:
     return home / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
 
+def _child_env() -> dict:
+    """给 SearXNG 子进程的环境：把当前可达的代理塞进标准代理变量。
+
+    它用 requests 抓各引擎，认 `HTTPS_PROXY / HTTP_PROXY`（大小写都认）。
+    没开代理时 `proxy.detect()` 返回空表，这里就不设，保持直连。
+    """
+    env = dict(os.environ)
+    try:
+        from core import proxy
+        px = proxy.detect()
+        u = (px or {}).get("https") or (px or {}).get("http") or ""
+        if u and "://" not in u:
+            u = "http://" + u       # 注册表里存的是 host:port，requests 要带 scheme
+        if u:
+            for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+                env[k] = u
+            env.setdefault("NO_PROXY", "127.0.0.1,localhost")
+            env.setdefault("no_proxy", "127.0.0.1,localhost")
+            env.setdefault("ALL_PROXY", u)
+    except Exception:                                       # noqa: BLE001
+        pass                     # silent-ok: 探测失败就当没代理，直连；不挡拉起
+    return env
+
 
 def ensure(cfg: dict = None) -> dict:
     """确保能用。返回 {'ok': bool, 'started': bool, 'why': str}。"""
@@ -101,6 +125,11 @@ def ensure(cfg: dict = None) -> dict:
         "stdout": subprocess.DEVNULL,
         "stderr": subprocess.DEVNULL,
         "stdin": subprocess.DEVNULL,
+        # 它自己去外网抓结果，而它不吃 Halm 那套 urllib opener：不给环境变量，
+        # 开着的代理对它是隐形的，各引擎全 timeout，搜出来 0 条（实测：
+        # unresponsive_engines = duckduckgo/google cse/wikipedia 全 timeout）。
+        # 引擎全死时它不报错，只回空列表——上层看起来"搜过了但没结果"，最容易被编。
+        "env": _child_env(),
     }
     if sys.platform == "win32":
         # CREATE_NO_WINDOW：python.exe 是控制台程序，不给这个标志就会弹一个黑框

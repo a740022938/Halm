@@ -27,7 +27,8 @@ UI / 测试 / 脚本照旧 `agent._ask(...)`、`from core.agent import wire_mess
 import threading
 import time
 
-from core import context, nudge, route, secret, smalltalk, tools, verify, watchdog
+from core import (context, grounding, nudge, route, secret, smalltalk, tools, verify,
+                  watchdog)
 from core.infra import config, events, journal
 from core.client import LLMClient
 from core.infra.logging import log
@@ -235,6 +236,21 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
                 self.emit({"type": events.STATUS,
                            "text": f"任务偏简单，可走{_route['label']}省些额度（当前档不变）"})
 
+        # S10-17 托管检索：这一问要是「外部事实」，由壳替它查好再让它开口。
+        # 判、抽词、检索三步都在壳里（core/grounding.py）——上一场它自己抽词，
+        # 押到「Qwen3-30B-A3B」上，于是有理有据地答错。查不到也照样进提示词，
+        # 只是明写「没查到」，逼它说不知道而不是补编。
+        self._ground = {}
+        if not self._small:
+            _gp = grounding.plan(str(_last_user.get("content") or ""))
+            if _gp.get("on"):
+                self.emit({"type": events.STATUS,
+                           "text": f"这一问要外部事实 · 替你查「{_gp.get('query') or ''}」…"})
+                _gp = grounding.fetch(_gp, self.cfg)
+                self._ground = _gp
+                self.emit({"type": events.STATUS, "text": grounding.brief(_gp)})
+                log("托管检索：" + grounding.brief(_gp))
+
         # 工具懒加载：先认这轮像什么活（core/presets.py），挂相应的几组，其余挂起，
         # 用到再 enable_group 揽过来。102 件工具的说明书全平铺有 20K token 上下，
         # 占窗口一大截，本地 35B 每轮都要重新预填充——有一截就慢在这里。
@@ -260,7 +276,8 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
         sc = TurnScaffold(emit=self.emit, session=self.session, small=self._small,
                           has_tools=self.has_tools, tool_allow=self.tool_allow,
                           max_steps=max_steps, mem_txt=mem_txt, cs=cs,
-                          nothink=nothink, lvl=lvl, cfg=self.cfg)
+                          nothink=nothink, lvl=lvl, cfg=self.cfg,
+                          ground=(grounding.block(self._ground) if self._ground else ""))
 
 
         if not self.has_tools:
@@ -434,7 +451,8 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
                     # 免得"写好了"只是它以为写好了（小模型最常见的假账）。
                     v = verify.check(self._artifacts, tools.WORK_DIR, answer=text,
                                      ask=getattr(self, "_ask_text", ""),
-                                     tool_steps=self._tool_steps)
+                                     tool_steps=self._tool_steps,
+                                     grounded=bool((self._ground or {}).get("ok")))
                     if not v["ok"] and self._verifies < verify.RETRY:
                         self._verifies += 1
                         log(f"收尾自检没过：{v['bad']}，叫它回来补"
@@ -444,6 +462,13 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
                         turn.append({"role": "user",
                                      "content": verify.retry_text(v)})
                         continue
+                    # 参考来源由代码附上（S10-17）：模型只写 [1][2] 编号，URL 它编不出来。
+                    # 放在自检之后、落盘之前——自检看的是它的原话，来源是壳加的事实。
+                    _src = grounding.sources(self._ground or {})
+                    if _src:
+                        text = text + _src
+                        self._said = text
+                        self.emit({"type": events.DELTA, "text": _src})
                     # 先落回答、再落证据：会话里的顺序要和界面上看到的一样
                     #（界面上回答是流式先出现的，提示跟在它后面）
                     self.session.add_assistant(text, ui=self._ui_brief_data(), images=self._turn_imgs or None)

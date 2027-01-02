@@ -278,7 +278,7 @@ def _first_line(text: str, limit: int = 30) -> str:
 
 
 def check(artifacts: list, work_dir: str, answer: str = "", ask: str = "",
-          tool_steps: int = 0) -> dict:
+          tool_steps: int = 0, grounded: bool = False) -> dict:
     """核一遍这轮的产物。
 
     answer 是它准备交出去的那段回答。给了就看一眼：**什么都没做却说做完了**
@@ -288,6 +288,10 @@ def check(artifacts: list, work_dir: str, answer: str = "", ask: str = "",
     tool_steps 是本轮**成功调过**的工具步数：只读查证、远端查询都算"动过手"。
     规则 B 按它判——本轮一步没成才叫"一次工具都没调"；只读查证过就不再误驳。
     注意它**不豁免规则 A**：只读查完嘴上说"已安装完成"，仍是空口说完成。
+
+    grounded 是「这一轮壳已经替它真查过外网」（core/grounding.py）。托管检索之后，
+    回答里说"查到"但有 0 次工具调用是**正常**的——查是壳干的。不把它算进账本，
+    规则 C 会把这条正确答案打回去重跑一遍 web_search，白绕一圈。
 
     返回 {"ok": bool, "lines": [...], "bad": [...], "opaque": int, "brief": str}
         lines  每一项给人看的结论（含证据）
@@ -429,7 +433,8 @@ def check(artifacts: list, work_dir: str, answer: str = "", ask: str = "",
     # 账上零检索、零工具、回答里却有「我搜过 / 有实锤」，这就是把猜的写成查到的。
     # 插头动作（mcp__ 上的查询）算它动过手——不然啤酒插头真查了还会被白驳一遍；
     # 跑过任何一步成功工具（含只读翻本机）也不再追着问——免得把"查本机"误判成"网上瞎编"。
-    if (search <= 0 and plug <= 0 and tool_steps <= 0 and claims_checked(answer)):
+    if (search <= 0 and plug <= 0 and tool_steps <= 0 and not grounded
+            and claims_checked(answer)):
         msg = ("它说「搜过了 / 查到了 / 有实锤」，但这一轮没有任何检索动作"
                "（没调 web_search / fetch_page / http_request）")
         lines.append("✗ " + msg)
