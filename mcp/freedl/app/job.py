@@ -438,7 +438,9 @@ def _download_ytdlp_exe(dest, timeout=180, url=YTDLP_EXE_URL, deadline=600):
 
     timeout 是单次 socket 操作上限，慢速滴流不会触发；deadline 才是总时限。
     """
-    tmp = dest[:-4] + "-new.exe" if dest.lower().endswith(".exe") else dest + ".new"
+    import tempfile
+    fd, tmp = tempfile.mkstemp(suffix=".exe.part")   # 落 %TEMP%，别在目标目录里写新 exe
+    os.close(fd)
     t0 = time.time()
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "FreeDL-Updater"})
@@ -460,7 +462,9 @@ def _download_ytdlp_exe(dest, timeout=180, url=YTDLP_EXE_URL, deadline=600):
             except Exception:
                 pass
             return False, "下载文件不是有效的 exe(size=%d, magic=%r)" % (size, magic)
-        os.replace(tmp, dest)
+        ok, why = _swap_in(tmp, dest)       # 同 S10-10：拷贝+重试，别赌一次改名
+        if not ok:
+            return False, why
         return True, "已下载 %d 字节" % size
     except Exception as e:
         try:
@@ -468,6 +472,12 @@ def _download_ytdlp_exe(dest, timeout=180, url=YTDLP_EXE_URL, deadline=600):
         except Exception:
             pass
         return False, "下载异常: " + str(e)[:300]
+    finally:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except Exception:
+            pass
 
 
 def deno_version():
@@ -484,9 +494,36 @@ def deno_version():
     return ""
 
 
+def _swap_in(tmp, dest, tries=8):
+    """把下好的临时文件落成正式文件名。返回 (ok, 说明)。
+
+    **为什么不直接下到目标目录再改名。** 现场（S10-10）：YouTube 组件补到一半死在
+    `[WinError 5] 拒绝访问: ...bgutil-pot.exe.part -> ...bgutil-pot.exe`——刚从网上
+    落地、还没被放行的 exe，会被 Windows 安全中心/受控文件夹访问攥着，改名一句
+    「拒绝访问」就整个失败。现在改成「先落在 %TEMP%，再拷成正式名」：拷贝不要求
+    拿到原文件的改名权，扫描只会让它慢一点。真碰上锁，退避重试——扫描一般几秒完。
+    """
+    last = ""
+    for i in range(max(1, tries)):
+        try:
+            if os.path.exists(dest):
+                os.remove(dest)             # 旧版先撤；它也可能正被攥着，那就下一轮再来
+            shutil.copyfile(tmp, dest)
+            return True, ""
+        except OSError as e:
+            last = str(e)[:200]
+            if i < tries - 1:
+                time.sleep(0.3 + 0.4 * i)
+    return False, ("落到 %s 时被系统拒了（%s）。这多半是 Windows 安全中心或"
+                   "受控文件夹访问在扫刚下来的 exe：稍后重试一次；老是拦就把 Halm "
+                   "挪到 C:\\Halm 这类不受保护的位置。" % (os.path.basename(dest), last))
+
+
 def _download_raw(url, dest, min_size=1024 * 512, timeout=180, deadline=900):
-    """通用下载：临时名 + 体积校验 + 原子替换。返回 (ok, 说明)。"""
-    tmp = dest + ".part"
+    """通用下载：临时名 + 体积校验 + 落到正式名。返回 (ok, 说明)。"""
+    import tempfile
+    fd, tmp = tempfile.mkstemp(suffix=".part")      # 落 %TEMP%：避开目标目录的扫描锁
+    os.close(fd)
     t0 = time.time()
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "FreeDL-Updater"})
@@ -502,7 +539,9 @@ def _download_raw(url, dest, min_size=1024 * 512, timeout=180, deadline=900):
         if size < min_size:
             os.remove(tmp)
             return False, "下载体积异常(%d 字节)" % size
-        os.replace(tmp, dest)
+        ok, why = _swap_in(tmp, dest)
+        if not ok:
+            return False, why
         return True, "已下载 %d 字节" % size
     except Exception as e:
         try:
@@ -510,6 +549,12 @@ def _download_raw(url, dest, min_size=1024 * 512, timeout=180, deadline=900):
         except Exception:
             pass
         return False, "下载异常: " + str(e)[:300]
+    finally:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except Exception:
+            pass
 
 
 def _install_pot_plugin(d):

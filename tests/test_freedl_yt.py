@@ -114,5 +114,45 @@ for t in ("pot", "deno"):
     ok(callable(getattr(job, "_update_" + t, None)), "_update_%s 在（接口能按 target 分派）" % t)
 ok("target" in job.do_update.__code__.co_varnames[:2], "do_update 收 target，默认还是 yt-dlp")
 
+print("— 装组件：落到正式文件不许靠一次改名 —")
+import tempfile as _tf
+import shutil as _sh
+_src_dir = _tf.mkdtemp()
+_src = os.path.join(_src_dir, "a.bin")
+open(_src, "wb").write(b"x" * 64)
+_dst_dir = _tf.mkdtemp()
+_dst = os.path.join(_dst_dir, "bgutil-pot.exe")
+_ok, _why = job._swap_in(_src, _dst)
+ok(_ok and os.path.getsize(_dst) == 64, "正常情况一把落盘（%s）" % (_why or "无异常"))
+
+# 冒充「刚下来的 exe 被安全中心攥着」：头两次拷贝拒绝访问，第三次放行
+_real_copy = job.shutil.copyfile
+_n = {"c": 0}
+
+
+def _flaky(s, d):
+    _n["c"] += 1
+    if _n["c"] <= 2:
+        raise PermissionError(13, "拒绝访问")
+    return _real_copy(s, d)
+
+
+job.shutil.copyfile = _flaky
+os.remove(_dst)
+_ok, _why = job._swap_in(_src, _dst, tries=5)
+ok(_ok, "被锁两次也能重试着落盘（来了 %d 次）" % _n["c"])
+ok(os.path.exists(_dst), "重试成功后文件在")
+job.shutil.copyfile = lambda s, d: (_ for _ in ()).throw(PermissionError(13, "拒绝访问"))
+_ok, _why = job._swap_in(_src, _dst, tries=2)
+ok(not _ok, "一直锁着就如实报失败")
+ok("安全中心" in _why or "受控文件夹" in _why, "失败文案指得出该动哪儿：" + _why[:60])
+job.shutil.copyfile = _real_copy
+_sh.rmtree(_src_dir, ignore_errors=True)
+_sh.rmtree(_dst_dir, ignore_errors=True)
+
+_src_job = open(os.path.join(APP, "job.py"), encoding="utf-8").read()
+ok("tempfile.mkstemp" in _src_job, "临时文件落在 %TEMP%（tempfile）不在目标目录里写新 exe")
+ok(_src_job.count("ok, why = _swap_in(") == 2, "两条下载路都不再直接 os.replace 成品")
+
 print("\nFreeDL YouTube 链路 %d/%d" % (N["ok"], N["all"]))
 sys.exit(0 if N["ok"] == N["all"] else 1)
