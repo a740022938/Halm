@@ -52,6 +52,27 @@ def ping(cfg: dict = None, timeout: float = 2.0) -> bool:
         return False
 
 
+def _fix_moji(s: str) -> str:
+    """修「UTF-8 被当 latin-1 解」的乱码标题。
+
+    个别引擎（bing 系）把中文页面的 UTF-8 字节当 latin-1 编码回给 SearXNG，
+    屏幕上是 `å¾®ä¿¡ï¼Œæ˜¯...` 这种。这种标题一进资料段，模型读不懂、用户也认不出，
+    直接拖垮「这条来源可不可信」的判断。只在**明显是乱码**时才动，别误伤正常英文。
+    """
+    if not isinstance(s, str) or not s:
+        return s
+    if not any(ch in s for ch in ("å", "æ", "ç", "ï¼", "ã")):
+        return s
+    try:
+        fixed = s.encode("latin-1", "ignore").decode("utf-8", "ignore")
+    except Exception:                                       # noqa: BLE001
+        return s
+    # 只有修出来「更像中文」时才采用：至少要出现一个汉字，且不比原来短一半
+    if any("\u4e00" <= ch <= "\u9fa5" for ch in fixed) and len(fixed) >= len(s) // 2:
+        return fixed
+    return s
+
+
 def search(query: str, cfg: dict = None, count: int = 6, language: str = "zh-CN",
            time_range: str = None) -> dict:
     """直接查一次，返回 SearXNG 的原始 JSON。给脚本和测试用。"""
@@ -64,7 +85,12 @@ def search(query: str, cfg: dict = None, count: int = 6, language: str = "zh-CN"
     )
     from core import httpopener
     with httpopener.open(url(cfg), req, 25) as r:
-        return json.loads(r.read().decode("utf-8", "replace"))
+        data = json.loads(r.read().decode("utf-8", "replace"))
+    for it in (data.get("results") or []):
+        for k in ("title", "content"):
+            if isinstance(it.get(k), str):
+                it[k] = _fix_moji(it[k])
+    return data
 
 
 def _python_of(home: Path) -> Path:

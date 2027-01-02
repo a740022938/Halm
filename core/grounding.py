@@ -20,6 +20,7 @@
 本文件不得 import core.agent（会成环）。
 """
 import re
+import urllib.parse
 
 TOP = 5                     # 每次给模型几条资料（再多是噪音，小模型会被淹）
 SNIP = 300                  # 单条摘要上限
@@ -108,8 +109,14 @@ RECENT = ("最新", "最近", "现在", "今天", "今年", "刚刚", "当前", 
 
 def _query_for(t: str) -> str:
     q = query_of(t)
-    if any(w in t for w in RECENT) and "最新" not in q:
-        q = (q + " 最新版本").strip()
+    # 问「最新/版本」时，光有实体词+「最新版本」会被下载站吃满首页
+    # （实测「微信 最新版本」→ 下载页，「微信 更新日志」→ 官方日志页排第一）；
+    # 把「更新日志」也带上，官方 changelog 才浮上来。两个词都补，缺一不可：
+    # 「yt-dlp 最新版本 更新日志」同样把 GitHub releases 顶到第一。
+    if any(w in t for w in RECENT):
+        for w in ("最新版本", "更新日志"):
+            if w not in q:
+                q = (q + " " + w).strip()
     return q
 
 
@@ -132,7 +139,8 @@ STOP = (
     "可以", "能不能", "支持", "需要", "请问", "帮我", "查一下", "搜一下",
     "告诉我", "看看", "一下", "这个", "那个", "就是", "还是", "以及", "然后",
     "因为", "所以", "其实", "我们", "你们", "他们", "什么样", "怎么样", "多少",
-    "哪里", "哪个", "如何", "一下吗", "吗", "呢", "吧", "啊", "的话",
+    "哪里", "哪个", "哪个好", "是哪个", "是哪个版本", "是啥", "是本", "如何", "一下吗",
+    "吗", "呢", "吧", "啊", "的话", "个版本", "版",
     "出的", "出吗", "了吗", "有用", "好用", "靠谱", "推荐", "对比", "参数",
     "规格", "教程", "怎么安装", "怎么用", "安装", "更新", "版本", "新闻", "公告",
     "官网", "网上", "联网", "事实", "资料", "信息",
@@ -149,13 +157,16 @@ def query_of(ask: str) -> str:
     """
     t = (ask or "").strip()
     lat = [x for x in _LAT.findall(t) if not x.islower() or len(x) >= 3]
-    cjk = []
-    for seg in _CJK.findall(t):
-        # 片段里只要含一个停用词就整段丢掉：中文没分词，留着「是什么时候发布的」
-        # 只会把 query 搅浑（真正要查的是 Qwen4 这个词本身）。
-        if seg in STOP or any(s in seg for s in STOP):
-            continue
-        cjk.append(seg)
+    long_stop = sorted(STOP, key=len, reverse=True)
+
+    # 先把停用词从**整句**里减掉，再去切片段。反过来（先切片段再判整段丢）
+    # 会把「微信手机端最新版本」整段判死——中文没分词的坑，两例真机各踩了一次：
+    # 「微信手机端最新版本是哪个版本」→ 一句词都抽不出 → 退回原话当 query。
+    body = t
+    for w in long_stop:
+        if w in body:
+            body = body.replace(w, " ")
+    cjk = [seg for seg in _CJK.findall(body) if len(seg) >= 2]
 
     # 中文片段常把一句话切成「腾讯混元」「开源了吗」这种，长的更可能是实体
     cjk = sorted(dict.fromkeys(cjk), key=len, reverse=True)[:3]
@@ -168,6 +179,20 @@ def query_of(ask: str) -> str:
 
 
 # ---------------------------------------------------------------- 查：壳去做
+
+def _looks_moji(s: str) -> bool:
+    return sum(s.count(c) for c in ("å", "æ", "ç", "ï")) >= 2
+
+
+def _repair_snip(s: str) -> str:
+    """修官方日志页那种「8..81」——原文是 `8.0.81`，摘要里把 0 吃掉了。
+
+    这条很要命：喂给模型的资料写着「8..81(2026-12-11)」，它只能猜成 8.0.81，
+    而对不上号的下载站文章写着 8.0.80，两边一冲，它就可能挑顺手的说。
+    修好摘要，官方的版本号才能在资料里原样站出来。
+    """
+    return re.sub(r"(\d)\.{2}(\d)", r"\1.0.\2", s or "")
+
 
 def fetch(p: dict, cfg: dict = None, count: int = TOP) -> dict:
     """真去查一次。任何失败都变成「没查到」，绝不抛给上层。"""
@@ -195,9 +220,14 @@ def fetch(p: dict, cfg: dict = None, count: int = TOP) -> dict:
         url = (r.get("url") or "").strip()
         if not url.startswith("http"):
             continue
-        items.append({"title": " ".join((r.get("title") or "").split())[:120] or url,
+        title = " ".join((r.get("title") or "").split())[:120]
+        if _looks_moji(title):
+            # 标题乱码时宁可用域名，也别把 `å¾®ä¿¡...` 这种垃圾塞给模型/用户
+            sp = urllib.parse.urlsplit(url)
+            title = sp.netloc + sp.path
+        items.append({"title": _repair_snip(title) or url,
                       "url": url,
-                      "content": " ".join((r.get("content") or "").split())[:SNIP]})
+                      "content": _repair_snip(" ".join((r.get("content") or "").split())[:SNIP])})
         if len(items) >= count:
             break
     if not items:
@@ -229,6 +259,8 @@ def block(p: dict) -> str:
         "  2. 每句来自资料的话，句末标一个编号，如「…[1]」；多来源就 [1][2]。",
         "  3. 不许自己写 URL、不许编来源；正文末尾的「参考来源」由系统按编号自动附上。",
         "  4. 资料和你记忆冲突时以资料为准；资料明显过时也要说清是哪天的。",
+        "  5. 资料之间互相不一致时，**优先官网/官方日志那一条**，并把分歧写出来，"
+        "不许自己抹平（只挑一条顺手的说，等于替用户做了他没让你做的选择）。",
     ]
     return "\n".join(lines)
 
@@ -253,6 +285,75 @@ def cited(text: str) -> bool:
     所以：它一句都没引，就不给它挂来源；同时把这件事记下来，供以后对账。
     """
     return bool(re.search(r"\[\d{1,2}\]", text or ""))
+
+
+def _grams(s: str) -> set:
+    """粗粒度的「内容指纹」：中文取二字片段，英文/数字取整词（小写）。
+
+    中文没分词，这里不做词性分析，只求够用：能不能看出「这段话和那条资料
+    说的是同一件事」。
+    """
+    s = re.sub(r"\s+", "", s or "")
+    g = set()
+    for seg in re.findall(r"[\u4e00-\u9fa5]+", s):
+        for i in range(len(seg) - 1):
+            g.add(seg[i:i + 2])
+    for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9._\-]{2,}", s):
+        g.add(w.lower())
+    return g
+
+
+def relevant(text: str, items, need: int = 4) -> list:
+    """回答和资料到底是不是在说同一件事。
+
+    只看两样：中文二字片段的重叠数（够 4 个才算同一话题），
+    或者有没有共享的**硬证据**——带数字的词（版本号、日期、显存大小）。
+    硬证据一条就够：`8.0.81` 同时出现在答案和资料里，那就是真对上了。
+    排序只让「含同一串版本号/日期」的往前挪一格，其余保持搜索原序：
+    自己另排一套容易把「企业微信的日志」当成「微信的日志」顶上来（真踩过）。
+    """
+    a = _grams(text)
+    scored = []
+    for idx, it in enumerate(items or []):
+        b = _grams(str(it.get("title", "")) + " " + str(it.get("content", "")))
+        inter = a & b
+        hard = {x for x in inter if re.search(r"\d", x) and len(x) >= 3}
+        if len(inter) >= need or hard:
+            scored.append(((1 if hard else 0, -idx), it))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    return [it for _, it in scored]
+
+
+def attach(p: dict, text: str):
+    """按「回答到底用没用、对不对得上」决定末尾附什么。返回 (文本, 类型)。
+
+    三档（S10-17 第二例真机后改的，第一版只有「引了才附」这一刀，太钝）：
+    - `cited`   ：正文标了 [n] —— 附完整来源清单，编号与资料段一一对应；
+    - `uncited` ：没标 n，但**确实在用资料**（指纹对得上）—— 附「系统检索结果」
+                  并写明「它没有逐句标注」，既不替它背书，也不把真出处扣掉；
+    - `none`    ：资料和回答对不上（第一例那种本机问题被误搜）—— 一条都不附。
+    """
+    items = p.get("items") or []
+    if not p.get("ok") or not items:
+        return "", "none"
+    if cited(text):
+        # 只列它**真引用到的**那几条，编号沿用资料段原编号。
+        # 以前是把 5 条全挂上，结果「[1] 官方日志」旁边蹲着「[5] 企业微信日志」这种
+        # 八竿子打不着的——用户点开一看就不知道该信哪个。
+        nums = sorted({int(x) for x in re.findall(r"\[(\d{1,2})\]", text or "")})
+        hit = [(n, items[n - 1]) for n in nums if 1 <= n <= len(items)]
+        if hit:
+            lines = ["", "参考来源："]
+            for n, it in hit:
+                lines.append(f"{n}. {it['title']} · {it['url']}")
+            return "\n".join(lines), "cited"
+    keep = relevant(text, items)[:3]          # 相关性只留前三，多的是噪音
+    if not keep:
+        return "", "none"
+    lines = ["", "系统检索结果（它没逐句标注引用，下面这些供你自己核对）："]
+    for i, it in enumerate(keep, 1):
+        lines.append(f"{i}. {it['title']} · {it['url']}")
+    return "\n".join(lines), "uncited"
 
 
 def brief(p: dict) -> str:

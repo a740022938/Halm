@@ -464,15 +464,17 @@ class Agent(DialogsMixin, EmitMixin, StateMixin, FinishMixin,
                         continue
                     # 参考来源由代码附上（S10-17）：模型只写 [1][2] 编号，URL 它编不出来。
                     # 放在自检之后、落盘之前——自检看的是它的原话，来源是壳加的事实。
-                    # 但**它一句都没引就不挂**：答的内容跟资料无关时，挂上去的五条链接
-                    # 反而是在替它背书（实测：问本机设备被误判去搜，来源挂着 Apple 支持）。
-                    _src = grounding.sources(self._ground or {})
-                    if _src and grounding.cited(text):
+                    # 三档由 grounding.attach 判（引了 → 完整来源；没引但对得上 →
+                    # 「系统检索结果（未经它逐句标注）」；对不上 → 一条都不附）。
+                    _src, _kind = grounding.attach(self._ground or {}, text)
+                    if _src:
                         text = text + _src
                         self._said = text
                         self.emit({"type": events.DELTA, "text": _src})
-                    elif _src:
-                        log("托管检索：它没用资料（正文没有 [编号]），本次不附来源")
+                        if _kind == "uncited":
+                            log("托管检索：它没标编号，按相关性附了来源（已注明未经逐句引用）")
+                    elif (self._ground or {}).get("ok"):
+                        log("托管检索：资料与回答对不上（或它没用资料），本次不附来源")
                     # 先落回答、再落证据：会话里的顺序要和界面上看到的一样
                     #（界面上回答是流式先出现的，提示跟在它后面）
                     self.session.add_assistant(text, ui=self._ui_brief_data(), images=self._turn_imgs or None)

@@ -75,6 +75,18 @@ q3 = grounding.query_of("帮我查一下 SearXNG 怎么配 json 格式")
 chk("留下 SearXNG 与 json", "SearXNG" in q3 and "json" in q3, q3)
 q4 = grounding.query_of("这个好用吗")
 chk("抽不出就退回原话，不留空词", bool(q4.strip()), q4)
+# 真机第二例：问句整句被自己吃掉，query 变成「微信手机端最新版本是哪个版本」这种带问句的串
+q5 = grounding.query_of("微信手机端最新版本是哪个版本？")
+chk("中文实体抽得出来（微信手机端）", "微信" in q5, q5)
+chk("问句碎片不进 query（「是哪个」「版本」）",
+    "是哪个" not in q5 and "版本" not in q5, q5)
+chk("问版本时把「更新日志」补进 query（官方 changelog 才浮上来）",
+    "更新日志" in grounding.plan("微信手机端最新版本是哪个版本？")["query"],
+    grounding.plan("微信手机端最新版本是哪个版本？")["query"])
+chk("官方日志页那种「8..81」摘要修回 8.0.81",
+    grounding._repair_snip("8..81(2026-12-11) 8..80(2026-10-28)").startswith("8.0.81"))
+chk("乱码标题认得出（å¾®ä¿¡ 这种）", grounding._looks_moji("å¾®ä¿¡ï¼Œæ˜¯") is True)
+chk("正常标题不当乱码", grounding._looks_moji("日志 - 微信，是一个生活方式") is False)
 chk("问「最新」时把意图词补进 query",
     "最新" in grounding.plan("最新版的 yt-dlp 是多少")["query"],
     grounding.plan("最新版的 yt-dlp 是多少")["query"])
@@ -155,6 +167,28 @@ chk("两条都列出", "1. 甲 · https://a.example/1" in src and
     "2. 乙 · https://b.example/2" in src, src)
 chk("没查到时一个字都不加", grounding.sources({"ok": False, "items": []}) == "")
 chk("无结果时不加", grounding.sources({"ok": True, "items": []}) == "")
+
+print("— 附来源三档：引了 / 没引但对得上 / 对不上 —")
+WX = {"ok": True, "query": "微信 最新版本", "items": [
+    {"title": "日志 - 微信", "url": "https://weixin.qq.com/updates",
+     "content": "Android平台 8.0.81(2026-12-11) 8.0.80(2026-10-28)"},
+    {"title": "微信下载", "url": "https://dl.example/wx", "content": "免费下载"},
+]}
+ANS_WX = "根据官方日志，安卓最新是 8.0.81（2026-12-11 发布）。"
+t1, k1 = grounding.attach(WX, "安卓最新是 8.0.81[1]。")
+chk("引了编号 → 完整来源，编号对齐", k1 == "cited" and "参考来源" in t1 and "weixin.qq.com" in t1, t1)
+t1b, k1b = grounding.attach(WX, "安卓最新是 8.0.81[1]，另有下载站[2]。")
+chk("只列它真引到的那几条（不是 5 条全挂）",
+    t1b.count("http") == 2 and "1. 日志 - 微信" in t1b and "2. 微信下载" in t1b, t1b)
+t1c, k1c = grounding.attach(WX, "安卓最新是 8.0.81[7]。")
+chk("编号越界不算引用（退回相关性判断）", k1c == "uncited", (k1c, t1c))
+t2, k2 = grounding.attach(WX, ANS_WX)
+chk("没引编号但对得上 → 附「系统检索结果」并写明未经逐句标注",
+    k2 == "uncited" and "没逐句标注" in t2 and "weixin.qq.com" in t2, t2)
+t3, k3 = grounding.attach(WX, "你这台是 i3-12100F，显存 12GB，C 盘剩 7.7GB。")
+chk("对不上 → 一条都不附（第一例：本机问题挂了无关来源）", k3 == "none" and t3 == "", t3)
+t4, k4 = grounding.attach({"ok": False, "items": []}, ANS_WX)
+chk("没查到就什么都不加", k4 == "none" and t4 == "")
 
 print("— 真进 system：挨着本机实况、在角色约束之前 —")
 from core.agent.turn_prompt import TurnScaffold                     # noqa: E402
