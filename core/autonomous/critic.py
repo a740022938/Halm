@@ -1,15 +1,23 @@
 """执行级验收：不靠模型说「写完了」，用可执行判据硬核。
 
-支持三类判据（`acceptance` 列表里每条 `{kind, ...}`）：
+支持五类判据（`acceptance` 列表里每条 `{kind, ...}`）：
   exit_code  跑一条命令，退出码 0 即过
   tests      跑一条命令，退出码 0 且输出不含失败标记；`expect` 还要求含某字样
-  file       产物路径在围栏内、存在、非空
+  file       产物路径在围栏内、存在、非空（可选 `contains` 核文本片段）
+  build_exe  打包产物存在非空，可选跑一条冒烟命令
+  json_range 读产物 json 里的一个数，判它落不落在闭区间内（见 #62）
+
+`json_range` 为什么要单独一类：只核「文件在、退出码 0」挡不住「数字离谱」——
+2027-01-02 那次自治实测交上 83% 误报（期望约 5%）照样判完成。数值判据把
+「约 N%」这类模糊话落成可判区间。
 
 每条判据都留尾部证据（报错原样带回，不许抹）。整体 `ok` 当且仅当全部通过。
 验收标准在规划阶段由模型建议、用户确认一次后才进来；回炉沿用同一套，不放宽。
 """
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
 
 from core.tools._framework import registry
@@ -57,6 +65,15 @@ EXIT_CODE = "exit_code"
 TESTS = "tests"
 FILE = "file"
 BUILD_EXE = "build_exe"
+JSON_RANGE = "json_range"
+
+# json_range 单文件读取上限：产物 json 一般几百 KB，超过 8 MB 说明不是要核的那种文件，
+# 直接读进内存会把验收这一步拖垮（也挡掉「拿一个 GB 级 json 来撞」）。
+_JSON_MAX = 8 * 1024 * 1024
+
+# key 路径的一段：`summary` 或 `events[0]`，允许带点号的多级
+_KEY_SEG = re.compile(r"^(?P<name>[^.\[\]]+)(?P<idx>(?:\[\d+\])*)$")
+
 
 # 回炉失败类别（面向验收场景，不套工具失败的 param/permission 那一套）。
 CAT_MISSING = "产物缺失"
@@ -277,7 +294,113 @@ def _check_build_exe(acc: dict, runner, work_dir: str = "") -> tuple[bool, str, 
     return True, evidence, ""
 
 
-VALID_KINDS = {EXIT_CODE, TESTS, FILE, BUILD_EXE}
+def _json_range_bounds(acc: dict) -> tuple[float | None, float | None, str]:
+    """归一化 json_range 的 min/max。返回 (lo, hi, bad)；bad 非空表示字段有问题。
+
+    `min` / `max` 都可缺，但**不许两头都缺**（那样没有判据）；两端都给了就要求 lo<=hi。
+    bool 要挡掉：Python 里 True 是 int 的子类，`min=true` 会被悄悄当成 1。
+    """
+    lo = hi = None
+    for name in ("min", "max"):
+        raw = acc.get(name)
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            continue
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            return None, None, f"{name} 不是数字：{raw!r}"
+        if raw != raw or raw in (float("inf"), float("-inf")):   # NaN / inf
+            return None, None, f"{name} 不是有限数字：{raw!r}"
+        if name == "min":
+            lo = float(raw)
+        else:
+            hi = float(raw)
+    if lo is None and hi is None:
+        return None, None, "json_range 要给 min 或 max 至少一个（不然没有判据）"
+    if lo is not None and hi is not None and lo > hi:
+        return None, None, f"min 大于 max：{lo:g} > {hi:g}"
+    return lo, hi, ""
+
+
+def _json_at_key(doc, key: str) -> tuple[bool, object, str]:
+    """按点号路径取值，支持 `a.b[0].c` 与可选的 `$` 前缀。
+
+    返回 (found, value, err)；err 非空表示路径写法有问题（不是「找不到」）。
+    """
+    text = (key or "").strip()
+    if text.startswith("$"):
+        text = text[1:].lstrip(".")
+    if not text:
+        return False, None, "key 是空的"
+    cur = doc
+    for seg in text.split("."):
+        m = _KEY_SEG.match(seg.strip())
+        if not m:
+            return False, None, f"key 里有一段写法不认识：{seg!r}（只支持 `a.b[0].c` 这种）"
+        name = m.group("name")
+        if not isinstance(cur, dict) or name not in cur:
+            where = "顶层" if cur is doc else "上一层"
+            return False, None, f"在{where}找不到 `{name}`"
+        cur = cur[name]
+        for idx in re.findall(r"\[(\d+)\]", m.group("idx") or ""):
+            n = int(idx)
+            if not isinstance(cur, list):
+                return False, None, f"`{name}` 不是数组，取不了 [{n}]"
+            if n >= len(cur):
+                return False, None, f"`{name}` 只有 {len(cur)} 项，取不到 [{n}]"
+            cur = cur[n]
+    return True, cur, ""
+
+
+def _check_json_range(acc: dict) -> tuple[bool, str, str]:
+    """数值区间验收：把产物 json 里的一个数取出来，判它是否落在闭区间内。
+
+    为什么不做「缺失就当 0」这类兜底：缺了就是没交付，必须让人看见，不许蒙混成通过。
+    """
+    raw = (acc.get("path") or "").strip()
+    if not raw:
+        return False, "", "json_range 判据缺 path（要核的 json 文件）"
+    key = str(acc.get("key") or "").strip()
+    if not key:
+        return False, "", "json_range 判据缺 key（取值路径，如 summary.anomalies）"
+    lo, hi, bad = _json_range_bounds(acc)
+    if bad:
+        return False, "", bad
+
+    try:
+        p = registry.resolve(raw)
+    except Exception as e:                                  # noqa: BLE001
+        return False, "", f"路径解不开：{_exc_brief(e)}"
+    if not p.exists():
+        return False, "", f"文件不存在：{p}"
+    if not p.is_file():
+        return False, "", f"不是文件：{p}"
+    size = p.stat().st_size
+    if size > _JSON_MAX:
+        return False, "", f"文件太大（{size / 1048576:.1f} MB > 8 MB），不整份读进验收"
+
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, ValueError) as e:
+        return False, "", f"读不出合法 json：{_exc_brief(e)}"
+
+    found, value, err = _json_at_key(doc, key)
+    if not found:
+        return False, "", f"{p.name} 里取不到 `{key}`：{err}"
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False, "", f"{p.name} 的 `{key}` 不是数字：{value!r}"
+    if value != value:                                      # NaN
+        return False, "", f"{p.name} 的 `{key}` 是 NaN"
+
+    span = f"[{lo:g}, {hi:g}]" if lo is not None and hi is not None else \
+           (f"≥ {lo:g}" if lo is not None else f"≤ {hi:g}")
+    evidence = f"{p.name} 的 {key} = {value:g}，要求在 {span}"
+    if lo is not None and value < lo:
+        return False, evidence, f"{key} = {value:g} 低于下限 {lo:g}（要求 {span}）"
+    if hi is not None and value > hi:
+        return False, evidence, f"{key} = {value:g} 高于上限 {hi:g}（要求 {span}）"
+    return True, evidence, ""
+
+
+VALID_KINDS = {EXIT_CODE, TESTS, FILE, BUILD_EXE, JSON_RANGE}
 
 
 def validate(acceptance: list[dict]) -> dict:
@@ -307,6 +430,16 @@ def validate(acceptance: list[dict]) -> dict:
             _pats, cbad = _contains_patterns(acc)
             if cbad:
                 issues.append({"index": i, "kind": kind, "msg": cbad})
+        if kind == JSON_RANGE:
+            if not str(acc.get("path") or "").strip():
+                issues.append({"index": i, "kind": kind,
+                               "msg": "json_range 判据缺 path（要核的 json 文件）"})
+            if not str(acc.get("key") or "").strip():
+                issues.append({"index": i, "kind": kind,
+                               "msg": "json_range 判据缺 key（取值路径，如 summary.anomalies）"})
+            _lo, _hi, jbad = _json_range_bounds(acc)
+            if jbad:
+                issues.append({"index": i, "kind": kind, "msg": jbad})
         timeout = acc.get("timeout")
         if timeout is not None:
             try:
@@ -354,6 +487,8 @@ def evaluate(acceptance: list[dict], runner=None, artifacts=None,
                 b = "" if ok else msg
             elif kind == BUILD_EXE:
                 ok, evidence, b = _check_build_exe(acc, runner, work_dir)
+            elif kind == JSON_RANGE:
+                ok, evidence, b = _check_json_range(acc)
             elif kind is None:
                 # 非 dict 条目：跳过可见，不静默吞（P1-2）。
                 ok = False
