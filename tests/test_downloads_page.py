@@ -22,7 +22,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 from PySide6.QtCore import Qt                # noqa: E402
 from PySide6.QtTest import QTest             # noqa: E402
 
@@ -293,6 +293,12 @@ sb.downloads.connect(lambda: fired.append("dl"))
 QTest.mouseClick(sb.dl_btn, Qt.LeftButton)
 chk("点「下载」发得出信号", fired == ["dl"], fired)
 chk("「下载」有说明（不自解释的按钮没人点）", "队列" in sb.dl_btn.toolTip(), sb.dl_btn.toolTip())
+
+# 升级内核 / YouTube 组件只在 FreeDL 原生页上，而壳拉起后端带了 --no-browser（S10-6），
+# 页面里必须留一颗能把那页打开的入口，不然「组件在哪装」永远找不到（S10-7 现场）。
+_web = [b for b in page.findChildren(QPushButton) if "组件" in b.text()]
+chk("下载页留了「组件·内核」入口", len(_web) == 1, [b.text() for b in _web])
+chk("这个入口说明白了点它去哪儿", _web and "原生页" in _web[0].toolTip(), _web and _web[0].toolTip())
 
 page.close()
 

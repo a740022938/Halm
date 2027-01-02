@@ -284,6 +284,15 @@ class DownloadsPage(QWidget):
         self.open_btn.setToolTip("在资源管理器里打开下载落到的地方")
         self.open_btn.clicked.connect(self._open_dir)
         head.addWidget(self.open_btn)
+        # 「升级内核 / YouTube 组件」这些只在 FreeDL 原生页上，而壳拉起后端时带了
+        # --no-browser（S10-6，不再自动弹一张 Edge）。不给入口，用户就找不到它了
+        # ——S10-7 现场：「没找到在哪里安装组件」。这颗按钮把那页打开。
+        self.web_btn = kit.button("组件 · 内核…", "ghost")
+        self.web_btn.setToolTip(
+            "打开 FreeDL 原生页：那里有「⬆ 升级内核」和「🧩 YouTube 组件」\n"
+            "（补齐 YouTube 需要能连 GitHub，见「高级」里的代理）")
+        self.web_btn.clicked.connect(self._open_web)
+        head.addWidget(self.web_btn)
         self.ref_btn = kit.button("刷新", "ghost")
         self.ref_btn.clicked.connect(self.refresh)
         head.addWidget(self.ref_btn)
@@ -517,6 +526,24 @@ class DownloadsPage(QWidget):
             freedl.open_path(path)
         except Exception as e:                  # noqa: BLE001
             self._say(f"打不开：{type(e).__name__}: {e}")
+
+    def _open_web(self) -> None:
+        """打开 FreeDL 原生页（升级内核 / YouTube 组件都在那一页）。
+
+        壳自己不给这两个动作另做一套界面：它们一个要拉几十上百 MB、一个只管内核版本，
+        都属于「偶尔动一次」的运维口；原页面已经写好了确认框、进度与失败原因，
+        再抄一遍只会两边不同步。
+        """
+        try:
+            ok, why = freedl.ensure(timeout=40)
+            if not ok:
+                self._say(f"下载器没起来：{why}")
+                return
+            import webbrowser
+            webbrowser.open(freedl.BASE + "/")
+            self._say("已经在浏览器里打开 FreeDL 原生页：右上角有「升级内核」与「YouTube 组件」。")
+        except Exception as e:                  # noqa: BLE001
+            self._say(f"打不开原生页：{type(e).__name__}: {e}")
 
     def _pick_dir(self) -> None:
         start = self._dir or self._snap.get("dir") or freedl.download_dir() or ""

@@ -53,6 +53,10 @@ LOG = os.path.join(tempfile.gettempdir(), "freedl-服务.log")
 # 它要是赖着不走，才有东西可以 terminate。别人起的后端不在这里，也就不会被我们杀。
 _PROC = {"p": None}
 
+# 问后端要到过的下载目录（S10-7）。文件里留空时用它兜住，别每轮轮询都去打一次
+# `/api/config`（那边跑 find_ffmpeg_dir 要 4 秒）。
+_DIR_HINT = {"v": ""}
+
 
 def data_dir() -> str:
     """数据目录（`config.json` / `freedl.db` / `stats.json` 所在）。"""
@@ -417,11 +421,31 @@ def clear_done() -> dict:
 
 
 def download_dir() -> str:
-    """下载落到哪儿（读 `config.json`，读不到就给空串，界面照实写「不知道」）。"""
+    """下载落到哪儿。顺序：`config.json` > 问后端 > 本机现算。
+
+    S10-4 把出厂配置里的 `download_dir` 留空（首启动在目标机现算），壳这边要是
+    只读文件，界面就一直念「不知道下载落到哪儿」——S10-7 截图里那句就是它。
+    后端的 `/api/config` 会走 `load_cfg()` 自愈，所以问它就等于问「最终用哪个」。
+    """
     try:
         with open(os.path.join(data_dir(), "config.json"), encoding="utf-8-sig") as f:
-            return (json.load(f).get("download_dir") or "").strip()
-    except Exception:                       # noqa: BLE001 silent-ok: 读不到就空着
+            v = (json.load(f).get("download_dir") or "").strip()
+            if v:
+                return v
+    except Exception:                       # noqa: BLE001 silent-ok: 没配置就往下一档
+        pass
+    if _DIR_HINT["v"]:
+        return _DIR_HINT["v"]
+    try:
+        v = (_req("/api/config", timeout=4).get("download_dir") or "").strip()
+        if v:
+            _DIR_HINT["v"] = v
+            return v
+    except Exception:                       # noqa: BLE001 silent-ok: 服务没起就问不到，落到现算
+        pass
+    try:
+        return os.path.join(os.path.expanduser("~"), "Downloads", "FreeDL")
+    except Exception:                       # noqa: BLE001
         return ""
 
 
