@@ -556,9 +556,11 @@ def _update_pot():
     exe = os.path.join(d, "bgutil-pot.exe" if IS_WIN else "bgutil-pot")
     old = pot_version()
     log = []
-    ok, detail = _download_raw(GH_MIRROR + POT_EXE_URL, exe, 5 * 1024 * 1024)
+    ok, detail = _download_raw(GH_MIRROR + POT_EXE_URL, exe, 5 * 1024 * 1024,
+                               timeout=60, deadline=240)
     if not ok:
-        ok, detail = _download_raw(POT_EXE_URL, exe, 5 * 1024 * 1024)
+        ok, detail = _download_raw(POT_EXE_URL, exe, 5 * 1024 * 1024,
+                                   timeout=60, deadline=240)
     log.append("内核: " + detail)
     if not ok:
         return {"ok": False, "old": old, "new": old, "changed": False,
@@ -582,9 +584,11 @@ def _update_deno():
     except Exception as e:
         return {"ok": False, "error": "建目录失败: " + str(e)[:200]}
     zpath = os.path.join(d, "deno.zip")
-    ok, detail = _download_raw(GH_MIRROR + DENO_URL, zpath, 5 * 1024 * 1024)
+    ok, detail = _download_raw(GH_MIRROR + DENO_URL, zpath, 5 * 1024 * 1024,
+                               timeout=60, deadline=240)
     if not ok:
-        ok, detail = _download_raw(DENO_URL, zpath, 5 * 1024 * 1024)
+        ok, detail = _download_raw(DENO_URL, zpath, 5 * 1024 * 1024,
+                                   timeout=60, deadline=240)
     if not ok:
         return {"ok": False, "old": "", "new": "", "changed": False,
                 "log": [detail], "error": detail}

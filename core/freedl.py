@@ -49,6 +49,10 @@ ORDER = {"running": 0, "queued": 1, "paused": 2, "error": 3, "done": 4, "cancele
 
 LOG = os.path.join(tempfile.gettempdir(), "freedl-服务.log")
 
+# 自己拉起来的那个后端进程句柄（S10-6）。只用于退出时兜底：优雅退出走 /api/quit，
+# 它要是赖着不走，才有东西可以 terminate。别人起的后端不在这里，也就不会被我们杀。
+_PROC = {"p": None}
+
 
 def data_dir() -> str:
     """数据目录（`config.json` / `freedl.db` / `stats.json` 所在）。"""
@@ -157,10 +161,14 @@ def _server_cmd() -> list:
 
     （打包后 `sys.executable` 是 Halm.exe 自己，再拿它跑 `server.py` 只会把主壳
     重开一遍、参数对不上、静默退出。）
+
+    `--no-browser`：后端默认起完会自己开一个浏览器页，那是它独立运行时的入口。
+    壳内已经有「下载器」页了，由壳拉起时再弹一个 Edge 就是重复入口（S10-6 现场：
+    关掉 Halm 后浏览器里还留着一张 127.0.0.1:18787 的 FreeDL 页）。
     """
     if FROZEN:
-        return [str(ROOT / "freedl" / FREEDL_EXE)]
-    return [sys.executable, "server.py"]
+        return [str(ROOT / "freedl" / FREEDL_EXE), "--no-browser"]
+    return [sys.executable, "server.py", "--no-browser"]
 
 
 def ensure(timeout: float = 40.0) -> tuple[bool, str]:
@@ -194,8 +202,8 @@ def ensure(timeout: float = 40.0) -> tuple[bool, str]:
         kw["creationflags"] = 0x08000000     # CREATE_NO_WINDOW，别弹黑框
     try:
         fh = open(LOG, "ab")
-        subprocess.Popen(cmd, cwd=str(INNER_APP), env=env, stdout=fh, stderr=fh,
-                         stdin=subprocess.DEVNULL, **kw)
+        _PROC["p"] = subprocess.Popen(cmd, cwd=str(INNER_APP), env=env, stdout=fh, stderr=fh,
+                                      stdin=subprocess.DEVNULL, **kw)
     except Exception as e:                  # noqa: BLE001
         _release_start()
         return False, f"拉不起来：{type(e).__name__}: {e}"
@@ -208,6 +216,40 @@ def ensure(timeout: float = 40.0) -> tuple[bool, str]:
     _release_start()
     return False, (f"拉起后 {timeout:.0f} 秒没探通。端口 {PORT} 可能被别的程序占了，"
                    f"或者它自己报错——看日志：{LOG}")
+
+
+def stop(timeout: float = 8.0) -> tuple[bool, str]:
+    """退出壳时把下载器后端收掉（S10-6）。
+
+    它是 `CREATE_NO_WINDOW` 起的**独立进程**，壳退出不会带走它——用户视角就是
+    「Halm 都关了，下载器还在跑，浏览器里那张 127.0.0.1:18787 还活着，端口也被占着」。
+    先走 `/api/quit` 让它自己收工（它会顺手带走 POT 子进程、把活跃任务标停），
+    优雅这条路走不通，再拿自己手里的 Popen 硬杀；两者都没有（不是我们起的）就不碰。
+    """
+    if not ping(timeout=1.0):
+        _PROC["p"] = None
+        return True, ""
+    try:
+        _req("/api/quit", body={}, timeout=3)
+    except Exception:                       # silent-ok: 它可能先一步关了监听，不算失败
+        pass
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        time.sleep(0.3)
+        if not ping(timeout=0.6):
+            _PROC["p"] = None
+            return True, f"后端已收（{time.time() - t0:.1f} 秒）"
+    p = _PROC.get("p")
+    if p is not None and p.poll() is None:
+        for how, fn in (("terminate", p.terminate), ("kill", p.kill)):
+            try:
+                fn()
+                p.wait(timeout=3)
+                _PROC["p"] = None
+                return True, f"优雅退出超时，已 {how}"
+            except Exception:               # noqa: BLE001 换下一种更硬的收法
+                continue
+    return False, f"{timeout:.0f} 秒没收掉，端口 {PORT} 仍被占着"
 
 
 # ---------------------------------------------------------------- 数据面

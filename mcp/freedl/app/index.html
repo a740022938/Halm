@@ -515,7 +515,7 @@ $("btnYtComp").addEventListener("click", async () => {
     const bad = [];
     if (!a.ok) bad.push("POT：" + (a.error || "失败"));
     if (!b.ok) bad.push("JS：" + (b.error || "失败"));
-    if (bad.length) toast(bad.join("；"), true);
+    if (bad.length) toast(bad.join("；") + "（要能连 GitHub：这台机器得能走代理；补齐之前其它站点照常下载）", true);
     else toast("YouTube 组件就绪");
     cfg = await api("/api/config");
     paintVersion(cfg);

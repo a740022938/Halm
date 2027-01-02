@@ -290,5 +290,15 @@ ok(fhf._dump_manifest(json.load(open(_dcopy, encoding="utf-8"))).encode("utf-8")
 shutil.rmtree(_sh, ignore_errors=True)
 fhf._manifest_cache.clear()
 
+# S10-6：后端是壳拉起的独立进程，两条都只在「真起过一次进程」时才暴露，
+# 所以钉成静态断言——错了不会报错，只会留一张浏览器页 + 一个孤儿进程占 18787。
+from core import freedl as _fd                                         # noqa: E402
+
+_cmd = _fd._server_cmd()
+ok("--no-browser" in _cmd, "壳拉起的后端带 --no-browser（不然会自己弹一张 Edge）")
+ok(callable(getattr(_fd, "stop", None)), "core.freedl 有 stop()：退出时能收掉后端")
+_mw = open(os.path.join(ROOT, "ui", "shell", "main_window.py"), encoding="utf-8").read()
+ok("_freedl.stop()" in _mw, "关闭主窗时会调 freedl.stop()（否则 Halm 关了、下载器还在跑）")
+
 print("\nFreeDL 内置结构测试 %d/%d" % (N[1], N[0]))
 sys.exit(0 if N[1] == N[0] else 1)

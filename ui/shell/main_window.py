@@ -457,6 +457,18 @@ class MainWindow(CommonMixin, NoteMixin, ProbesMixin, TrayMixin, StatusMixin,
                 self.mcp.close()
             except Exception:                 # noqa: BLE001  关窗口别为了它报错
                 pass
+        # 下载器后端是自己拉起来的独立进程，壳退出不带走它就会留下「Halm 关了，
+        # 下载器还在跑、18787 还被占着」（S10-6 用户现场）。它收不掉也不许挡退出。
+        try:
+            from core.infra import logging as runlog
+            from core import freedl as _freedl
+            ok, why = _freedl.stop()
+            if not ok:
+                runlog.log(f"[退出] 下载器后端没收掉：{why}")
+            elif why:
+                runlog.log(f"[退出] {why}")
+        except Exception as e:            # noqa: BLE001  退出链路不许被它拖住
+            print(f"[退出] 收下载器后端出错（忽略）：{type(e).__name__}: {e}")
         if getattr(self, "phone_server", None):
             try:
                 self.phone_server.stop()
