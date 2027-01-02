@@ -1,4 +1,4 @@
-; Halm 安装器（第二版：分组件勾选 + 保数据 + 版本提示）
+﻿; Halm 安装器（第二版：分组件勾选 + 保数据 + 版本提示）
 ; 编译：E:\AI\tools\NSIS\nsis-3.10\makensis.exe /V2 packaging\installer.nsi
 ; 口径：免提权（装用户目录）、只做加不做减、升级不碰 config/data/models/engines/tools
 ;      可选引擎不进安装包：安装器只记录勾选（config\components.selected.ini），
