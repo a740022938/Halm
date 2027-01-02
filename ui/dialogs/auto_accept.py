@@ -25,10 +25,29 @@ KINDS = (
     ("tests", "测试跑通", "python -m pytest -q tests/"),
     ("exit_code", "命令退出码", "python -m compileall -q ."),
     ("file", "产物存在", "产出\\README.en.md"),
+    # 数值判据（#62）：一格填「文件 键 最小 最大」，只给一头就只判那一头。
+    ("json_range", "数值区间", "output.json summary.anomalies 90 110"),
 )
 KIND_LABEL = {k: label for k, label, _ in KINDS}
 KIND_PLACEHOLDER = {k: ph for k, _, ph in KINDS}
 DEFAULT_CMD = "python -m pytest -q"
+
+
+def _row_value(acc: dict) -> str:
+    """把一条判据还原成行里那一格的字（预填用）。"""
+    kind = acc.get("kind")
+    if kind == "file":
+        return str(acc.get("path") or "")
+    if kind in ("exit_code", "tests"):
+        return str(acc.get("cmd") or "")
+    if kind == "json_range":
+        bits = [str(acc.get("path") or ""), str(acc.get("key") or "")]
+        if acc.get("min") is not None:
+            bits.append(f"{acc['min']}")
+        if acc.get("max") is not None:
+            bits.append(f"{acc['max']}")
+        return " ".join(bits)
+    return ""
 
 
 class AcceptRow(QWidget):
@@ -83,7 +102,11 @@ class AcceptRow(QWidget):
             self._on_change()
 
     def filled(self) -> bool:
-        return bool(self.value.text().strip())
+        txt = self.value.text().strip()
+        if self.kind.currentData() == "json_range":
+            # 「文件 键」两截是最少的；只写文件名等于没给判据。
+            return len(txt.split()) >= 2
+        return bool(txt)
 
     def data(self) -> dict:
         kind = self.kind.currentData()
@@ -91,6 +114,20 @@ class AcceptRow(QWidget):
         if kind == "file":
             base["path"] = self.value.text().strip()
             return base
+        if kind == "json_range":
+            # 解析规则只放在 core（draft.parse_lines），这里不另写一套。
+            from core.autonomous import draft as auto_draft
+            got = auto_draft.parse_lines("json: " + self.value.text().strip())
+            first = (got["acceptance"] or [None])[0]
+            if not first:
+                # 写得不全：原样交上去，让 critic.validate 在确认后把问题点出来，
+                # 不在界面端悄悄丢掉用户填的字。
+                base["path"] = self.value.text().strip()
+                base["key"] = ""
+                return base
+            first["note"] = base["note"]
+            first["timeout"] = base["timeout"]
+            return first
         base["cmd"] = self.value.text().strip()
         expect = self.expect.text().strip()
         if kind == "tests" and expect:
@@ -149,7 +186,8 @@ class AcceptanceDialog(QDialog):
         v.addWidget(judge)
 
         tip = QLabel("命令都在本轮专用目录里跑，单条超时 120 秒；"
-                     "文件类判据按「存在且非空」算过，路径相对本轮目录。")
+                     "文件类判据按「存在且非空」算过，路径相对本轮目录；"
+                     "数值区间判据读产物 json 里的一个数，判它落不落在区间内。")
         tip.setObjectName("muted")
         tip.setWordWrap(True)
         v.addWidget(tip)
@@ -169,7 +207,17 @@ class AcceptanceDialog(QDialog):
         foot.addWidget(self.ok_btn)
         v.addLayout(foot)
 
-        self.add_row(kind="tests", value=DEFAULT_CMD)
+        # 规划轮给的草稿（#61）直接摊进来：有草稿就照草稿列，没有才给默认那条，
+        # 别让人对着空表从零写——但每条都能改、能删，最终拍板仍归用户。
+        seeded = 0
+        for acc in (task.get("acceptance") or []):
+            if not isinstance(acc, dict) or acc.get("kind") not in KIND_LABEL:
+                continue
+            self.add_row(kind=acc["kind"], value=_row_value(acc),
+                         expect=str(acc.get("expect") or ""))
+            seeded += 1
+        if not seeded:
+            self.add_row(kind="tests", value=DEFAULT_CMD)
         self._sync()
 
     # ---------- 行的增删 ----------

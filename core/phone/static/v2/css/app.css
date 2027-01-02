@@ -192,7 +192,43 @@ body {
   line-height: 1.5;
   word-break: break-word;
 }
-.taccept { line-height: 1.5; word-break: break-word; }
+.taccept { line-height: 1.5; word-break: break-word; white-space: pre-wrap; }
+
+/* 等确认任务的判据编辑框：写一行一条，下面实时回显「解析成几条」 */
+.taccept-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-xs);
+  margin-top: var(--sp-sm);
+  padding-top: var(--sp-sm);
+  border-top: 1px dashed var(--c-border);
+}
+.taccept-hint {
+  font-size: var(--fs-note);
+  color: var(--c-muted);
+  line-height: 1.5;
+  word-break: break-word;
+}
+.taccept-box {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--fs-note);
+  line-height: 1.5;
+  color: var(--c-fg);
+  background: var(--c-ghost-bg);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-chip);
+  padding: var(--sp-xs);
+  resize: vertical;
+}
+.taccept-echo {
+  font-size: var(--fs-note);
+  color: var(--c-muted);
+  line-height: 1.5;
+  word-break: break-word;
+}
+.taccept-echo.bad { color: var(--c-err-fg); }
 
 /* ── 产物页：图走网格，其他走列表 ─────────────────────── */
 

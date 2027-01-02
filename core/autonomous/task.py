@@ -137,7 +137,11 @@ def save(task: dict) -> Path:
 
 
 def list_meta(limit: int = 200) -> list[dict]:
-    """按最近更新倒序：[{id, title, goal, state, round, rework, updated}]。"""
+    """按最近更新倒序：[{id, title, goal, state, round, rework, updated, acceptance}]。
+
+    `acceptance` 也带出来（#61）：手机任务列表里得知道「等确认的那条有没有判据」，
+    否则「接受验收」按钮只能靠猜着亮或灰。
+    """
     out = []
     for p in _dir().glob("*.json"):
         try:
@@ -152,6 +156,7 @@ def list_meta(limit: int = 200) -> list[dict]:
             "round": d.get("round", 0),
             "rework": d.get("rework", 0),
             "updated": d.get("updated") or d.get("created") or 0,
+            "acceptance": d.get("acceptance") or [],
         })
     out.sort(key=lambda x: x["updated"], reverse=True)
     return out[:limit]

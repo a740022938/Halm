@@ -49,7 +49,8 @@ from core.phone.static import v2_asset, v2_page
 # 任务详情下发白名单：只给手机端用得上的字段。goal / acceptance 是用户自己写进去的，
 # artifacts 里的 path 会换成 file token；evidence（命令原文 + 本机绝对路径）一律不下发。
 TASK_VIEW = ("id", "title", "goal", "state", "round", "rework",
-             "updated", "created", "artifacts", "acceptance")
+             "updated", "created", "artifacts", "acceptance",
+             "acceptance_issues")
 
 MAX_BODY = 64 * 1024            # 普通 JSON 请求（聊天、闸门回送）
 MAX_ATTACH_BODY = 12 * 1024 * 1024   # 上传 body（base64 膨胀后放宽）
@@ -553,6 +554,11 @@ class _Handler(BaseHTTPRequestHandler):
                 self._json({"error": "no such task"}, 404)
             else:
                 view = {k: t.get(k) for k in TASK_VIEW if k in t}
+                # 判据同时给一份「手填格式的行」：手机编辑框要预填，转换规则只放在
+                # core（draft.to_lines），前端不再写一套还原逻辑（#61）。
+                from core.autonomous import draft as auto_draft
+                view["acceptance_lines"] = auto_draft.to_lines(
+                    view.get("acceptance") or [])
                 self._json(self._phone()._wrap_auto(view))
         elif path == "/qr":
             self._qr()
@@ -989,6 +995,16 @@ class _Handler(BaseHTTPRequestHandler):
                 self._json({"ok": False, "error": str(e)}, 400)
             except RuntimeError as e:
                 self._json({"ok": False, "error": str(e)}, 409)
+            return
+
+        if path == "/api/auto/parse":
+            # 手填判据的预览：手机把编辑框原文送来，这边用 core 的同一套规则解析，
+            # 回「解析成几条 + 哪几行有问题」，用户看得到自己写的变成了什么（#61）。
+            from core.autonomous import draft as auto_draft
+            got = auto_draft.parse_lines(str(body.get("text") or ""))
+            self._json({"ok": True, "count": len(got["acceptance"]),
+                        "acceptance": got["acceptance"],
+                        "issues": got["issues"]})
             return
 
         if path == "/api/auto/confirm":

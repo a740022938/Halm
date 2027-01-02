@@ -226,6 +226,19 @@ ok("T_RESUMABLE" in app_js, "只有 stopped/failed/blocked 才给「接着跑」
 ok("ev.stopPropagation()" in app_js, "点动作不会顺带展开详情")
 ok("tActions" in app_js, "动作条单独一段，不混在卡片正文里")
 
+# 就地填判据（#61）：判据空着时手机上点「接受验收」必然报错，那就是死路。
+# 现在等确认的任务卡里要有编辑框，解析规则在 core，回显「解析成几条」，
+# 空判据的按钮灰着并直接写「先填判据」。
+ok('"/api/auto/parse"' in app_js, "判据预览走 /api/auto/parse（解析规则放在 core）")
+ok("function acceptEditor" in app_js, "等确认的任务有填判据的编辑框")
+ok('classList.contains("awaiting")' in app_js or "state === \"awaiting\"" in app_js,
+   "只在等确认时给出编辑框")
+ok("先填判据" in app_js, "判据空时按钮写明「先填判据」")
+ok("解析成 " in app_js, "提交前回显解析成几条")
+ok("acceptance_lines" in app_js, "编辑框按服务端给的行预填，不在前端重写还原逻辑")
+for cls in (".taccept-edit", ".taccept-box", ".taccept-echo"):
+    ok(cls in css, f"app.css 有 {cls}")
+
 # 会话切换（S9-6 第二刀）：我的页一条就能切
 ok('id="sessList"' in page and 'id="newSess"' in page, "我的页有会话列表与新开按钮")
 ok('"/api/session/load"' in app_js, "切会话走 /api/session/load")

@@ -715,6 +715,50 @@ def main() -> int:
         check("确认后进执行", rt.task["state"] == taskmod.RUNNING, rt.task["state"])
         check("验收标准已确认", rt.task["accepted"] and rt.task["acceptance"])
 
+        # ── #61：判据空着不许直接进 awaiting ──
+        # 现场：规划轮只产步骤，acceptance 一直是空，手机上点「接受验收」必撞
+        # ValueError——整条路是死的。现在规划轮收尾先自造一版草稿（标「可改」），
+        # 抽不出来才空着并写清为什么、能填哪几种。
+        print("== 4.0b 空判据不许裸进 awaiting（#61） ==")
+        fake_d = FakeAgent(said="1. 写 verify.py\n2. 跑一遍自检\n怎样算做成：python verify.py 跑通")
+        rt_d = Runtime(fake_d, emit=lambda e: None, limits=limits)
+        rt_d.start("把 auto_pipeline/verify.py 写出来，跑 python verify.py 通过", "sd61")
+        rt_d.advance()
+        acc_d = rt_d.task["acceptance"]
+        check("#61 规划收尾自动起草稿", len(acc_d) >= 2, acc_d)
+        check("#61 草稿每条都标「草稿，可改」",
+              all("草稿" in (a.get("note") or "") for a in acc_d), acc_d)
+        check("#61 点名的文件成 file 判据",
+              any(a.get("kind") == "file" and a.get("path", "").endswith("verify.py")
+                  for a in acc_d), acc_d)
+        check("#61 点名的命令成 exit_code 判据",
+              any(a.get("kind") == "exit_code" and a.get("cmd") == "python verify.py"
+                  for a in acc_d), acc_d)
+        check("#61 草稿能过体检", not rt_d.task["acceptance_issues"],
+              rt_d.task["acceptance_issues"])
+        rt_d.confirm_acceptance([{"kind": "file", "path": "x.py"}])
+        check("#61 用户确认的判据覆盖草稿（草稿不替人拍板）",
+              rt_d.task["acceptance"] == [{"kind": "file", "path": "x.py",
+                                           "cwd": rt_d.task_dir}],
+              rt_d.task["acceptance"])
+        taskmod.delete(rt_d.task["id"])
+
+        # 抽不出草稿时：账里写清为什么、能填哪几种（手机照这句提示人去填）
+        fake_d2 = FakeAgent(said="1. 随便做点\n怎样算做成：看着差不多就行")
+        evs_d2 = []
+        rt_d2 = Runtime(fake_d2, emit=evs_d2.append, limits=limits)
+        rt_d2.start("把这件事办漂亮点", "sd61b")
+        rt_d2.advance()
+        check("#61 抽不出就空着、不编假判据", rt_d2.task["acceptance"] == [],
+              rt_d2.task["acceptance"])
+        phase_d2 = next((e for e in evs_d2
+                         if e["type"] == events.TASK_PHASE and e.get("state") == "awaiting"), {})
+        note_d2 = str(phase_d2.get("note") or "")
+        check("#61 空判据时note说清为什么", "没抽出草稿" in note_d2, note_d2[:60])
+        check("#61 空判据时note给出能填哪几种", "file:" in note_d2 and "json:" in note_d2,
+              note_d2[:80])
+        taskmod.delete(rt_d2.task["id"])
+
         rt.advance()
         check("执行完进验收", rt.task["state"] == taskmod.CHECKING, rt.task["state"])
         rt.advance()

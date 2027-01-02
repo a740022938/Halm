@@ -207,7 +207,10 @@
     const id = t.id || "";
     const acts = [];
     if (seg === "await") {
-      acts.push(["接受验收", "ok", "/api/auto/confirm", {}, "已接受"]);
+      // 判据空着就点不动（#61）：点了才报错等于把人往墙上撞，
+      // 灰着并在按钮上写一句「先填判据」，比一个红 toast 有用。
+      const has = (t.acceptance || []).length > 0;
+      acts.push(["接受验收", "ok", "/api/auto/confirm", {}, "已接受", !has]);
       acts.push(["停下", "err", "/api/auto/stop", {}, "已让它停"]);
     } else if (seg === "run") {
       acts.push(["停下", "err", "/api/auto/stop", {}, "已让它停"]);
@@ -219,6 +222,11 @@
     acts.forEach(function (a) {
       const b = el("button", "tact" + (a[1] ? " " + a[1] : ""), a[0]);
       b.type = "button";
+      if (a[5]) {
+        b.disabled = true;
+        b.title = "先填一条判据：点开这张卡，在「验收判据」里写一行";
+        b.textContent = a[0] + "（先填判据）";
+      }
       b.addEventListener("click", function (ev) {
         ev.stopPropagation();
         autoAct(b, a[2], a[3], a[4]);
@@ -291,11 +299,18 @@
       g.textContent = d.goal;
       box.appendChild(g);
     }
-    if (d.acceptance) {
+    if (d.acceptance_lines) {
       const a = el("div", "taccept");
-      a.textContent = "验收：" + d.acceptance;
+      a.textContent = "验收：\n" + d.acceptance_lines;
+      box.appendChild(a);
+    } else if ((d.acceptance || []).length) {
+      const a = el("div", "taccept");
+      a.textContent = "验收：" + JSON.stringify(d.acceptance);
       box.appendChild(a);
     }
+    // 等确认的这条：就地给填判据的口子（#61）。手机上原先只显示、不给填，
+    // 空判据时点「接受验收」必然报错——那就是那条死路。
+    if (d.state === "awaiting") box.appendChild(acceptEditor(d));
     const arts = d.artifacts || [];
     if (arts.length) artsInto(box, arts);
     else {
@@ -303,6 +318,96 @@
       none.textContent = "这条任务还没落产物";
       box.appendChild(none);
     }
+  }
+
+  // ── 等确认的那条：填判据的编辑框 ─────────────────────────────
+  // 规则只有 core/autonomous/draft.py 那一份，这边只负责「把原文送去解析、
+  // 把结果念给人听」，不在前端重写一遍正则（#61）。
+  function acceptEditor(d) {
+    const wrap = el("div", "taccept-edit");
+    const h = el("div", "tsec-t");
+    h.textContent = "验收判据 · 一行一条";
+    wrap.appendChild(h);
+    const hint = el("div", "taccept-hint");
+    hint.textContent = "file: 相对路径 ／ cmd: 命令 ／ tests: 命令 | 期望字样 ／ "
+      + "json: 文件 键 最小 最大";
+    wrap.appendChild(hint);
+
+    const box = el("textarea", "taccept-box");
+    box.rows = 4;
+    box.value = d.acceptance_lines || "";
+    box.placeholder = "比如：\nfile: auto_pipeline/verify.py\ncmd: python verify.py";
+    wrap.appendChild(box);
+
+    const echo = el("div", "taccept-echo");
+    wrap.appendChild(echo);
+
+    const bar = el("div", "tactions");
+    const check = el("button", "tact", "检查这几条");
+    const go = el("button", "tact ok", "就这样跑");
+    check.type = "button";
+    go.type = "button";
+    bar.appendChild(check);
+    bar.appendChild(go);
+    wrap.appendChild(bar);
+
+    let last = null;      // 上一次解析结果：点「就这样跑」直接用，免得解析两遍
+    let timer = 0;
+
+    function say(got) {
+      const n = got ? got.count : 0;
+      const bad = (got && got.issues) || [];
+      echo.textContent = n ? ("解析成 " + n + " 条") : "还没有解析出判据";
+      if (bad.length) echo.textContent += "；" + bad.length + " 处要改：" + bad.join("；");
+      echo.classList.toggle("bad", bad.length > 0);
+    }
+
+    async function parseNow() {
+      const text = String(box.value || "");
+      if (!text.trim()) { last = { count: 0, acceptance: [], issues: [] }; say(last); return last; }
+      try {
+        const r = await API.post("/api/auto/parse", { text: text });
+        last = r && r.ok !== false ? r : { count: 0, acceptance: [], issues: [(r && r.error) || "解析失败"] };
+      } catch (e) {
+        last = { count: 0, acceptance: [], issues: [(e && e.message) || "解析失败"] };
+      }
+      say(last);
+      return last;
+    }
+
+    box.addEventListener("input", function () {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(parseNow, 350);
+    });
+    check.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      parseNow();
+    });
+    go.addEventListener("click", async function (ev) {
+      ev.stopPropagation();
+      go.disabled = true;
+      try {
+        const got = await parseNow();
+        if (!got || !got.count) { toast("先填一条判据，再点这个"); return; }
+        if ((got.issues || []).length) { toast("有几行要改，照提示改完再来"); return; }
+        const r = await API.post("/api/auto/confirm", { acceptance: got.acceptance });
+        if (r && r.ok === false) throw new Error(r.error || "没接受成");
+        toast("接受验收，接着跑");
+        loadTasks();
+        scheduleRefresh();
+      } catch (e) {
+        toast((e && e.message) || "没接受成");
+      } finally {
+        go.disabled = false;
+      }
+    });
+
+    if (!(d.acceptance || []).length) {
+      echo.textContent = "这条任务还没判据，填一条再点「就这样跑」";
+    } else {
+      echo.textContent = "解析成 " + d.acceptance.length + " 条";
+    }
+    return wrap;
   }
 
   function tSection(title, items, seg) {

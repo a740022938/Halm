@@ -438,7 +438,8 @@ class RemoteAgent:
         acc = [a for a in acc if isinstance(a, dict)]
         if not acc:
             # 空判据等于「没有验收标准」，跑起来必然回炉到触顶——先拦住交人补。
-            raise ValueError("至少要给一条验收判据：一条命令，或一个产物路径")
+            raise ValueError("至少要给一条验收判据：一条命令，或一个产物路径"
+                             "（在手机任务详情里填一行再点确认，或桌面弹窗里加一条）")
         self._rt.confirm_acceptance(acc)
         self._auto_waiting = False
         self._spawn_auto()

@@ -21,6 +21,7 @@ from core import memory, projects
 from core.infra import config, events
 from core.tools._framework import registry as treg
 from core.autonomous import critic, guard, task as taskmod
+from core.autonomous import draft as draftmod
 from core.autonomous.guard import Guard
 
 # 规划轮只给只读工具。下列 read 档工具会挂起等人 / 写记忆 / 改计划面板 /
@@ -342,8 +343,23 @@ class Runtime:
         self._collect_usage()
         self.guard.note_progress(self.task)
         self.guard.note_stall(self.task, bool(plan))
+        # 空判据不许直接进 awaiting（#61）：手机上点「接受验收」会当场报错，
+        # 那就是死路。先自造一版草稿（note 标「草稿，可改」），抽不出来才空着，
+        # 并把「为什么空、能填哪几种」写进 note 给人看。
+        if not self.task.get("acceptance"):
+            draft = draftmod.draft_acceptance(self.task["goal"], self.task_dir)
+            if draft:
+                self.task["acceptance"] = draft
+                note = f"等待确认验收标准（已起 {len(draft)} 条草稿，可改）"
+            else:
+                note = "等待确认验收标准（没抽出草稿：" + draftmod.explain_empty(
+                    self.task["goal"]) + "）"
+            self.task["acceptance_issues"] = critic.validate(
+                self.task.get("acceptance"))["issues"]
+        else:
+            note = "等待确认验收标准"
         self._save()
-        self._to(taskmod.AWAITING, note="等待确认验收标准")
+        self._to(taskmod.AWAITING, note=note)
         self._emit(events.TASK_PLAN, {
             "plan": plan, "steps": self.task["plan"],
             "acceptance": self.task["acceptance"]})
