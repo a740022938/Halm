@@ -42,6 +42,67 @@ verify.note(arts2, "run_shell", {"command": "x"})
 verify.note(arts2, "run_python", {"code": "y"})
 chk("跑命令只记成「没法机核」",
     len(arts2) == 2 and all(a.get("opaque") for a in arts2), arts2)
+chk("跑命令记成 cmd 账（不是笼统的 opaque）",
+    all(a.get("kind") == "cmd" for a in arts2), arts2)
+chk("没给输出时退出码留空（不默认 0）",
+    all(a.get("exit") is None for a in arts2), arts2)
+
+print("— #59 跑命令：退出码 + 输出末几行要能判 —")
+arts3 = []
+verify.note(arts3, "run_shell", {"command": "python -m pytest -q"},
+            out="..... 12 passed\n__DOUBAO_SHELL_END__|D:\\x|0|True")
+chk("退出码从输出里读出来了", arts3[0]["exit"] == 0, arts3[0].get("exit"))
+chk("只留末尾几行（不是整段输出）",
+    "passed" in arts3[0]["tail"] and len(arts3[0]["tail"]) <= 200, arts3[0]["tail"])
+v_ok = verify.check(arts3, str(work), answer="跑完了，12 项通过", ask="跑测试")
+chk("退出码 0 且无失败痕迹 → 判成跑通", v_ok["ok"] and v_ok.get("cmd_ok") == 1, v_ok)
+chk("命令不进 ✓ 落盘标记（只给「·」）",
+    all(not x.startswith("✓") for x in v_ok["lines"]), v_ok["lines"])
+
+arts4 = []
+verify.note(arts4, "run_shell", {"command": "python -m pytest -q"},
+            out="FAILED test_x.py::test_a - AssertionError\n1 failed, 11 passed\nexit=1")
+v_fail = verify.check(arts4, str(work), answer="弄完了", ask="跑测试")
+chk("退出码非 0 → 判不过", (not v_fail["ok"]) and v_fail["bad"], v_fail)
+chk("坏项里写出退出码原话", any("退出码 1" in b for b in v_fail["bad"]), v_fail["bad"])
+
+# 关键那一条：退出码抄成 0（拼字符串丢了 / 工具自己吞了），但输出里明摆着失败
+arts5 = []
+verify.note(arts5, "run_shell", {"command": "python -m pytest -q"},
+            out="Traceback (most recent call last):\n  AssertionError: 1 != 2\nexit=0")
+v_lie = verify.check(arts5, str(work), answer="跑完了", ask="跑测试")
+chk("退出码 0 但输出有 Traceback → 不判跑通",
+    (not v_lie["ok"]) and any("失败痕迹" in b for b in v_lie["bad"]), v_lie["bad"])
+
+# 正文说「全部通过」，输出里却挂着失败痕迹（#59 现场）
+arts6 = []
+verify.note(arts6, "run_shell", {"command": "python verify.py"},
+            out="断言失败：anomalies 1570 不在 [90,110]\n1 failed")
+v_cross = verify.check(arts6, str(work), answer="三轮调参后全部通过，可以交付", ask="跑一遍")
+chk("正文说通过、输出有失败 → 交叉核对不上",
+    (not v_cross["ok"]) and any("正文说跑通了" in b for b in v_cross["bad"]), v_cross["bad"])
+
+# 解释题里提一句「通过」不该被当假账
+arts7 = []
+verify.note(arts7, "run_shell", {"command": "python -c print(1)"}, out="1\nexit=0")
+v_expl = verify.check(arts7, str(work), answer="pytest 全部通过时会显示 passed", ask="pytest 怎么用")
+chk("只提一句「通过」不判假账（没有失败痕迹就不说话）", v_expl["ok"], v_expl["bad"])
+
+# 输出里「0 failed」不是失败痕迹
+arts8 = []
+verify.note(arts8, "run_shell", {"command": "python -m pytest -q"},
+            out="12 passed, 0 failed\nexit=0")
+v_zero = verify.check(arts8, str(work), answer="12 项通过", ask="跑测试")
+chk("「0 failed」不误判成失败", v_zero["ok"] and v_zero.get("cmd_ok") == 1, v_zero)
+
+# 读不到退出码：照实说没核，不许给通过
+arts9 = []
+verify.note(arts9, "run_shell", {"command": "some cmd"}, out="看起来没事")
+v_unk = verify.check(arts9, str(work), answer="做完了", ask="跑一下")
+chk("读不到退出码 → 记成「没核」而不是跑通",
+    v_unk["ok"] and v_unk.get("opaque") == 1 and not v_unk.get("cmd_ok"), v_unk)
+chk("没核也要说出来（别装没这回事）",
+    any("退出码没读到" in x for x in v_unk["lines"]), v_unk["lines"])
 
 print("— 核得对：写对了就是过 —")
 good = work / "good.txt"

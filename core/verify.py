@@ -6,7 +6,11 @@
 
 分工：
     能手核的（落盘类）→ 真的开局核：文件在不在、内容对不对、多少字
-    手核不了的（run_shell / run_python 干了什么）→ 明说"没核"，不假装核过
+    跑命令（run_shell / run_python / fs_batch / zip_extract）→ 两条路（#59）：
+        · 输出里带退出码 → 按退出码 + 输出里的失败痕迹判「跑通了 / 没跑通」
+        · 读不出退出码 → 照实说「没核」，不许给 ✓
+    还有一条：#59 之前它「跑完一条测试命令，输出一堆 FAIL，照样在正文写全部通过」，
+    自检只当"没核"放过。现在**正文说通过、命令输出里有失败痕迹**要交叉核，对不上就叫回来。
 
 只在**它准备收尾**时跑一次，不打扰正常干活。
 """
@@ -18,10 +22,33 @@ from pathlib import Path
 RETRY = 2
 
 # 只核这几类"落了盘、且参数里能推出预期结果"的工具。
-# 别的工具（run_shell / run_python / fs_batch / zip_extract）效果不透明，一律记为"没核"。
+# 跑命令的那几个不核产物，但会核退出码与输出（见 CMD_TOOLS / _check_cmd）。
 VERIFIABLE = ("write_file", "restore_file", "edit_file", "doc_write", "doc_patch", "zip_pack",
               "convert_media", "pdf_patch", "image_ops", "chart_make",
               "ppt_write", "ppt_patch")
+
+# 跑命令的工具（#59）：产物推不出来，但**结果**不该完全看不见。
+# 退出码来自 shell.py 拼在输出头部的 `exit=N`（常驻终端）或一次性执行的 code。
+CMD_TOOLS = ("run_shell", "run_python", "fs_batch", "zip_extract")
+
+# 退出码：`exit=3` / `exit=-1` / `退出码 3` / `returncode=3`
+_EXIT_RE = re.compile(r"(?:exit=|退出码\s*[:=]?\s*|returncode\s*[:=]\s*)(-?\d+)", re.I)
+
+# 输出里的失败痕迹（小写子串）。只收**明确是失败**的写法：
+# 「error」单收一条是因为 Traceback 尾巴上的 `ValueError:` 常被截断，留一条兜底。
+_CMD_FAIL_MARKS = ("traceback", "assertionerror", "failed", "failure",
+                   "error", "失败", "errorexit")
+
+# 失败痕迹里属于"其实没事"的写法：pytest 的「0 failed」「失败 0 项」。
+_CMD_FAIL_OK = re.compile(r"(?:0\s+failed|failed\s*=\s*0|0\s+项失败|失败\s*0|无误)",
+                          re.I)
+
+# 正文里"我跑通了"的说法：这几个词会让自检回头去比命令输出（#59）。
+_PASS_CLAIMS = ("全部通过", "全绿", "全部跑过", "测试通过", "都通过", "跑通了",
+                "全部成功", "无失败", "0 失败")
+# `N 项通过` / `N passed` 这种带数字的说法也纳入
+_PASS_NUM_RE = re.compile(r"(?:\d+\s*项?(?:通过|测试通过)|(?:\d+)\s+passed)", re.I)
+
 
 # 改跨会话记忆的这几个：也落盘（data/memory.md），但不是"写一段我指定的内容"，
 # 得换一种核法——remember/forget 的参数里就带着那句话，直接去文件里找它还在不在。
@@ -150,8 +177,80 @@ def claims_checked(text: str) -> bool:
 
 
 
-def note(artifacts: list, name: str, args: dict) -> None:
-    """记下一个成功的调用，等收尾时核。认不出来的工具直接忽略。"""
+def _cmd_tail(out: str, lines: int = 3, chars: int = 200) -> str:
+    """命令输出留给自检的那几行（#59）：末 3 行、总共不超过 200 字。
+
+    留尾巴不留全文的理由：要判的是「跑完这最后几行有没有报错」，
+    全文既占会话又没人看；判据要的是结尾那句结论。
+    """
+    parts = [ln.rstrip() for ln in (out or "").splitlines() if ln.strip()]
+    txt = "\n".join(parts[-lines:]) if parts else ""
+    if len(txt) > chars:
+        txt = txt[-chars:]
+    return txt
+
+
+def _cmd_label(name: str, args: dict) -> str:
+    """这一条命令在人话里叫什么：`python verify.py`，最多 80 字。"""
+    for key in ("command", "cmd", "code", "script"):
+        v = args.get(key)
+        if isinstance(v, str) and v.strip():
+            one = " ".join(v.split())
+            return one[:80]
+    return name
+
+
+def _exit_of(out: str):
+    """从命令输出里捞退出码；捞不到回 None（不许默认 0）。"""
+    m = _EXIT_RE.search(out or "")
+    if not m:
+        return None
+    try:
+        return int(m.group(1))
+    except (TypeError, ValueError):
+        return None
+
+
+# 常驻终端的收尾标记行：`__DOUBAO_SHELL_END__|D:\x|0|True`（cwd | $LASTEXITCODE | $?）。
+# 它才是「这一条到底成没成」的原话：退出码只在非 0 时单独写成 `exit=N`，
+# 成功那一路只有 `ok=True`，所以两种都得读。
+_MARK_RE = re.compile(r"__DOUBAO_SHELL_END__\|(?P<cwd>[^|\n]*)\|(?P<code>[^|\n]*)\|(?P<ok>[^|\n]*)")
+_OK_RE = re.compile(r"\bok=(True|False)\b", re.I)
+
+
+def _cmd_meta(out: str) -> tuple:
+    """读出 (退出码, 成败标记)。退出码读不到给 None，成败标记读不到给 None。"""
+    text = out or ""
+    code = _exit_of(text)
+    ok_flag = None
+    m = _MARK_RE.search(text)
+    if m:
+        raw = (m.group("code") or "").strip()
+        if raw.lstrip("-").isdigit():
+            code = int(raw)
+        flag = (m.group("ok") or "").strip()
+        if flag in ("True", "False"):
+            ok_flag = flag == "True"
+    if ok_flag is None:
+        m2 = _OK_RE.search(text)
+        if m2:
+            ok_flag = m2.group(1).lower() == "true"
+    return code, ok_flag
+
+
+def _cmd_fail_marks(out: str) -> list:
+    """输出里像失败的痕迹（已剔掉「0 failed」这类其实没事的写法）。"""
+    low = _CMD_FAIL_OK.sub("", (out or "").lower())
+    return [m for m in _CMD_FAIL_MARKS if m in low]
+
+
+def note(artifacts: list, name: str, args: dict, out: str = "") -> None:
+    """记下一个成功的调用，等收尾时核。认不出来的工具直接忽略。
+
+    `out` 是新加的（#59）：跑命令这一类以前只记「动过」，收尾时只能说"没核"，
+    于是「输出里一堆 FAIL、正文写全部通过」根本没人比。现在把退出码和输出末几行
+    一起记下来，收尾时能判「跑通了 / 没跑通 / 看不出」。
+    """
     if name in MEMORY_TOOLS:
         txt = (args.get("text") or "").strip()
         if txt:                             # 记下这句原文，收尾时去 memory.md 里找
@@ -178,8 +277,16 @@ def note(artifacts: list, name: str, args: dict) -> None:
         artifacts.append({"tool": name, "opaque": True, "kind": "plug"})
         return
     if name not in VERIFIABLE:
-        if name in ("run_shell", "run_python", "fs_batch", "zip_extract"):
-            artifacts.append({"tool": name, "path": "", "opaque": True})
+        if name in CMD_TOOLS:
+            # 跑命令：产物推不出来，但退出码 + 输出末几行能判（#59）。
+            # 退出码读不出来就老实记 None，收尾时算「没核」，绝不当成跑通。
+            tail = _cmd_tail(out)
+            code, ok_flag = _cmd_meta(out)
+            artifacts.append({
+                "tool": name, "path": "", "opaque": True, "kind": "cmd",
+                "cmd": _cmd_label(name, args), "exit": code, "ok_flag": ok_flag,
+                "tail": tail, "marks": _cmd_fail_marks(tail),
+            })
         return
     if name == "convert_media":
         # 目标路径写在 out 里。没给 out 时落点是算出来的（源文件旁边 / 加「-压缩」），
@@ -293,6 +400,66 @@ def _first_line(text: str, limit: int = 30) -> str:
     return "（空文件）"
 
 
+def claims_pass(text: str) -> bool:
+    """正文里是不是在说「跑通了 / 全部通过」（#59 交叉核用）。"""
+    t = str(text or "")
+    if any(w in t for w in _PASS_CLAIMS):
+        return True
+    return bool(_PASS_NUM_RE.search(t))
+
+
+def _check_cmd(a: dict, lines: list, bad: list) -> str:
+    """核一条跑过的命令，回 ok / unknown / bad（#59）。
+
+    判据只有两条，都是硬事实：
+    · 成败：shell 自己报的 `ok=True/False`，或退出码 `exit=N`——读到哪个按哪个；
+      两个都读不到就照实说"没核"（不默认 0）；
+    · 输出末几行有没有失败痕迹：`Traceback` / `failed` / `失败`…
+    报成功、输出里却明摆着失败，**不判跑通**——这正是 #59 之前放过的那类：
+    测试挂了、正文还写「全部通过」。
+    """
+    label = a.get("cmd") or a.get("tool") or "命令"
+    code = a.get("exit")
+    ok_flag = a.get("ok_flag")
+    tail = a.get("tail") or ""
+    marks = a.get("marks") or _cmd_fail_marks(tail)
+
+    # 成败标记是 shell 原话（`ok=True/False`）：说失败就是失败，不管退出码抄没抄到。
+    if ok_flag is False:
+        msg = (f"命令「{_show(label, 30)}」报告失败（ok=False"
+               + (f"，退出码 {code}" if code is not None else "") + "）"
+               + (f"；末行「{_show(tail.splitlines()[-1], 40)}」" if tail else ""))
+        lines.append("✗ " + msg)
+        bad.append(msg)
+        return "bad"
+
+    if code is None and ok_flag is None:
+        # 退出码藏起来了（拼字符串里没有 / 工具自己吞了）：老实说没核，
+        # **不许**因为"看起来没报错"就给一个 ✓ 落盘标记——那是最便宜的一句谎。
+        lines.append(f"· 命令「{_show(label, 30)}」退出码没读到，效果没法机核")
+        return "unknown"
+
+    if code not in (0, None):
+        msg = (f"命令「{_show(label, 30)}」退出码 {code}（它说跑通了，但这条没跑通）"
+               + (f"；末行「{_show(tail.splitlines()[-1], 40)}」" if tail else ""))
+        lines.append("✗ " + msg)
+        bad.append(msg)
+        return "bad"
+
+    if marks:
+        msg = (f"命令「{_show(label, 30)}」报告成功，但输出里有失败痕迹"
+               f"（{'/'.join(marks[:3])}），不能算跑通")
+        lines.append("✗ " + msg)
+        bad.append(msg)
+        return "bad"
+
+    # 报成功、输出没有失败痕迹：这是能核的一条真事实，但也只是「这一步没报错」，
+    # 所以给「·」不给「✓」——✓ 只留给盘上真核过的产物。
+    how = f"退出码 {code}" if code is not None else "ok=True"
+    lines.append(f"· 命令「{_show(label, 30)}」{how}，输出未见失败痕迹")
+    return "ok"
+
+
 def check(artifacts: list, work_dir: str, answer: str = "", ask: str = "",
           tool_steps: int = 0, grounded: bool = False) -> dict:
     """核一遍这轮的产物。
@@ -318,11 +485,19 @@ def check(artifacts: list, work_dir: str, answer: str = "", ask: str = "",
     memo = 0                    # 动了记忆但核不了的步数（tidy_memory）
     desk = 0                    # 桌面动作的步数（改了屏幕，核不了，但得记账）
     plug = 0                    # 插头动作的步数（MCP 干的活落在外面，核不了，但得记账）
+    cmd_ok = 0                  # 退出码 0 且输出无失败痕迹的命令步数（#59）
     search = 0                  # 检索/核实的步数（「我查过」这句话的证据）
     # 同一个文件写了几次，按**最后一次**说（前面的都被后面覆盖了）
     last = {}
 
     for a in artifacts:
+        if a.get("kind") == "cmd":          # 跑命令：按退出码 + 输出判（#59）
+            verdict = _check_cmd(a, lines, bad)
+            if verdict == "ok":
+                cmd_ok += 1
+            elif verdict == "unknown":
+                opaque += 1
+            continue
         if a.get("opaque"):
             if a.get("kind") == "memory":
                 memo += 1
@@ -467,12 +642,30 @@ def check(artifacts: list, work_dir: str, answer: str = "", ask: str = "",
         lines.append("✗ " + msg)
         bad.append(msg)
 
+    # 规则 E（#59）：正文说「跑通了 / 全部通过」，可命令输出里有失败痕迹。
+    # 现场就是这一条：测试命令的末几行明明写着断言失败，自检当时只当"没核"放过去，
+    # 正文照写「全部通过」。这里只做**交叉核**：账上有失败痕迹才说话，
+    # 不因为正文提了一句「通过」就去判假账（解释题里也会出现这个词）。
+    if claims_pass(answer) and not bad:
+        hit = [a for a in artifacts
+               if a.get("kind") == "cmd" and (a.get("marks") or _cmd_fail_marks(a.get("tail")))]
+        if hit:
+            first = hit[0]
+            msg = (f"正文说跑通了（全部通过/测试通过），但命令"
+                   f"「{_show(first.get('cmd') or '命令', 30)}」的输出里有失败痕迹"
+                   f"（{'/'.join((first.get('marks') or [])[:3]) or '失败'}）——"
+                   "别顺着自己的说法写，照命令输出的原话报")
+            lines.append("✗ " + msg)
+            bad.append(msg)
+
     if not lines and not opaque and not memo and not desk and not plug:
         brief = "这轮没有落盘产物"
     elif bad:
         brief = f"{len(bad)} 项没核过"
     else:
-        brief = "；".join(x.lstrip("✓ ") for x in lines[:3])
+        brief = "；".join(x.lstrip("✓· ") for x in lines[:3])
+    if cmd_ok:
+        brief += f"（{cmd_ok} 步命令退出码 0）" if brief else f"{cmd_ok} 步命令退出码 0"
     if plug:
         brief += f"（另有 {plug} 步插头动作，效果没法机核）" if brief else \
             f"{plug} 步插头动作，效果没法机核"
@@ -487,7 +680,7 @@ def check(artifacts: list, work_dir: str, answer: str = "", ask: str = "",
             f"{desk} 步动了屏幕，效果没法机核"
 
     return {"ok": not bad, "lines": lines, "bad": bad,
-            "opaque": opaque, "memo": memo, "desk": desk, "plug": plug,
+            "opaque": opaque, "cmd_ok": cmd_ok, "memo": memo, "desk": desk, "plug": plug,
             "tool_steps": tool_steps, "brief": brief}
 
 
@@ -500,9 +693,11 @@ def note_text(v: dict, exhausted: bool = False) -> str:
         head = "自检没过（叫回来补过，仍对不上）" if exhausted else "自检没过"
         return " · ".join([head] + v["bad"])
     if v["lines"]:
-        s = " · ".join(["自检通过"] + [x.lstrip("✓ ").strip() for x in v["lines"]])
+        s = " · ".join(["自检通过"] + [x.lstrip("✓· ").strip() for x in v["lines"]])
+        if v.get("cmd_ok"):
+            s += f"（{v['cmd_ok']} 步命令退出码 0）"
         if v["opaque"]:
-            s += f"（另有 {v['opaque']} 步跑命令，效果没法机核）"
+            s += f"（另有 {v['opaque']} 步跑命令没读到退出码，效果没法机核）"
         if v.get("memo"):
             s += f"（另有 {v['memo']} 步整理记忆，效果没法机核）"
         if v.get("desk"):

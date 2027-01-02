@@ -265,7 +265,8 @@ class LoopToolsMixin:
             out = self._unwrap_plan(out)
             with self._guard:                # 产物账、界面卡都要一起改
                 self._fails.pop(self._call_key(name, args), None)   # 通了，账清掉
-                verify.note(self._artifacts, name, args)            # 记下产物，收尾时核
+                # 记下产物，收尾时核；跑命令的连退出码与输出末几行一起记（#59）
+                verify.note(self._artifacts, name, args, out=out)
                 # 成功步数 +1（只读也算）；__new__ 造壳没走 __init__，先兜底
                 self._tool_steps = getattr(self, "_tool_steps", 0) + 1
                 self._emit_artifact(name, args)                     # 界面上出一张能点的卡
