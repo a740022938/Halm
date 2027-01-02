@@ -25,6 +25,7 @@ from ui.dialogs.new_provider import NewProviderDialog
 from ui.views.storage import StoragePanel
 from ui.dialogs.browser_page import BrowserPanel
 from ui.dialogs.update_page import UpdatePanel
+from ui.dialogs.health_page import HealthPanel
 from ui.views.tool_settings import ToolSettingsPanel
 from ui.widgets import kit
 
@@ -448,11 +449,14 @@ class SettingsDialog(QDialog):
         self.browser_page = BrowserPanel()
         # --- 更新页：壳自己查新版、下新版、装新版（#54）。放最后：低频，别抢「模型」的位置 ---
         self.update_page = UpdatePanel(cfg, parent=self)
+        # --- 体检页：代理 / 前台 / 端点 / 运行环境，判据与 regress.ps1 同一份（#57） ---
+        self.health_page = HealthPanel(cfg, parent=self)
         self.tabs.addTab(page_model, "模型")
         self.tabs.addTab(self.tools_page, "工具")
         self.tabs.addTab(self.plug_page, "MCP")
         self.tabs.addTab(self.browser_page, "浏览器")
         self.tabs.addTab(page_storage, "存储")
+        self.tabs.addTab(self.health_page, "体检")
         self.tabs.addTab(self.update_page, "更新")
         # 标题跟随当前页签：直达插件页时，窗口名别还停在「设置」
         self.tabs.currentChanged.connect(self._sync_title)

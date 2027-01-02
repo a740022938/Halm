@@ -100,163 +100,42 @@ $cloudScripts = @(
 $skip = @{}          # 文件名 -> 跳过理由
 $envNotes = @()      # 自检看到的事实，照实打印
 
-function Test-PortListening([int]$Port, [string]$HostName = "127.0.0.1") {
-    $c = New-Object System.Net.Sockets.TcpClient
-    try {
-        $c.Connect($HostName, $Port)
-        return $true
-    } catch {
-        return $false
-    } finally {
-        $c.Dispose()
-    }
-}
-
-# 1) 本机代理：端口有人听，或环境变量把流量导走
-$proxyHit = ""
-foreach ($port in @(7897, 7890, 10808, 8889)) {
-    if (Test-PortListening $port) { $proxyHit = "127.0.0.1:$port 有服务在听"; break }
-}
-$proxyEnv = @($env:HTTP_PROXY, $env:HTTPS_PROXY, $env:ALL_PROXY) |
-    Where-Object { $_ -and "$_".Trim() } | Select-Object -First 1
-
-# 系统代理（WinINET）：ProxyEnable=1 且那个地址真在听，就等于「有代理在接流量」。
-# 2027-01-02 补的盲区：手机 Shadowrocket 共享 192.168.31.128:1082，ProxyEnable=1，
-# 可上面四个本地端口、三个环境变量、下面的 TUN 网卡三路全探不到——自检照样说
-# 「未在听」，test_proxy / test_offline 却双双红了（实测这两条红跟代码无关）。
-# 系统代理不是本机端口，得单独问一次注册表。
-$sysProxy = ""
+# 判据只有一份：core\health.py（待修 #57）。
+#
+# 这一大段探针以前就活在这里——壳里想看同一件事（代理在不在、前台是不是全屏、
+# 配了哪些端点通不通）就得回命令行敲一遍。最怕的不是没有这功能，是有两份：
+# 脚本一份、界面一份，改了一处另一处悄悄谎报。现在规则全搬进 core\health.py，
+# 设置页那颗「体检」按钮和这里调的是**同一个函数**。
+#
+# 脚本这边只剩两件事：把结果翻成「事实行 + 跳过表」；-Cloud 那项留在这儿（它跟
+# 这一趟的参数有关，不是机器状态）。
+$health = $null
 try {
-    $ieSet = Get-ItemProperty -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings" -ErrorAction Stop
-    if ([int]$ieSet.ProxyEnable -eq 1 -and "$($ieSet.ProxyServer)".Trim()) {
-        $addr = ("$($ieSet.ProxyServer)" -split ";")[0].Trim()      # 可能是 http=h:p;https=h:p
-        if ($addr -match "=") { $addr = ($addr -split "=", 2)[1].Trim() }
-        if ($addr -match "^(?<h>[^:\s]+):(?<p>\d+)$") {
-            $ph = $Matches.h
-            $pp = [int]$Matches.p
-            if (Test-PortListening $pp $ph) { $sysProxy = "$ph`:$pp" }
+    $hjson = & $py -X utf8 -m core.health --json 2>$null
+    $hcode = $LASTEXITCODE
+    if ($null -ne $hjson -and $hcode -le 1) {
+        $health = (($hjson -join "") | ConvertFrom-Json)
+    }
+} catch { $health = $null }
+
+if ($health) {
+    $envNotes = @($health.notes)
+    if ($health.skips) {
+        foreach ($prop in $health.skips.PSObject.Properties) {
+            $skip[$prop.Name] = "$($prop.Value)"
         }
     }
-} catch { }
-
-# TUN 型代理（Clash Meta / mihomo / WireGuard）：端口不一定在听、系统代理也可能是关的，
-# 但流量照样被隧道接走——上面四个端口和三个环境变量全都探不到它。
-# 实测 2026-12-27：Meta Tunnel 在、7897 没听、ProxyEnable=0，test_proxy 的
-# 「https 兜底用同一个活端点」被隧道接成活端点、test_offline 的 .invalid 回 502，
-# 两条假红，而自检说「未在听、无代理环境变量」——最伤的就是这种「红得不明不白」。
-$tunCards = @()
-try {
-    $tunCards = @(Get-NetAdapter -ErrorAction Stop |
-        Where-Object {
-            $_.Status -eq "Up" -and
-            ("$($_.Name) $($_.InterfaceDescription)" -match "TUN|Tunnel|TAP|Clash|mihomo|Meta|WireGuard")
-        } |
-        ForEach-Object { $_.Name })
-} catch { }
-
-if ($sysProxy) {
-    $envNotes += "本机代理：系统代理（WinINET）开着并在听 → $sysProxy"
-    $skip["test_proxy.py"] = "系统代理 $sysProxy 在接流量，它拿本地死端口当「死代理」样本，会被真代理接走"
-    $skip["test_offline.py"] = "系统代理 $sysProxy 在接流量，.invalid 域名会被代理接走、回 502 而不是 DNS 失败"
-    $skip["test_netdiag.py"] = "系统代理 $sysProxy 在接流量，它拿 .invalid 域名验「解析失败」，域名被接走就不算解析失败"
-} elseif ($proxyHit) {
-    $envNotes += "本机代理：$proxyHit"
-    $skip["test_proxy.py"] = "本机有代理在听（$proxyHit），它把 7897 当「死代理」样本，会被真代理接走"
-    $skip["test_offline.py"] = "本机有代理在听（$proxyHit），.invalid 域名会被代理接走、回 502 而不是 DNS 失败"
-    $skip["test_netdiag.py"] = "本机有代理在听（$proxyHit），它拿 .invalid 域名验「解析失败」，域名被接走就不算解析失败"
-} elseif ($proxyEnv) {
-    $envNotes += "代理环境变量：$proxyEnv"
-    $skip["test_proxy.py"] = "HTTP(S)_PROXY 已设置（$proxyEnv），代理探活结论不可信"
-    $skip["test_offline.py"] = "HTTP(S)_PROXY 已设置（$proxyEnv），「断网」现场被代理接管"
-    $skip["test_netdiag.py"] = "HTTP(S)_PROXY 已设置（$proxyEnv），.invalid 域名被代理接手，解析不会失败"
-} elseif ($tunCards.Count -gt 0) {
-    $envNotes += "本机代理：无端口在听、无代理环境变量，但有 TUN 虚拟网卡 $($tunCards -join '、')"
-    $tunNote = "TUN 虚拟网卡在（$($tunCards -join '、')）"
-    $skip["test_proxy.py"] = "$tunNote，它把「死端口」接成活端点，代理探活结论不可信"
-    $skip["test_offline.py"] = "$tunNote，.invalid 域名被隧道接走、回 502 而不是 DNS 失败"
-    $skip["test_netdiag.py"] = "$tunNote，它那条「解析失败」被隧道接走、变成了回包"
-} else {
-    $envNotes += "本机代理：未在听、无代理环境变量、无 TUN 网卡"
-}
-
-# 2) 前台抢焦点的东西：全屏窗口，或已知的播放器/音乐软件在跑
-# 名字判据先摆出来：下面判断前台窗口是谁时就要用它，放到后面会因为「变量还没定义」
-# 变成空模式——`-match $null` 对任何进程都为真，等于把每条都当播放器（踩过）。
-$playerRe = "player|music|hifi|spotify|foobar|potplayer|vlc|mpv|kugou|kwmusic|cloudmusic|qqmusic"
-$winApiOk = $true
-try {
-    if (-not ("WinApi" -as [type])) {
-        Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
-public static class WinApi {
-    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
-    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
-    [DllImport("user32.dll")] public static extern int GetSystemMetrics(int n);
-}
-'@ -ErrorAction Stop
+    $epBad = @($health.items | Where-Object { $_.id -eq "endpoints" -and $_.state -eq "bad" })
+    if ($Smoke -and $epBad.Count -gt 0) {
+        $envNotes += "  · -Smoke 大概率也起不来（同一个端点）"
     }
-} catch {
-    $winApiOk = $false
-    $envNotes += "前台检测：拿不到 Win32 接口，跳过这一项自检"
-}
-
-$fgNote = ""
-if ($winApiOk) {
-    try {
-        $h = [WinApi]::GetForegroundWindow()
-        if ($h -ne [IntPtr]::Zero) {
-            $r = New-Object RECT
-            if ([WinApi]::GetWindowRect($h, [ref]$r)) {
-                $sw = [WinApi]::GetSystemMetrics(0)
-                $sh = [WinApi]::GetSystemMetrics(1)
-                $w = $r.Right - $r.Left
-                $hh = $r.Bottom - $r.Top
-                $fgPid = 0
-                [void][WinApi]::GetWindowThreadProcessId($h, [ref]$fgPid)
-                $fgProc = (Get-Process -Id $fgPid -ErrorAction SilentlyContinue).ProcessName
-                if ($sw -gt 0 -and $sh -gt 0 -and $w -ge $sw * 0.95 -and $hh -ge $sh * 0.95) {
-                    $fgNote = "前台：全屏窗口 $fgProc"
-                } elseif ($fgProc -and $fgProc -match $playerRe) {
-                    # 播放器不一定铺满全屏（这台机上 hifiplayer 就是窗口化的），
-                    # 但它压在最上面时，test_see / test_desk / test_approval 一样抢不到台上
-                    $fgNote = "前台：播放器 $fgProc"
-                }
-            }
-        }
-    } catch { }
-}
-
-$playerNames = @(
-    "QQMusic", "QQMusicSvr", "CloudMusic", "NeteaseCloudMusic", "KwMusic", "KuGou",
-    "PotPlayerMini64", "PotPlayerMini", "vlc", "foobar2000", "Music.UI", "Spotify",
-    "wmplayer", "mpc-hc64", "mpv"
-)
-# 名单式探测的毛病是**总会漏一个**：2026-12-27 这台机上跑的是 `hifiplayer-app`，
-# 不在上面任何一条里，于是自检说「无播放器」，test_see / test_desk 两条照跑、
-# 两条假红。所以上面那条 $playerRe 宽判据要一起用（不写 "audio"——`audiodg`
-# 是系统常驻，那样等于这几条测试永远跳过）。
-$players = @(Get-Process -ErrorAction SilentlyContinue |
-    Where-Object { ($playerNames -contains $_.ProcessName) -or ($_.ProcessName -match $playerRe) } |
-    Select-Object -ExpandProperty ProcessName -Unique)
-
-if ($fgNote) {
-    $envNotes += $fgNote
-    $skip["test_see.py"] = "$fgNote 盖着，真窗口点击会被系统拒（有失败样本 work\see-fail.txt）"
-    $skip["test_approval.py"] = "$fgNote 盖着，确认弹窗抢不到焦点，会等到超时"
-    $skip["test_desk.py"] = "$fgNote 盖着，它那条「点在自己窗口上、被点前台」抢不回前台"
-} elseif ($players.Count -gt 0) {
-    $envNotes += "前台：播放器在跑（$($players -join '、')）"
-    $skip["test_see.py"] = "播放器在跑（$($players -join '、')），它的窗口会盖住测试台、点击被拒"
-    $skip["test_approval.py"] = "播放器在跑（$($players -join '、')），弹窗抢不到焦点"
-    $skip["test_desk.py"] = "播放器在跑（$($players -join '、')），它盖住测试台，「点自己窗口」拿不回前台"
 } else {
-    $envNotes += "前台：无全屏窗口、无播放器"
+    $envNotes += "环境自检跑不起来（core\health.py 没回话），这一趟照跑——红了先怀疑环境"
 }
 
-# 3) 云端脚本：没 key 就别让 5 个脚本一个个报「缺 Key」
+# 云端脚本：没 key 就别让 5 个脚本一个个报「缺 Key」。
+# 这一项留在脚本里而不是进 core\health.py——它判的是「这一趟要不要花钱」，
+# 跟机器状态无关，体检页上摆一个「有没有买 deepseek key」没有意义。
 if ($Cloud) {
     $hasKey = $false
     if ($env:DEEPSEEK_API_KEY) { $hasKey = $true }
@@ -277,62 +156,6 @@ if ($Cloud) {
             $skip[$c] = "没配 DeepSeek API Key（config.json 的 providers.deepseek.api_key 或 DEEPSEEK_API_KEY）"
         }
     }
-}
-
-# 4) 模型端点：把**配了的每个**都探一遍，而不是只报当前那一个。
-#    2027-01-02 修：以前只念 config.provider 一条，而这台机的 provider 是 local
-#    → http://127.0.0.1:8686/v1（Qwen4 官方那套早删了），于是一行「模型端点：local → … 连不上」
-#    天天挂着，实际用的是 strata 8080 的 qwen4-35b-a3b-balanced——提示和现实对不上，
-#    看多了就没人信这一行了。现在逐条列，当前那个标「（当前）」。
-#    仍保留原有作用：当前指向的端点连不上时，跳过跟随配置跑的 test_restore_live。
-#    （2026-12-27 的起因：test_restore_live 跟随当前配置，配置指 local 而本地模型没起，
-#      它拿不到工具回合，报「用了 restore=False」——看着像回退坏了，其实是端点没开。）
-$cfgAll = $null
-$cfgPath2 = Join-Path $root "config\config.json"
-if (Test-Path -LiteralPath $cfgPath2) {
-    try { $cfgAll = Get-Content -LiteralPath $cfgPath2 -Raw -Encoding utf8 | ConvertFrom-Json } catch { }
-}
-
-function Test-HttpReachable([string]$Url, [int]$TimeoutMs = 1500) {
-    try {
-        $u = [Uri]$Url
-        $port = if ($u.Port -gt 0) { $u.Port } else { if ($u.Scheme -eq "https") { 443 } else { 80 } }
-        $c = New-Object System.Net.Sockets.TcpClient
-        try {
-            $ok = $c.ConnectAsync($u.Host, $port).Wait($TimeoutMs)
-            return [bool]$ok
-        } finally { $c.Dispose() }
-    } catch { return $false }
-}
-
-$activeName = if ($cfgAll -and $cfgAll.provider) { $cfgAll.provider } else { "" }
-$activeUrl = ""
-$activeReach = $false
-$probeNote = @()
-if ($cfgAll -and $cfgAll.providers) {
-    foreach ($pp in $cfgAll.providers.PSObject.Properties) {
-        $pu = "$($pp.Value.base_url)".Trim()
-        if (-not $pu) { continue }
-        $reach = Test-HttpReachable $pu
-        $mark = $(if ($pp.Name -eq $activeName) { "（当前）" } else { "" })
-        $probeNote += ("$($pp.Name)$mark → $pu " + $(if ($reach) { "可达" } else { "连不上" }))
-        if ($pp.Name -eq $activeName) {
-            $activeUrl = $pu
-            $activeReach = $reach
-        }
-    }
-}
-if ($probeNote.Count -gt 0) {
-    $envNotes += "模型端点：" + ($probeNote -join "；")
-    if (-not $activeReach -and $activeUrl) {
-        # 跟随当前配置跑的脚本（不是自己硬指服务商的那些）
-        if ($skip.ContainsKey("test_restore_live.py") -eq $false) {
-            $skip["test_restore_live.py"] = "当前配置的服务商 $activeName（$activeUrl）连不上——本地模型没启动时它会拿不到工具回合，报出来像「回退坏了」"
-        }
-        if ($Smoke) { $envNotes += "  · -Smoke 大概率也起不来（同一个端点）" }
-    }
-} else {
-    $envNotes += "模型端点：配置里没读到任何服务商，跳过这项自检"
 }
 
 # -Only 允许 "resume,verify" 这种写法

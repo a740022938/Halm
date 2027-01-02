@@ -30,8 +30,10 @@ def ok(cond, msg):
 
 
 UI = ROOT / "ui"
-PKGS = {"shell": 27, "views": 12, "widgets": 16, "dialogs": 17, "theme": 2}
+PKGS = {"shell": 27, "views": 12, "widgets": 16, "dialogs": 18, "theme": 2}
 # S7o-14：views +1（capability —— 能力页：8 个域 / 85 个工具的只读清点页）。
+# 2027-01-02：#57 体检页：dialogs +1（health_page —— 设置里「体检」那一页，判据与
+#             regress.ps1 共用 core/health.py）。
 # 2027-01-01：#54 自动更新：dialogs +1（update_page —— 设置最后一页「更新」）。
 # S7o-15：dialogs +1（auto_new —— 新建自治任务：示例 + 三步说明 + 边界提示）。
 # S7o-16：dialogs +2（auto_pick —— 未完成任务选择 + 恢复核对；confirm —— 通用确认框）。
